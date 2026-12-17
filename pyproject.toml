@@ -18,7 +18,7 @@ aigp-console-api = { workspace = true }
 dev = [
   "aigp-agentic-harness[full]",
   "aigp-console-api[aws,temporal,agents]",
-  "bedrock-agentcore-starter-toolkit==0.3.14",
+  "bedrock-agentcore-starter-toolkit==0.3.15",
   "fastapi==0.165.1",
   "httpx==0.28.1",
   "httpx2==2.18.0",
