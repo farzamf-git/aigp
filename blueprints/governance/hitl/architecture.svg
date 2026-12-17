@@ -1,0 +1,93 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1500" height="850" viewBox="0 0 1500 850" role="img" aria-labelledby="title desc">
+  <title id="title">AIGP HITL capability ownership and Consumer adoption</title>
+  <desc id="desc">Ownership modules inside the reusable HITL capability and its integrations with Identity, Gateway, Durable, Observability, and Consumer.</desc>
+  <defs>
+    <marker id="arrow-purple" markerWidth="10" markerHeight="8" refX="9" refY="4" orient="auto"><path d="M0,0 L10,4 L0,8 Z" fill="#8C4FFF"/></marker>
+    <marker id="arrow-blue" markerWidth="10" markerHeight="8" refX="9" refY="4" orient="auto"><path d="M0,0 L10,4 L0,8 Z" fill="#1473E6"/></marker>
+    <marker id="arrow-green" markerWidth="10" markerHeight="8" refX="9" refY="4" orient="auto"><path d="M0,0 L10,4 L0,8 Z" fill="#116D5B"/></marker>
+    <marker id="arrow-red" markerWidth="10" markerHeight="8" refX="9" refY="4" orient="auto"><path d="M0,0 L10,4 L0,8 Z" fill="#C7131F"/></marker>
+    <style>
+      .title{font:700 24px Arial;fill:#232F3E}.group{font:700 17px Arial;fill:#232F3E}.head{font:700 13px Arial;fill:#232F3E}.body{font:12px Arial;fill:#3E4650}.label{font:11px Arial;fill:#545B64}
+    </style>
+  </defs>
+  <rect width="1500" height="850" fill="#FFFFFF"/>
+  <text class="title" x="40" y="50">AIGP HITL capability — ownership and Consumer adoption</text>
+
+  <rect x="340" y="105" width="820" height="455" rx="18" fill="#F7F0FF" stroke="#8C4FFF" stroke-width="3"/>
+  <text class="group" x="370" y="140">Reusable HITL capability</text>
+
+  <g>
+    <rect x="380" y="170" width="210" height="100" rx="12" fill="#FFFFFF" stroke="#8C4FFF" stroke-width="2"/>
+    <text class="head" x="485" y="198" text-anchor="middle">contracts</text>
+    <text class="body" x="485" y="222" text-anchor="middle">ReviewTask · commands</text>
+    <text class="body" x="485" y="244" text-anchor="middle">decision/event schemas</text>
+  </g>
+  <g>
+    <rect x="640" y="170" width="210" height="100" rx="12" fill="#FFFFFF" stroke="#8C4FFF" stroke-width="2"/>
+    <text class="head" x="745" y="198" text-anchor="middle">lifecycle</text>
+    <text class="body" x="745" y="222" text-anchor="middle">claim · release · resolve</text>
+    <text class="body" x="745" y="244" text-anchor="middle">expire · cancel</text>
+  </g>
+  <g>
+    <rect x="900" y="170" width="210" height="100" rx="12" fill="#FFFFFF" stroke="#8C4FFF" stroke-width="2"/>
+    <text class="head" x="1005" y="198" text-anchor="middle">decisions</text>
+    <text class="body" x="1005" y="222" text-anchor="middle">atomic commit plans</text>
+    <text class="body" x="1005" y="244" text-anchor="middle">versions · idempotency</text>
+  </g>
+  <g>
+    <rect x="380" y="330" width="210" height="100" rx="12" fill="#FFFFFF" stroke="#8C4FFF" stroke-width="2"/>
+    <text class="head" x="485" y="358" text-anchor="middle">queueing</text>
+    <text class="body" x="485" y="382" text-anchor="middle">bounded filters</text>
+    <text class="body" x="485" y="404" text-anchor="middle">priority/due ordering</text>
+  </g>
+  <g>
+    <rect x="640" y="330" width="210" height="100" rx="12" fill="#FFFFFF" stroke="#8C4FFF" stroke-width="2"/>
+    <text class="head" x="745" y="358" text-anchor="middle">streaming</text>
+    <text class="body" x="745" y="382" text-anchor="middle">SSE cursor · short reconnect</text>
+    <text class="body" x="745" y="404" text-anchor="middle">heartbeat · reauth plan</text>
+  </g>
+  <g>
+    <rect x="900" y="330" width="210" height="100" rx="12" fill="#FFFFFF" stroke="#8C4FFF" stroke-width="2"/>
+    <text class="head" x="1005" y="358" text-anchor="middle">ports + telemetry</text>
+    <text class="body" x="1005" y="382" text-anchor="middle">repository/resume seams</text>
+    <text class="body" x="1005" y="404" text-anchor="middle">optional safe evidence</text>
+  </g>
+
+  <rect x="40" y="170" width="240" height="115" rx="14" fill="#FFF1F1" stroke="#C7131F" stroke-width="2"/>
+  <text class="head" x="160" y="198" text-anchor="middle">Identity + Policies</text>
+  <text class="body" x="160" y="222" text-anchor="middle">authenticate · authorize</text>
+  <text class="body" x="160" y="244" text-anchor="middle">step-up · SoD · opaque refs</text>
+
+  <rect x="420" y="630" width="660" height="120" rx="16" fill="#EAF3FF" stroke="#1473E6" stroke-width="3"/>
+  <text class="group" x="750" y="663" text-anchor="middle">Consumer composition</text>
+  <text class="body" x="750" y="690" text-anchor="middle">review-only ASGI + DynamoDB repository</text>
+  <text class="body" x="750" y="712" text-anchor="middle">Redacted context API + due-task scheduler</text>
+  <text class="body" x="750" y="735" text-anchor="middle">Quorum outbox + accepted Update + terminal activity</text>
+
+  <rect x="1210" y="160" width="240" height="125" rx="14" fill="#EAF8F4" stroke="#116D5B" stroke-width="2"/>
+  <text class="head" x="1330" y="190" text-anchor="middle">Gateway / API Gateway</text>
+  <text class="body" x="1330" y="216" text-anchor="middle">authenticated network boundary</text>
+  <text class="body" x="1330" y="240" text-anchor="middle">Cognito · limits · stream delivery</text>
+
+  <rect x="1210" y="330" width="240" height="115" rx="14" fill="#EAF8F4" stroke="#116D5B" stroke-width="2"/>
+  <text class="head" x="1330" y="360" text-anchor="middle">Durable</text>
+  <text class="body" x="1330" y="386" text-anchor="middle">Temporal / local backend</text>
+  <text class="body" x="1330" y="410" text-anchor="middle">accept · resume/expire · finalize</text>
+
+  <rect x="1210" y="490" width="240" height="100" rx="14" fill="#FFF0F7" stroke="#BC1356" stroke-width="2"/>
+  <text class="head" x="1330" y="520" text-anchor="middle">Observability + CloudTrail</text>
+  <text class="body" x="1330" y="548" text-anchor="middle">traces · metrics · logs · audit joins</text>
+
+  <path d="M280 228 H350 Q365 228 365 215 H380" fill="none" stroke="#C7131F" stroke-width="3" marker-end="url(#arrow-red)"/>
+  <text class="label" x="305" y="214">authorized command</text>
+  <path d="M750 560 V615" fill="none" stroke="#1473E6" stroke-width="3" marker-end="url(#arrow-blue)"/>
+  <text class="label" x="765" y="593">compose</text>
+  <path d="M1210 225 H1175 Q1145 225 1145 610 Q1145 690 1090 690" fill="none" stroke="#116D5B" stroke-width="3" marker-end="url(#arrow-green)"/>
+  <text class="label" x="1158" y="470">HTTPS / SSE</text>
+  <path d="M1080 680 H1175 Q1195 680 1195 388 H1210" fill="none" stroke="#116D5B" stroke-width="3" marker-end="url(#arrow-green)"/>
+  <text class="label" x="1160" y="620">typed result</text>
+  <path d="M1080 720 H1165 Q1185 720 1185 540 H1210" fill="none" stroke="#BC1356" stroke-width="3" marker-end="url(#arrow-purple)"/>
+  <text class="label" x="1160" y="702">bounded evidence</text>
+
+  <text class="label" x="40" y="815">HITL owns review semantics. Integrating capabilities retain their own authorization, telemetry, durability, configuration, discovery, and network responsibilities.</text>
+</svg>

@@ -1,0 +1,9 @@
+{
+  "kit_digest_inputs": {
+    "aigp/use-case-dedicated-services.yaml": "23f15f32057b41e0ec0a85020fe7f260dcb929d8f548ba8144e935ac230b6013",
+    "manifest.yaml": "1d263d0f92afca788486e08be08f38357687525866e5f8d449408ab43e2890d3",
+    "runtime-target.yaml": "c301b26906a34f15d3db6b1a5fab2ca50414e21b8df780704674cefccb6e9df5",
+    "search-docs.yaml": "4f51b127eeee02d7395e9373881d0c7353d57a79dcbda02d556469a1d5309e3b"
+  },
+  "source-bucket.yaml": "459348ffa022743bc3c299993c360229aa2a013e09957b3de8716d5a1596a687"
+}

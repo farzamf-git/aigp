@@ -1,0 +1,68 @@
+{
+  "schema_version": "1",
+  "capability": "identity",
+  "owner": "aigp-agentic-harness",
+  "catalog_ref": "identity",
+  "fingerprint_paths": [
+    "blueprints/shared/identity/**",
+    "sdk/runtime/src/agentic_harness/shared/identity/**"
+  ],
+  "probes": [
+    {
+      "probe_id": "shared.identity.local",
+      "title": "Identity deterministic local behavior",
+      "owner": "aigp-agentic-harness",
+      "phase": "local",
+      "runner_kind": "adapter",
+      "runner_ref": "blueprints.shared.identity.certification.adapters:local"
+    },
+    {
+      "probe_id": "shared.identity.architecture",
+      "title": "Identity architecture and trust boundaries",
+      "owner": "aigp-agentic-harness",
+      "phase": "architecture",
+      "dependencies": [
+        "shared.identity.local"
+      ],
+      "runner_kind": "adapter",
+      "runner_ref": "blueprints.shared.identity.certification.adapters:architecture"
+    },
+    {
+      "probe_id": "shared.identity.contracts",
+      "title": "Identity shared-foundation contract conformance",
+      "owner": "aigp-agentic-harness",
+      "phase": "contracts",
+      "dependencies": [
+        "shared.identity.local",
+        "shared.contracts.contracts",
+        "shared.config.contracts"
+      ],
+      "runner_kind": "adapter",
+      "runner_ref": "blueprints.shared.identity.certification.adapters:contracts"
+    }
+  ],
+  "integration_edges": [
+    {
+      "edge_id": "shared.identity.consumes-contracts",
+      "provider": "contracts",
+      "consumer": "identity",
+      "contract": "agentic-contracts-identity-boundaries-v1",
+      "probe_id": "shared.identity.contracts"
+    },
+    {
+      "edge_id": "shared.identity.consumes-config",
+      "provider": "config",
+      "consumer": "identity",
+      "contract": "agentic-config-owner-local-settings-v1",
+      "probe_id": "shared.identity.contracts"
+    }
+  ],
+  "provider_live_requirements": [
+    {
+      "requirement_id": "provider-live.identity",
+      "evidence_contract": "agentic.testing.provider-live-evidence@v1",
+      "description": "The adopting workload must prove identity behavior against its selected live provider through content-bound certification evidence.",
+      "required": true
+    }
+  ]
+}

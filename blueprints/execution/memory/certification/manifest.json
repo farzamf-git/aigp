@@ -1,0 +1,67 @@
+{
+  "schema_version": "1",
+  "capability": "memory",
+  "owner": "aigp-agentic-harness",
+  "catalog_ref": "memory",
+  "fingerprint_paths": [
+    "blueprints/execution/memory/**",
+    "sdk/runtime/src/agentic_harness/execution/memory/**",
+    "tests/unit/agentic_memory/**"
+  ],
+  "probes": [
+    {
+      "probe_id": "memory.contracts",
+      "title": "Memory tenancy, authority, and evidence contracts",
+      "owner": "aigp-agentic-harness",
+      "phase": "contracts",
+      "runner_kind": "adapter",
+      "runner_ref": "blueprints.execution.memory.certification.adapters:contracts"
+    },
+    {
+      "probe_id": "memory.architecture",
+      "title": "Memory provider boundaries and resource specifications",
+      "owner": "aigp-agentic-harness",
+      "phase": "architecture",
+      "dependencies": [
+        "memory.contracts"
+      ],
+      "runner_kind": "adapter",
+      "runner_ref": "blueprints.execution.memory.certification.adapters:architecture"
+    },
+    {
+      "probe_id": "memory.local",
+      "title": "Memory local retrieval and revision lifecycle",
+      "owner": "aigp-agentic-harness",
+      "phase": "local",
+      "dependencies": [
+        "memory.architecture"
+      ],
+      "runner_kind": "adapter",
+      "runner_ref": "blueprints.execution.memory.certification.adapters:local"
+    }
+  ],
+  "integration_edges": [
+    {
+      "edge_id": "memory.contracts.schema",
+      "provider": "contracts",
+      "consumer": "memory",
+      "contract": "agentic.contracts.immutable-schema@v1",
+      "probe_id": "memory.contracts"
+    },
+    {
+      "edge_id": "memory.aws.client",
+      "provider": "aws",
+      "consumer": "memory",
+      "contract": "agentic.aws.client-factory@v1",
+      "probe_id": "memory.architecture"
+    }
+  ],
+  "provider_live_requirements": [
+    {
+      "requirement_id": "provider-live.memory",
+      "evidence_contract": "agentic.testing.provider-live-evidence@v1",
+      "description": "The adopting workload must prove memory behavior against its selected live provider through content-bound certification evidence.",
+      "required": true
+    }
+  ]
+}

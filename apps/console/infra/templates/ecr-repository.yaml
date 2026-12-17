@@ -1,0 +1,30 @@
+AWSTemplateFormatVersion: "2010-09-09"
+Description: >-
+  AIGP Build image repository (np live batch 1, runbook step 15): one private ECR repository for a
+  use case's Runtime image. Immutable tags (an approved tag always names one digest), scan on push,
+  AES256 encryption (no new key; owner rule: keys to a minimum). Retained: images are release evidence.
+Parameters:
+  RepositoryName:
+    Type: String
+    AllowedPattern: "^aigp-np-[a-z0-9]+(-[a-z0-9]+)*$"
+Resources:
+  Repository:
+    Type: AWS::ECR::Repository
+    DeletionPolicy: RetainExceptOnCreate
+    UpdateReplacePolicy: Retain
+    Properties:
+      RepositoryName: !Ref RepositoryName
+      ImageTagMutability: IMMUTABLE
+      ImageScanningConfiguration: {ScanOnPush: true}
+      EncryptionConfiguration: {EncryptionType: AES256}
+      Tags:
+        - {Key: aigp:system, Value: aigp}
+        - {Key: aigp:owner, Value: build}
+        - {Key: aigp:component, Value: runtime-image}
+Outputs:
+  RepositoryName:
+    Value: !Ref Repository
+  RepositoryArn:
+    Value: !GetAtt Repository.Arn
+  RepositoryUri:
+    Value: !GetAtt Repository.RepositoryUri

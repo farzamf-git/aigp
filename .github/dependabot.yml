@@ -1,0 +1,30 @@
+version: 2
+updates:
+  - package-ecosystem: pip
+    directory: /
+    schedule:
+      interval: weekly
+    open-pull-requests-limit: 5
+    ignore:
+      # sdk/runtime pins httpx==0.28.1 (owner decision 11 Dec, #631); this is tooling config, not a GitHub Action
+      - dependency-name: "httpx"
+    groups:
+      development-tooling:
+        dependency-type: development
+        patterns:
+          - "fastapi"
+          - "httpx"
+          - "httpx2"
+          - "hypothesis"
+          - "pytest"
+          - "pytest-asyncio"
+          - "pytest-cov"
+          - "ruff"
+      aws-python-sdk:
+        patterns:
+          - "boto3"
+          - "botocore"
+      identity-cryptography:
+        patterns:
+          - "cryptography"
+          - "pyjwt"

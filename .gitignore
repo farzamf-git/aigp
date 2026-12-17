@@ -1,0 +1,69 @@
+# Python
+__pycache__/
+*.py[oc]
+build/
+.adot-layer/
+dist/
+wheels/
+*.egg-info
+
+# Generated non-secret deployment state. Refreshed by deployment junctions and
+# consumed as a traceable environment overlay; never source-controlled.
+**/infrastructure-references.yaml
+
+# Virtual environments
+.venv/
+
+# Web dependencies
+node_modules
+
+# macOS
+.DS_Store
+**/.DS_Store
+
+# IDE
+.vscode/
+.idea/
+
+# Testing
+.hypothesis/
+.pytest_cache/
+htmlcov/
+.coverage
+.impeccable/review/
+
+# Uploads
+uploads/
+
+# Environment (sensitive)
+.env
+.env.*
+!.env.example
+!.env.sample
+!**/.env.example
+!**/.env.sample
+*.key
+*.p12
+*.pfx
+id_rsa
+id_ecdsa
+id_ed25519
+credentials.json
+owner-credentials.json
+*.redacted.json
+
+# AgentCore CLI local env + deploy state
+deploy/agentcore/.env.local
+deploy/agentcore/.deploy/
+cdk.out/
+
+# AgentCore Python starter-toolkit generated artifacts
+.bedrock_agentcore.yaml
+Dockerfile.bedrock_agentcore
+.dockerignore.bedrock_agentcore
+
+# Build manifest baked into the image at build time (generated, not source)
+utils/build_manifest.json
+
+# Local-only secrets for live np runs (never committed; owner request 2026-11-10)
+.local-secrets/

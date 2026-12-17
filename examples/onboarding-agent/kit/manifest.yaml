@@ -1,0 +1,95 @@
+# BLD-5 kit: an UPDATE of the probe-kit stack (same stack name and logical IDs, plan BLD-1 H5).
+# The base template is AIGP's use-case dedicated-services template, copied from agentic-harness PR #214
+# (landed on main 7d4a704c) with its digest pinned in tests; this repository's fragment adds the search_docs tool.
+# The kit names its image repository only (runtime_repository). agentic-harness probe_kit.py hookup-request fills
+# what changes per environment and push from the environment data and its live-state register: the stage account,
+# RuntimeImageUri (the latest tag tools/build_image.py push recorded; ECR tags are immutable), RuntimeRepositoryArn,
+# package_digest (that image's digest) and UseCaseKeyArn (the one use-case key of use-case:probe, created once by
+# AIGP's use-case key stack; no stage creates a key), and the edition switches the template declares
+# (DataDeletionPolicy, NamedDataDeletionPolicy) from the verified Control bundle's edition. Nothing account-specific
+# is written here. The guard rules are AIGP's (agentic-harness apps/console/infra/guard/); this kit keeps no copy.
+# EXE-4 (plan v23): one kit digest runs dev -> test -> prod, all on one image and one key. Each stage has its own
+# ResourcePrefix, the names its stage service role (aigp-np-stage-<stage>) may act on; the key's policy binds each
+# stage's vector data to that prefix.
+# One owner per value: the stage names are the hub's CD stages (probe_kit.py refuses others), and the Memory expiry
+# (MemoryExpiryDays), the Guardrail filters (GuardrailPromptAttackStrength, GuardrailContentFilterStrength) and the
+# models (PrimaryModelId and SecondaryModelId: the hub catalog's primary route and its fallback) come from the
+# published Control bundle and hub catalog, never from this file or the template.
+runtime_repository: aigp-np-onboarding-agent
+kit_id: onboarding-agent-dev-1
+kind: use_case
+use_case_ref: use-case:probe
+agent_ref: agent:onboarding-agent
+package_ref: onboarding-agent
+package_digest: "sha256:0000000000000000000000000000000000000000000000000000000000000000"
+control_bundle_ref: "hub:np@74"  # v74: the live head (8 Dec)
+approved_bundle_version: 74
+control_bundle_digest: "sha256:0000000000000000000000000000000000000000000000000000000000000000"
+release_seq: 3
+# AWS Agent Registry record metadata (agentic-harness KitManifest; the hook-up request writes one record per artifact
+# into the stage registry with these values as customMetadata, each at most 128 characters; the description at most
+# 4096 and never a secret). The use-case DR21 preflight refuses a kit without them (kit_registry_fields_missing).
+owner: example-org/onboarding-agent
+owner_contact: https://github.com/example-org/onboarding-agent/issues
+description: >-
+  A small question-and-answer agent that helps a new team onboard to AIGP. It answers from about ten AIGP
+  onboarding documents through one read-only search_docs tool (a Knowledge Base Retrieve call) and changes nothing.
+risk_tier: low  # read-only answers over non-sensitive documents; no write tool, no customer data
+keywords: [onboarding, aigp, documentation, question-answering]
+data_classification: internal
+# DR26: data/manifest.json's sha256 and document count (tests/test_kit.py keeps them equal), so a docs change is a new
+# kit and the hook-up flow ingests it.
+docs_manifest:
+  digest: "sha256:a3564648404d28ca499419570f66dc3e5df4ec77f06b2752f119adec5bf95ae8"
+  documents: 10
+stack_name: aigp-np-probe-dev
+templates:
+  - aigp/use-case-dedicated-services.yaml
+  - search-docs.yaml
+  - runtime-target.yaml
+stages:
+  - name: dev
+    region: us-west-2
+    parameters:
+      ResourcePrefix: probe
+      UseCaseRef: "use-case:probe"
+      PoolIssuer: /aigp/np/aigp-np-identity/Issuer
+      RuntimeAllowedClientId: /aigp/np/aigp-np-identity/GatewayRuntimeClientId
+      RuntimeAllowedScope: /aigp/np/aigp-np-identity/GatewayRuntimeScope
+      GatewayRuntimeCredentialProviderArn: /aigp/np/aigp-np-identity/GatewayRuntimeCredentialProviderArn
+      AgentCredentialProviderName: /aigp/np/aigp-np-identity/AgentCredentialProviderName
+      AgentGatewayScope: /aigp/np/aigp-np-identity/AgentGatewayScope
+      GatewayIdentifier: /aigp/np/aigp-np-gw-foundation/GatewayId
+      SourceBucketName: /aigp/np/build/SourceBucketName
+      SourceBucketKeyArn: /aigp/np/build/SourceBucketKeyArn
+      EmbeddingModelId: "amazon.titan-embed-text-v2:0"
+  - name: test
+    region: us-west-2
+    parameters:
+      ResourcePrefix: probetest
+      UseCaseRef: "use-case:probe"
+      PoolIssuer: /aigp/np/aigp-np-identity/Issuer
+      RuntimeAllowedClientId: /aigp/np/aigp-np-identity/GatewayRuntimeClientId
+      RuntimeAllowedScope: /aigp/np/aigp-np-identity/GatewayRuntimeScope
+      GatewayRuntimeCredentialProviderArn: /aigp/np/aigp-np-identity/GatewayRuntimeCredentialProviderArn
+      AgentCredentialProviderName: /aigp/np/aigp-np-identity/AgentCredentialProviderName
+      AgentGatewayScope: /aigp/np/aigp-np-identity/AgentGatewayScope
+      GatewayIdentifier: /aigp/np/aigp-np-gw-foundation/GatewayId
+      SourceBucketName: /aigp/np/build/SourceBucketName
+      SourceBucketKeyArn: /aigp/np/build/SourceBucketKeyArn
+      EmbeddingModelId: "amazon.titan-embed-text-v2:0"
+  - name: prod
+    region: us-west-2
+    parameters:
+      ResourcePrefix: probeprod
+      UseCaseRef: "use-case:probe"
+      PoolIssuer: /aigp/np/aigp-np-identity/Issuer
+      RuntimeAllowedClientId: /aigp/np/aigp-np-identity/GatewayRuntimeClientId
+      RuntimeAllowedScope: /aigp/np/aigp-np-identity/GatewayRuntimeScope
+      GatewayRuntimeCredentialProviderArn: /aigp/np/aigp-np-identity/GatewayRuntimeCredentialProviderArn
+      AgentCredentialProviderName: /aigp/np/aigp-np-identity/AgentCredentialProviderName
+      AgentGatewayScope: /aigp/np/aigp-np-identity/AgentGatewayScope
+      GatewayIdentifier: /aigp/np/aigp-np-gw-foundation/GatewayId
+      SourceBucketName: /aigp/np/build/SourceBucketName
+      SourceBucketKeyArn: /aigp/np/build/SourceBucketKeyArn
+      EmbeddingModelId: "amazon.titan-embed-text-v2:0"

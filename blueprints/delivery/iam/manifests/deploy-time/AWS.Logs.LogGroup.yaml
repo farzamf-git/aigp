@@ -1,0 +1,18 @@
+# AWS::Logs::LogGroup: deploy-time permissions (registry handlers + overlay), IAM module (README.md).
+type: AWS::Logs::LogGroup
+doc: https://docs.aws.amazon.com/AWSCloudFormation/latest/TemplateReference/aws-resource-logs-loggroup.html
+registry: {schema_sha256: cdf562f338afd782d7c20f8e6423c11094d55d462a52cd01de4697d85452c53f, time_created: '2019-11-12T18:41:19.348000+00:00',
+  fetched: '2026-11-11'}
+deploy:
+  create: ['firehose:TagDeliveryStream', 'logs:CreateLogDelivery', 'logs:CreateLogGroup', 'logs:DescribeIndexPolicies', 'logs:DescribeLogGroups',
+    'logs:DescribeResourcePolicies', 'logs:GetDataProtectionPolicy', 'logs:PutBearerTokenAuthentication', 'logs:PutDataProtectionPolicy',
+    'logs:PutIndexPolicy', 'logs:PutResourcePolicy', 'logs:PutRetentionPolicy', 'logs:TagResource', 's3:REST.PUT.OBJECT']
+  read: ['logs:DescribeIndexPolicies', 'logs:DescribeLogGroups', 'logs:DescribeResourcePolicies', 'logs:GetDataProtectionPolicy',
+    'logs:ListTagsForResource']
+  update: ['firehose:TagDeliveryStream', 'logs:AssociateKmsKey', 'logs:CreateLogDelivery', 'logs:DeleteIndexPolicy', 'logs:DeleteResourcePolicy',
+    'logs:DeleteRetentionPolicy', 'logs:DescribeLogGroups', 'logs:DescribeResourcePolicies', 'logs:DisassociateKmsKey', 'logs:GetDataProtectionPolicy',
+    'logs:ListTagsForResource', 'logs:PutBearerTokenAuthentication', 'logs:PutDataProtectionPolicy', 'logs:PutIndexPolicy',
+    'logs:PutLogGroupDeletionProtection', 'logs:PutResourcePolicy', 'logs:PutRetentionPolicy', 'logs:TagResource', 'logs:UntagResource',
+    's3:REST.PUT.OBJECT']
+  delete: ['logs:DeleteDataProtectionPolicy', 'logs:DeleteLogGroup', 'logs:DescribeLogGroups']
+  list: ['logs:DescribeLogGroups', 'logs:ListTagsForResource']

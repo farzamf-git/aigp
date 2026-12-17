@@ -1,0 +1,1305 @@
+diff --git a/apps/console/api/src/aigp_console_api/control_configuration.py b/apps/console/api/src/aigp_console_api/control_configuration.py
+index 250a4ca6..22390628 100644
+--- a/apps/console/api/src/aigp_console_api/control_configuration.py
++++ b/apps/console/api/src/aigp_console_api/control_configuration.py
+@@ -8,6 +8,7 @@ from __future__ import annotations
+ import importlib
+ import json
+ import os
++from typing import Protocol
+ 
+ from fastapi import HTTPException
+ from pydantic import BaseModel, TypeAdapter, ValidationError
+@@ -168,6 +169,10 @@ def validate_certification_configuration(snapshot, expected_digest, application_
+     return snapshot
+ 
+ 
++class IdentityDirectoryProvider(Protocol):
++    def query(self, *, application_ref: str, configuration: IdentityConfiguration) -> IdentityConfiguration: ...
++
++
+ def identity_configuration(application_ref, *, directory=False, provider=None, environment_ref=None):
+     groups = _json_mapping("AIGP_CONSOLE_GROUP_SCOPES")
+     actions = _json_mapping("AIGP_CONSOLE_ROLE_ACTIONS")
+diff --git a/apps/console/api/src/aigp_console_api/onboarding/adopter_manifest.py b/apps/console/api/src/aigp_console_api/onboarding/adopter_manifest.py
+index 411584b8..40051d96 100644
+--- a/apps/console/api/src/aigp_console_api/onboarding/adopter_manifest.py
++++ b/apps/console/api/src/aigp_console_api/onboarding/adopter_manifest.py
+@@ -2,7 +2,7 @@
+ 
+ from __future__ import annotations
+ 
+-from typing import Literal
++from typing import Literal, Protocol
+ 
+ from pydantic import Field, StrictInt, model_validator
+ 
+@@ -90,6 +90,16 @@ class ApplicationSchemaManifest(ImmutableSchema):
+         return self
+ 
+ 
++class ApplicationConfigurationAdapter(Protocol):
++    """A fixed trusted host/CI adapter, not a browser-provided Python factory."""
++
++    def resolve_inputs(self, binding, configuration_draft, compile_payload, principal):
++        """Return exact approved source/parents, mappings and template after scoped verification."""
++
++    def validate_settings(self, assembled_values: dict) -> dict:
++        """Validate actual application settings, including source-bound custom invariants."""
++
++
+ class SourceInventoryImportPayload(ImmutableSchema):
+     schema_manifest: ArtifactRef
+     source_model_attestation: ArtifactRef
+diff --git a/apps/console/api/src/aigp_console_api/onboarding/coordination_contracts.py b/apps/console/api/src/aigp_console_api/onboarding/coordination_contracts.py
+index df478afd..cbb7e29b 100644
+--- a/apps/console/api/src/aigp_console_api/onboarding/coordination_contracts.py
++++ b/apps/console/api/src/aigp_console_api/onboarding/coordination_contracts.py
+@@ -327,5 +327,30 @@ class CoordinationMaintenanceManifest(ImmutableSchema):
+         return self
+ 
+ 
++class CoordinationMaintenanceVerification(ModelHeader):
++    """Owner-published verified phase evidence; never an acceptance approval."""
++
++    review_ref: Reference
++    legacy_snapshot_digest: Digest
++    manifest_digest: Digest
++    infrastructure_binding: CoordinationBinding
++    hold_ref: Reference
++    hold_revision: PositiveRevision
++    configuration_digest: Digest
++    invariant_digest: Digest
++    evidence_artifact: ArtifactRef
++    observed_at: AwareDatetime
++    expires_at: AwareDatetime
++    read_set: tuple[ReadSetSubject, ...] = Field(min_length=1, max_length=32)
++
++    @model_validator(mode="after")
++    def valid_phase(self):
++        if self.infrastructure_binding.domain != "shared-infrastructure":
++            raise ValueError("Maintenance verification must identify the shared infrastructure")
++        if not 0 < (self.expires_at - self.observed_at).total_seconds() <= 300:
++            raise ValueError("Maintenance verification must be fresh bounded evidence")
++        return self
++
++
+ def fresh(observed_at: datetime, expires_at: datetime, now: datetime) -> bool:
+     return observed_at <= now < expires_at
+diff --git a/apps/console/api/src/aigp_console_api/onboarding/executor.py b/apps/console/api/src/aigp_console_api/onboarding/executor.py
+index c8868939..3e4575fd 100644
+--- a/apps/console/api/src/aigp_console_api/onboarding/executor.py
++++ b/apps/console/api/src/aigp_console_api/onboarding/executor.py
+@@ -124,6 +124,10 @@ class EffectAdapter(Protocol):
+     def read_back(self, context: ExecutionContext) -> tuple[VerificationRecord, ...]: ...
+ 
+ 
++class TerminalFailureReadBack(Protocol):
++    def read_back_failure(self, context: ExecutionContext) -> TerminalFailureRecord | None: ...
++
++
+ @dataclass(frozen=True)
+ class RegisteredEffect:
+     owner: str
+diff --git a/apps/console/api/src/aigp_console_api/onboarding_contracts.py b/apps/console/api/src/aigp_console_api/onboarding_contracts.py
+index fb1bb6a1..c2c4dadc 100644
+--- a/apps/console/api/src/aigp_console_api/onboarding_contracts.py
++++ b/apps/console/api/src/aigp_console_api/onboarding_contracts.py
+@@ -115,6 +115,14 @@ class PlannedOutputRef(ImmutableSchema):
+     resolution_policy_ref: Reference
+ 
+ 
++class ResolvedOutputRef(ImmutableSchema):
++    planned_output: PlannedOutputRef
++    provider_binding_ref: Reference
++    value_artifact: ArtifactRef
++    verification_ref: Reference
++    producer_operation_ref: Reference
++
++
+ class ReadSetSubject(ImmutableSchema):
+     subject_ref: Reference
+     subject_kind: SafeCode
+diff --git a/apps/console/api/src/aigp_console_api/services.py b/apps/console/api/src/aigp_console_api/services.py
+index a94b2790..ee8d4de3 100644
+--- a/apps/console/api/src/aigp_console_api/services.py
++++ b/apps/console/api/src/aigp_console_api/services.py
+@@ -741,6 +741,21 @@ class BuildService:
+                     stack.append((target, iter(graph.get(target, []))))
+         return findings
+ 
++    def _record_job(self, job: ConsoleJob, message: str) -> None:
++        with self._state.lock:
++            self._state.jobs[job.job_ref] = job
++            self._state.job_events[job.job_ref] = [
++                ConsoleEvent(
++                    sequence=1,
++                    job_ref=job.job_ref,
++                    event_type=f"job.{job.state.value}",
++                    observed_at=job.updated_at,
++                    message=message,
++                    evidence_ref=job.evidence_refs[0] if job.evidence_refs else None,
++                )
++            ]
++
++
+ class ExecuteService:
+     def __init__(
+         self,
+diff --git a/blueprints/delivery/cd/README.md b/blueprints/delivery/cd/README.md
+index 4676f671..cfcd9ab0 100644
+--- a/blueprints/delivery/cd/README.md
++++ b/blueprints/delivery/cd/README.md
+@@ -68,8 +68,8 @@ promotion remains an adopter-supplied port implementation.
+ New code should import from the ownership package that defines the capability,
+ for example `agentic_harness_delivery.cd.contracts`, `agentic_harness_delivery.cd.policy`, or
+ `agentic_harness_delivery.cd.orchestration`. Existing `from agentic_harness_delivery.cd import ...` and historical
+-`agentic_harness_delivery.cd.models`, `agentic_harness_delivery.cd.coordinator`, `agentic_harness_delivery.cd.protocols`
+-and `agentic_harness_delivery.cd.config` imports
++`agentic_harness_delivery.cd.models`, `agentic_harness_delivery.cd.coordinator`, `agentic_harness_delivery.cd.protocols`,
++`agentic_harness_delivery.cd.config`, `agentic_harness_delivery.cd.errors`, and `agentic_harness_delivery.cd.state_machine` imports
+ remain supported through compatibility facades.
+ 
+ ## Configuration ownership
+diff --git a/blueprints/delivery/iam/README.md b/blueprints/delivery/iam/README.md
+index f4b82c90..18a82cee 100644
+--- a/blueprints/delivery/iam/README.md
++++ b/blueprints/delivery/iam/README.md
+@@ -210,7 +210,7 @@ concrete role bindings remain in the Consumer composition root.
+ 
+ The existing `create_role`, `create_all`, `resolve_role_arn`, `delete_role`,
+ instance-profile, managed-policy, and rendering functions remain available from
+-the package root. New code should prefer
++the package root and `agentic_harness_delivery.iam.roles`. New code should prefer
+ `IamLifecycleService`.
+ 
+ ## Dependencies
+diff --git a/blueprints/execution/orchestration/ARCHITECTURE.md b/blueprints/execution/orchestration/ARCHITECTURE.md
+index 4fe95b71..f1c36897 100644
+--- a/blueprints/execution/orchestration/ARCHITECTURE.md
++++ b/blueprints/execution/orchestration/ARCHITECTURE.md
+@@ -136,6 +136,8 @@ Existing imports remain:
+ 
+ ```python
+ from agentic_harness.execution.orchestration import PhaseGraph, SequentialExecutor, Step
++from agentic_harness.execution.orchestration.executor import PlannedExecutor
++from agentic_harness.execution.orchestration.models import OrchestrationOutcome
+ ```
+ 
+ The clearer ownership imports are preferred for new code.
+diff --git a/blueprints/governance/evaluation/README.md b/blueprints/governance/evaluation/README.md
+index 7b860051..2555a931 100644
+--- a/blueprints/governance/evaluation/README.md
++++ b/blueprints/governance/evaluation/README.md
+@@ -219,7 +219,7 @@ cannot administer Evaluation resources.
+ ## Compatibility
+ 
+ Existing public imports such as `agentic_harness.governance.evaluation.models`,
+-`agentic_harness.governance.evaluation.runner` and package-root
++`agentic_harness.governance.evaluation.runner`, `agentic_harness.governance.evaluation.agentcore`, and package-root
+ exports remain available. New code should import from the ownership package
+ that owns the concern.
+ 
+diff --git a/blueprints/governance/finops/README.md b/blueprints/governance/finops/README.md
+index d0c4f0e2..019e7491 100644
+--- a/blueprints/governance/finops/README.md
++++ b/blueprints/governance/finops/README.md
+@@ -39,7 +39,8 @@ agentic_harness.governance.finops/
+ ```
+ 
+ The root `agentic_harness.governance.finops` module is the stable SDK. Legacy modules such as
+-`agentic_harness.governance.finops.config` remain thin compatibility imports; new code should use the root SDK or the
++`agentic_harness.governance.finops.models`, `service`, `ledger`, `dynamodb`, and `sinks` remain
++thin compatibility imports; new code should use the root SDK or the
+ ownership-specific package.
+ 
+ ## Configuration ownership
+diff --git a/blueprints/release/deprecations.toml b/blueprints/release/deprecations.toml
+index a643a97b..856470cf 100644
+--- a/blueprints/release/deprecations.toml
++++ b/blueprints/release/deprecations.toml
+@@ -20,66 +20,13 @@ removed_in = "0.2.0"
+ path = "agentic_harness_delivery.ci.jobs"
+ replacement = "agentic_harness.governance.evaluation"
+ 
+-[[retired]]
+-name = "unused-compatibility-facades"
+-removed_in = "0.4.5"
+-paths = [
+-  "agentic_harness_delivery.cd.compatibility.evidence",
+-  "agentic_harness_delivery.cd.errors",
+-  "agentic_harness_delivery.cd.state_machine",
+-  "agentic_harness_delivery.ci.conformance",
+-  "agentic_harness_delivery.ci.gate",
+-  "agentic_harness_delivery.ci.reports",
+-  "agentic_harness_delivery.iam.observability",
+-  "agentic_harness_delivery.iam.roles",
+-  "agentic_harness.control_plane.gateway.identity",
+-  "agentic_harness.control_plane.routing.circuit_breaker",
+-  "agentic_harness.control_plane.routing.degradation",
+-  "agentic_harness.control_plane.routing.interceptor",
+-  "agentic_harness.control_plane.routing.retry",
+-  "agentic_harness.core.catalog",
+-  "agentic_harness.core.models",
+-  "agentic_harness.execution.memory.agentcore",
+-  "agentic_harness.execution.memory.ledger",
+-  "agentic_harness.execution.memory.local",
+-  "agentic_harness.execution.memory.models",
+-  "agentic_harness.execution.memory.namespaces",
+-  "agentic_harness.execution.memory.policies",
+-  "agentic_harness.execution.memory.protocols",
+-  "agentic_harness.execution.memory.publication",
+-  "agentic_harness.execution.memory.resources",
+-  "agentic_harness.execution.orchestration.executor",
+-  "agentic_harness.execution.orchestration.models",
+-  "agentic_harness.execution.orchestration.parallel",
+-  "agentic_harness.execution.orchestration.ports",
+-  "agentic_harness.governance.evaluation.agentcore",
+-  "agentic_harness.governance.evaluation.failover",
+-  "agentic_harness.governance.evaluation.judge",
+-  "agentic_harness.governance.evaluation.local",
+-  "agentic_harness.governance.evaluation.native",
+-  "agentic_harness.governance.evaluation.protocols",
+-  "agentic_harness.governance.evaluation.reports",
+-  "agentic_harness.governance.evaluation.suite",
+-  "agentic_harness.governance.finops.dynamodb",
+-  "agentic_harness.governance.finops.ledger",
+-  "agentic_harness.governance.finops.models",
+-  "agentic_harness.governance.finops.protocols",
+-  "agentic_harness.governance.finops.service",
+-  "agentic_harness.governance.finops.sinks",
+-  "agentic_harness.governance.guardrails.config",
+-  "agentic_harness.governance.guardrails.engines",
+-  "agentic_harness.governance.guardrails.evidence",
+-  "agentic_harness.governance.guardrails.inputs",
+-  "agentic_harness.governance.guardrails.llm",
+-  "agentic_harness.governance.guardrails.patterns",
+-]
+-replacement = "the owning package each facade re-exported"
+-
+ [[compatibility]]
+ name = "ci-flat-module-facades"
+ paths = [
+   "agentic_harness_delivery.ci.changed_files",
+   "agentic_harness_delivery.ci.config",
++  "agentic_harness_delivery.ci.gate",
++  "agentic_harness_delivery.ci.reports",
+ ]
+ owner = "delivery-ci"
+ review_in = "0.3.0"
+diff --git a/blueprints/release/public-api-v1.json b/blueprints/release/public-api-v1.json
+index bd155bee..ee8ae115 100644
+--- a/blueprints/release/public-api-v1.json
++++ b/blueprints/release/public-api-v1.json
+@@ -99,6 +99,14 @@
+     "agentic_harness.control_plane.gateway.config": [
+       "BaseGatewayConfig"
+     ],
++    "agentic_harness.control_plane.gateway.identity": [
++      "IdentityProvider",
++      "RequestSigner",
++      "authorize_target",
++      "propagation_headers",
++      "resolve_identity",
++      "sign_gateway_request"
++    ],
+     "agentic_harness.control_plane.gateway.inference": [
+       "InferenceError",
+       "_model_for_gateway",
+@@ -735,10 +743,28 @@
+       "build_profile",
+       "capabilities_for"
+     ],
++    "agentic_harness.core.catalog": [
++      "CAPABILITIES",
++      "CAPABILITY_BY_NAME",
++      "CORE_PROFILE",
++      "FULL_PROFILE",
++      "PROFILE_GROUPS",
++      "build_profile",
++      "capabilities_for"
++    ],
+     "agentic_harness.core.control_profiles": [
+       "ControlMode",
+       "ControlProfileManifest"
+     ],
++    "agentic_harness.core.models": [
++      "AdoptionStage",
++      "CapabilityAdoption",
++      "HarnessApplication",
++      "HarnessCapability",
++      "HarnessDomain",
++      "HarnessPlane",
++      "HarnessProfile"
++    ],
+     "agentic_harness.execution": [
+       "cache",
+       "durable",
+@@ -1806,6 +1832,10 @@
+       "MastFailureMode",
+       "mast_modes_by_category"
+     ],
++    "agentic_harness.execution.orchestration.executor": [
++      "PlannedExecutor",
++      "SequentialExecutor"
++    ],
+     "agentic_harness.execution.orchestration.governance": [
+       "ExecutionLimitExceeded",
+       "ExecutionLimitGuard",
+@@ -1846,6 +1876,44 @@
+       "AgentCoreTemporalPolicyControl",
+       "PolicyDecisionObserver"
+     ],
++    "agentic_harness.execution.orchestration.models": [
++      "AcceptanceCriteria",
++      "CoordinationEnvelope",
++      "CoordinationPolicy",
++      "DONE",
++      "DurableCompatibilityPolicy",
++      "DynamicExpansionPolicy",
++      "ExecutionBinding",
++      "ExecutionLimits",
++      "JoinMode",
++      "JoinPolicy",
++      "LoopPolicy",
++      "OrchestrationOutcome",
++      "OrchestrationPlan",
++      "PhaseGraph",
++      "Precondition",
++      "Step",
++      "StepExecutionContext",
++      "TerminalReason",
++      "VerificationIndependence",
++      "VerificationPolicy"
++    ],
++    "agentic_harness.execution.orchestration.parallel": [
++      "DependencyGraph",
++      "DependencyStep",
++      "ParallelGraphExecutor"
++    ],
++    "agentic_harness.execution.orchestration.ports": [
++      "ExecutionUsage",
++      "ExecutionUsageProvider",
++      "NullSkipPredicate",
++      "OrchestrationEventHook",
++      "PhaseRunner",
++      "Planner",
++      "SkipPredicate",
++      "StepAuthorizer",
++      "noop_event"
++    ],
+     "agentic_harness.execution.orchestration.profiles": [
+       "ExecutionProfile",
+       "PRODUCTION_CONTROL_ORDER",
+@@ -2779,6 +2847,9 @@
+       "UsageSink",
+       "model_dump_json_safe"
+     ],
++    "agentic_harness.governance.finops.dynamodb": [
++      "DynamoDBBudgetLedger"
++    ],
+     "agentic_harness.governance.finops.evidence": [
+       "FinOpsEvidence"
+     ],
+@@ -2819,6 +2890,9 @@
+       "passthrough",
+       "request_id"
+     ],
++    "agentic_harness.governance.finops.ledger": [
++      "InMemoryBudgetLedger"
++    ],
+     "agentic_harness.governance.finops.metering": [
+       "agentcore_runtime_metric_dimensions",
+       "agentcore_runtime_quantities",
+@@ -2898,6 +2972,15 @@
+       "BudgetGuard",
+       "FinOpsController"
+     ],
++    "agentic_harness.governance.finops.service": [
++      "BudgetDenied",
++      "BudgetGuard",
++      "FinOpsController"
++    ],
++    "agentic_harness.governance.finops.sinks": [
++      "FirehoseUsageSink",
++      "InMemoryUsageSink"
++    ],
+     "agentic_harness.governance.guardrails": [
+       "AccountEnforcementBinding",
+       "AgentCorePolicyGuardrailCheck",
+@@ -2943,6 +3026,9 @@
+       "scan",
+       "scan_injection"
+     ],
++    "agentic_harness.governance.guardrails.config": [
++      "BaseModelGuardrailConfig"
++    ],
+     "agentic_harness.governance.guardrails.detection": [
+       "CREDIT_CARD",
+       "CURRENCY",
+@@ -5400,6 +5486,9 @@
+       "InvalidStateTransition",
+       "PromotionPolicyError"
+     ],
++    "agentic_harness_delivery.cd.compatibility.evidence": [
++      "@agentic_harness_delivery.cd.evidence.__all__"
++    ],
+     "agentic_harness_delivery.cd.compatibility.models": [
+       "@agentic_harness_delivery.cd.contracts.__all__"
+     ],
+@@ -5497,6 +5586,9 @@
+     "agentic_harness_delivery.cd.coordinator": [
+       "@agentic_harness_delivery.cd.compatibility.coordinator.__all__"
+     ],
++    "agentic_harness_delivery.cd.errors": [
++      "@agentic_harness_delivery.cd.compatibility.errors.__all__"
++    ],
+     "agentic_harness_delivery.cd.evidence": [
+       "DeliveryAdoptionStatus",
+       "DeliveryEvidenceContext",
+@@ -5583,6 +5675,9 @@
+     "agentic_harness_delivery.cd.protocols": [
+       "@agentic_harness_delivery.cd.compatibility.protocols.__all__"
+     ],
++    "agentic_harness_delivery.cd.state_machine": [
++      "@agentic_harness_delivery.cd.compatibility.state_machine.__all__"
++    ],
+     "agentic_harness_delivery.ci": [
+       "AdoptionConformancePolicy",
+       "AppliedVulnerabilityException",
+@@ -5649,6 +5744,20 @@
+     "agentic_harness_delivery.ci.config": [
+       "BaseCiConfig"
+     ],
++    "agentic_harness_delivery.ci.conformance": [
++      "AdoptionConformancePolicy",
++      "DependencyDirectionPolicy",
++      "DependencyEdge",
++      "DependencySnapshot",
++      "RedactionConformancePolicy",
++      "adoption_gate_evidence",
++      "dependency_direction_gate",
++      "evidence_redaction_gate",
++      "evidence_schema_gate",
++      "full_adoption_gate",
++      "publish_release_candidate_evidence",
++      "release_candidate_evidence"
++    ],
+     "agentic_harness_delivery.ci.contracts": [
+       "ArtifactEvidence",
+       "CICheck",
+@@ -5717,6 +5826,14 @@
+       "subprocess_executor",
+       "write_profile_result"
+     ],
++    "agentic_harness_delivery.ci.gate": [
++      "JSON_FILENAME",
++      "JUNIT_FILENAME",
++      "MARKDOWN_FILENAME",
++      "gate_exit_code",
++      "run_gate",
++      "write_reports"
++    ],
+     "agentic_harness_delivery.ci.gates": [
+       "AdoptionConformancePolicy",
+       "AppliedVulnerabilityException",
+@@ -5870,6 +5987,11 @@
+     "agentic_harness_delivery.ci.release.standards": [
+       "ReleaseStandard"
+     ],
++    "agentic_harness_delivery.ci.reports": [
++      "render_suite_json",
++      "render_suite_junit",
++      "render_suite_markdown"
++    ],
+     "agentic_harness_delivery.ci.standards": [
+       "AppliedVulnerabilityException",
+       "ArtifactSourceAttestation",
+@@ -6416,6 +6538,19 @@
+       "load_iam_manifest",
+       "load_packaged_iam_manifest"
+     ],
++    "agentic_harness_delivery.iam.observability": [
++      "ConditionRequirement",
++      "ObservabilityAccessPlan",
++      "ObservabilityRolePurpose",
++      "ObservabilityRoleRequirement",
++      "PolicyStatementRequirement",
++      "WorkloadEvidenceRequirement",
++      "audit_role_requirement",
++      "emit_role_requirement",
++      "monitoring_materializer_role_requirement",
++      "query_role_requirement",
++      "unmask_role_requirement"
++    ],
+     "agentic_harness_delivery.iam.planning": [
+       "plan_catalog",
+       "plan_role",
+@@ -6429,6 +6564,25 @@
+       "AwsIamProvider",
+       "IamProvider"
+     ],
++    "agentic_harness_delivery.iam.roles": [
++      "RoleSpec",
++      "SSM_MANAGED_POLICY_ARN",
++      "WILDCARD",
++      "actions_of",
++      "attach_managed_policy",
++      "attach_ssm_core",
++      "create_all",
++      "create_role",
++      "delete_instance_profile",
++      "delete_role",
++      "ensure_instance_profile",
++      "iam_safe_description",
++      "inline_policy",
++      "inline_policy_name",
++      "print_roles",
++      "resolve_role_arn",
++      "trust_policy"
++    ],
+     "agentic_harness_delivery.iam.validation": [
+       "PRIVILEGE_ESCALATION_ACTIONS",
+       "validate_catalog",
+@@ -6881,6 +7035,6 @@
+     ]
+   },
+   "policy": "explicit-__all__",
+-  "release_version": "0.4.5.dev0",
++  "release_version": "0.4.4",
+   "schema_version": "1"
+ }
+diff --git a/sdk/delivery/src/agentic_harness_delivery/cd/compatibility/evidence.py b/sdk/delivery/src/agentic_harness_delivery/cd/compatibility/evidence.py
+new file mode 100644
+index 00000000..b74d7ab7
+--- /dev/null
++++ b/sdk/delivery/src/agentic_harness_delivery/cd/compatibility/evidence.py
+@@ -0,0 +1,4 @@
++"""Compatibility facade for the former ``agentic_harness_delivery.cd.evidence`` module."""
++
++from agentic_harness_delivery.cd.evidence import *  # noqa: F403
++from agentic_harness_delivery.cd.evidence import __all__ as __all__
+diff --git a/sdk/delivery/src/agentic_harness_delivery/cd/errors.py b/sdk/delivery/src/agentic_harness_delivery/cd/errors.py
+new file mode 100644
+index 00000000..91e557b9
+--- /dev/null
++++ b/sdk/delivery/src/agentic_harness_delivery/cd/errors.py
+@@ -0,0 +1,4 @@
++"""Compatibility facade; use :mod:`agentic_harness_delivery.cd.policy` in new code."""
++
++from agentic_harness_delivery.cd.compatibility.errors import *  # noqa: F403
++from agentic_harness_delivery.cd.compatibility.errors import __all__ as __all__
+diff --git a/sdk/delivery/src/agentic_harness_delivery/cd/state_machine.py b/sdk/delivery/src/agentic_harness_delivery/cd/state_machine.py
+new file mode 100644
+index 00000000..de4f9bf0
+--- /dev/null
++++ b/sdk/delivery/src/agentic_harness_delivery/cd/state_machine.py
+@@ -0,0 +1,4 @@
++"""Compatibility facade; use :mod:`agentic_harness_delivery.cd.policy` in new code."""
++
++from agentic_harness_delivery.cd.compatibility.state_machine import *  # noqa: F403
++from agentic_harness_delivery.cd.compatibility.state_machine import __all__ as __all__
+diff --git a/sdk/delivery/src/agentic_harness_delivery/ci/conformance.py b/sdk/delivery/src/agentic_harness_delivery/ci/conformance.py
+new file mode 100644
+index 00000000..978f4812
+--- /dev/null
++++ b/sdk/delivery/src/agentic_harness_delivery/ci/conformance.py
+@@ -0,0 +1,33 @@
++"""Compatibility exports for delivery conformance and evidence projections."""
++
++from agentic_harness_delivery.ci.evidence.projections import (
++    adoption_gate_evidence,
++    publish_release_candidate_evidence,
++    release_candidate_evidence,
++)
++from agentic_harness_delivery.ci.gates.conformance import (
++    AdoptionConformancePolicy,
++    DependencyDirectionPolicy,
++    DependencyEdge,
++    DependencySnapshot,
++    RedactionConformancePolicy,
++    dependency_direction_gate,
++    evidence_redaction_gate,
++    evidence_schema_gate,
++    full_adoption_gate,
++)
++
++__all__ = [
++    "AdoptionConformancePolicy",
++    "DependencyDirectionPolicy",
++    "DependencyEdge",
++    "DependencySnapshot",
++    "RedactionConformancePolicy",
++    "adoption_gate_evidence",
++    "dependency_direction_gate",
++    "evidence_redaction_gate",
++    "evidence_schema_gate",
++    "full_adoption_gate",
++    "publish_release_candidate_evidence",
++    "release_candidate_evidence",
++]
+diff --git a/sdk/delivery/src/agentic_harness_delivery/ci/gate.py b/sdk/delivery/src/agentic_harness_delivery/ci/gate.py
+new file mode 100644
+index 00000000..8882095d
+--- /dev/null
++++ b/sdk/delivery/src/agentic_harness_delivery/ci/gate.py
+@@ -0,0 +1,19 @@
++"""Compatibility exports for the evaluation gate."""
++
++from agentic_harness_delivery.ci.gates.evaluation import (
++    JSON_FILENAME,
++    JUNIT_FILENAME,
++    MARKDOWN_FILENAME,
++    gate_exit_code,
++    run_gate,
++    write_reports,
++)
++
++__all__ = [
++    "JSON_FILENAME",
++    "JUNIT_FILENAME",
++    "MARKDOWN_FILENAME",
++    "gate_exit_code",
++    "run_gate",
++    "write_reports",
++]
+diff --git a/sdk/delivery/src/agentic_harness_delivery/ci/reports.py b/sdk/delivery/src/agentic_harness_delivery/ci/reports.py
+new file mode 100644
+index 00000000..34049b23
+--- /dev/null
++++ b/sdk/delivery/src/agentic_harness_delivery/ci/reports.py
+@@ -0,0 +1,9 @@
++"""Compatibility exports for suite evidence reports."""
++
++from agentic_harness_delivery.ci.evidence.reports import (
++    render_suite_json,
++    render_suite_junit,
++    render_suite_markdown,
++)
++
++__all__ = ["render_suite_json", "render_suite_junit", "render_suite_markdown"]
+diff --git a/sdk/delivery/src/agentic_harness_delivery/iam/observability.py b/sdk/delivery/src/agentic_harness_delivery/iam/observability.py
+new file mode 100644
+index 00000000..b94e463e
+--- /dev/null
++++ b/sdk/delivery/src/agentic_harness_delivery/iam/observability.py
+@@ -0,0 +1,33 @@
++"""Compatibility exports for the Observability integration.
++
++New code should import from ``agentic_harness_delivery.iam.integrations.observability`` or the
++package root.
++"""
++
++from agentic_harness_delivery.iam.integrations.observability import (
++    ConditionRequirement,
++    ObservabilityAccessPlan,
++    ObservabilityRolePurpose,
++    ObservabilityRoleRequirement,
++    PolicyStatementRequirement,
++    WorkloadEvidenceRequirement,
++    audit_role_requirement,
++    emit_role_requirement,
++    monitoring_materializer_role_requirement,
++    query_role_requirement,
++    unmask_role_requirement,
++)
++
++__all__ = [
++    "ConditionRequirement",
++    "ObservabilityAccessPlan",
++    "ObservabilityRolePurpose",
++    "ObservabilityRoleRequirement",
++    "PolicyStatementRequirement",
++    "WorkloadEvidenceRequirement",
++    "audit_role_requirement",
++    "emit_role_requirement",
++    "monitoring_materializer_role_requirement",
++    "query_role_requirement",
++    "unmask_role_requirement",
++]
+diff --git a/sdk/delivery/src/agentic_harness_delivery/iam/roles.py b/sdk/delivery/src/agentic_harness_delivery/iam/roles.py
+new file mode 100644
+index 00000000..456f5ab5
+--- /dev/null
++++ b/sdk/delivery/src/agentic_harness_delivery/iam/roles.py
+@@ -0,0 +1,43 @@
++"""Compatibility exports for the historical ``agentic_harness_delivery.iam.roles`` module."""
++
++from agentic_harness_delivery.iam.compatibility import (
++    SSM_MANAGED_POLICY_ARN,
++    WILDCARD,
++    attach_managed_policy,
++    attach_ssm_core,
++    create_all,
++    create_role,
++    delete_instance_profile,
++    delete_role,
++    ensure_instance_profile,
++    print_roles,
++    resolve_role_arn,
++)
++from agentic_harness_delivery.iam.contracts import RoleSpec
++from agentic_harness_delivery.iam.documents import (
++    actions_of,
++    iam_safe_description,
++    inline_policy,
++    inline_policy_name,
++    trust_policy,
++)
++
++__all__ = [
++    "RoleSpec",
++    "SSM_MANAGED_POLICY_ARN",
++    "WILDCARD",
++    "actions_of",
++    "attach_managed_policy",
++    "attach_ssm_core",
++    "create_all",
++    "create_role",
++    "delete_instance_profile",
++    "delete_role",
++    "ensure_instance_profile",
++    "iam_safe_description",
++    "inline_policy",
++    "inline_policy_name",
++    "print_roles",
++    "resolve_role_arn",
++    "trust_policy",
++]
+diff --git a/sdk/runtime/src/agentic_harness/control_plane/gateway/identity.py b/sdk/runtime/src/agentic_harness/control_plane/gateway/identity.py
+new file mode 100644
+index 00000000..deb82f42
+--- /dev/null
++++ b/sdk/runtime/src/agentic_harness/control_plane/gateway/identity.py
+@@ -0,0 +1,19 @@
++"""Compatibility imports for the AgentCore Identity integration."""
++
++from agentic_harness.control_plane.gateway.integrations.agentcore_identity import (
++    IdentityProvider,
++    RequestSigner,
++    authorize_target,
++    propagation_headers,
++    resolve_identity,
++    sign_gateway_request,
++)
++
++__all__ = [
++    "IdentityProvider",
++    "RequestSigner",
++    "authorize_target",
++    "propagation_headers",
++    "resolve_identity",
++    "sign_gateway_request",
++]
+diff --git a/sdk/runtime/src/agentic_harness/control_plane/routing/circuit_breaker.py b/sdk/runtime/src/agentic_harness/control_plane/routing/circuit_breaker.py
+new file mode 100644
+index 00000000..93c90ab7
+--- /dev/null
++++ b/sdk/runtime/src/agentic_harness/control_plane/routing/circuit_breaker.py
+@@ -0,0 +1,3 @@
++"""Compatibility facade for :mod:`agentic_harness.control_plane.routing.resilience.circuit_breaker`."""
++
++from agentic_harness.control_plane.routing.resilience.circuit_breaker import *  # noqa: F403
+diff --git a/sdk/runtime/src/agentic_harness/control_plane/routing/degradation.py b/sdk/runtime/src/agentic_harness/control_plane/routing/degradation.py
+new file mode 100644
+index 00000000..a865b8cd
+--- /dev/null
++++ b/sdk/runtime/src/agentic_harness/control_plane/routing/degradation.py
+@@ -0,0 +1,3 @@
++"""Compatibility facade for :mod:`agentic_harness.control_plane.routing.resilience.degradation`."""
++
++from agentic_harness.control_plane.routing.resilience.degradation import *  # noqa: F403
+diff --git a/sdk/runtime/src/agentic_harness/control_plane/routing/interceptor.py b/sdk/runtime/src/agentic_harness/control_plane/routing/interceptor.py
+new file mode 100644
+index 00000000..22c9a708
+--- /dev/null
++++ b/sdk/runtime/src/agentic_harness/control_plane/routing/interceptor.py
+@@ -0,0 +1,3 @@
++"""Compatibility facade for the AgentCore Gateway interceptor integration."""
++
++from agentic_harness.control_plane.routing.integrations.gateway.interceptor import *  # noqa: F403
+diff --git a/sdk/runtime/src/agentic_harness/control_plane/routing/retry.py b/sdk/runtime/src/agentic_harness/control_plane/routing/retry.py
+new file mode 100644
+index 00000000..8c78deb8
+--- /dev/null
++++ b/sdk/runtime/src/agentic_harness/control_plane/routing/retry.py
+@@ -0,0 +1,3 @@
++"""Compatibility facade for :mod:`agentic_harness.control_plane.routing.resilience.retry`."""
++
++from agentic_harness.control_plane.routing.resilience.retry import *  # noqa: F403
+diff --git a/sdk/runtime/src/agentic_harness/core/catalog.py b/sdk/runtime/src/agentic_harness/core/catalog.py
+new file mode 100644
+index 00000000..d1bb8106
+--- /dev/null
++++ b/sdk/runtime/src/agentic_harness/core/catalog.py
+@@ -0,0 +1,14 @@
++"""Compatibility facade for the pre-ownership Core catalog layout."""
++
++from agentic_harness.core.capabilities import CAPABILITIES, CAPABILITY_BY_NAME, capabilities_for
++from agentic_harness.core.profiles import CORE_PROFILE, FULL_PROFILE, PROFILE_GROUPS, build_profile
++
++__all__ = [
++    "CAPABILITIES",
++    "CAPABILITY_BY_NAME",
++    "CORE_PROFILE",
++    "FULL_PROFILE",
++    "PROFILE_GROUPS",
++    "build_profile",
++    "capabilities_for",
++]
+diff --git a/sdk/runtime/src/agentic_harness/core/models.py b/sdk/runtime/src/agentic_harness/core/models.py
+new file mode 100644
+index 00000000..5c97e396
+--- /dev/null
++++ b/sdk/runtime/src/agentic_harness/core/models.py
+@@ -0,0 +1,15 @@
++"""Compatibility facade for the pre-ownership Core model layout."""
++
++from agentic_harness.core.adoption import AdoptionStage, CapabilityAdoption, HarnessApplication
++from agentic_harness.core.capabilities import HarnessCapability, HarnessDomain, HarnessPlane
++from agentic_harness.core.profiles import HarnessProfile
++
++__all__ = [
++    "AdoptionStage",
++    "CapabilityAdoption",
++    "HarnessApplication",
++    "HarnessCapability",
++    "HarnessDomain",
++    "HarnessPlane",
++    "HarnessProfile",
++]
+diff --git a/sdk/runtime/src/agentic_harness/execution/inference/converse.py b/sdk/runtime/src/agentic_harness/execution/inference/converse.py
+index 450585c4..a12aa612 100644
+--- a/sdk/runtime/src/agentic_harness/execution/inference/converse.py
++++ b/sdk/runtime/src/agentic_harness/execution/inference/converse.py
+@@ -59,7 +59,7 @@ class GatewayInferenceError(RuntimeError):
+ class LlmGuardrail(Protocol):
+     """The guardrail binding the engine applies on the direct Bedrock path.
+ 
+-    Satisfied by an application adapter over ``agentic_harness.governance.guardrails.managed.converse`` (which
++    Satisfied by an application adapter over ``agentic_harness.governance.guardrails.llm`` (which
+     reads the guardrail id/version from config and builds the block).
+     """
+ 
+diff --git a/sdk/runtime/src/agentic_harness/execution/memory/agentcore.py b/sdk/runtime/src/agentic_harness/execution/memory/agentcore.py
+new file mode 100644
+index 00000000..f4556f7f
+--- /dev/null
++++ b/sdk/runtime/src/agentic_harness/execution/memory/agentcore.py
+@@ -0,0 +1,3 @@
++"""Compatibility exports for the AgentCore Memory provider."""
++
++from agentic_harness.execution.memory.providers.agentcore.client import *  # noqa: F401,F403
+diff --git a/sdk/runtime/src/agentic_harness/execution/memory/ledger.py b/sdk/runtime/src/agentic_harness/execution/memory/ledger.py
+new file mode 100644
+index 00000000..3d50236e
+--- /dev/null
++++ b/sdk/runtime/src/agentic_harness/execution/memory/ledger.py
+@@ -0,0 +1,3 @@
++"""Compatibility exports for memory revision ledgers."""
++
++from agentic_harness.execution.memory.lifecycle.ledger import *  # noqa: F401,F403
+diff --git a/sdk/runtime/src/agentic_harness/execution/memory/local.py b/sdk/runtime/src/agentic_harness/execution/memory/local.py
+new file mode 100644
+index 00000000..7b326c42
+--- /dev/null
++++ b/sdk/runtime/src/agentic_harness/execution/memory/local.py
+@@ -0,0 +1,3 @@
++"""Compatibility exports for local memory providers."""
++
++from agentic_harness.execution.memory.providers.local.store import *  # noqa: F401,F403
+diff --git a/sdk/runtime/src/agentic_harness/execution/memory/models.py b/sdk/runtime/src/agentic_harness/execution/memory/models.py
+new file mode 100644
+index 00000000..e05a4c23
+--- /dev/null
++++ b/sdk/runtime/src/agentic_harness/execution/memory/models.py
+@@ -0,0 +1,3 @@
++"""Compatibility exports for canonical memory contracts."""
++
++from agentic_harness.execution.memory.contracts.models import *  # noqa: F401,F403
+diff --git a/sdk/runtime/src/agentic_harness/execution/memory/namespaces.py b/sdk/runtime/src/agentic_harness/execution/memory/namespaces.py
+new file mode 100644
+index 00000000..a2759996
+--- /dev/null
++++ b/sdk/runtime/src/agentic_harness/execution/memory/namespaces.py
+@@ -0,0 +1,3 @@
++"""Compatibility exports for tenant-safe memory namespaces."""
++
++from agentic_harness.execution.memory.tenancy.namespaces import *  # noqa: F401,F403
+diff --git a/sdk/runtime/src/agentic_harness/execution/memory/policies.py b/sdk/runtime/src/agentic_harness/execution/memory/policies.py
+new file mode 100644
+index 00000000..aaf7962c
+--- /dev/null
++++ b/sdk/runtime/src/agentic_harness/execution/memory/policies.py
+@@ -0,0 +1,3 @@
++"""Compatibility exports for memory retrieval policy."""
++
++from agentic_harness.execution.memory.retrieval.policy import *  # noqa: F401,F403
+diff --git a/sdk/runtime/src/agentic_harness/execution/memory/protocols.py b/sdk/runtime/src/agentic_harness/execution/memory/protocols.py
+new file mode 100644
+index 00000000..9205aa69
+--- /dev/null
++++ b/sdk/runtime/src/agentic_harness/execution/memory/protocols.py
+@@ -0,0 +1,3 @@
++"""Compatibility exports for canonical memory ports."""
++
++from agentic_harness.execution.memory.contracts.ports import *  # noqa: F401,F403
+diff --git a/sdk/runtime/src/agentic_harness/execution/memory/publication.py b/sdk/runtime/src/agentic_harness/execution/memory/publication.py
+new file mode 100644
+index 00000000..8b225264
+--- /dev/null
++++ b/sdk/runtime/src/agentic_harness/execution/memory/publication.py
+@@ -0,0 +1,3 @@
++"""Compatibility exports for memory publication lifecycle."""
++
++from agentic_harness.execution.memory.lifecycle.publication import *  # noqa: F401,F403
+diff --git a/sdk/runtime/src/agentic_harness/execution/memory/resources.py b/sdk/runtime/src/agentic_harness/execution/memory/resources.py
+new file mode 100644
+index 00000000..6ec10551
+--- /dev/null
++++ b/sdk/runtime/src/agentic_harness/execution/memory/resources.py
+@@ -0,0 +1,3 @@
++"""Compatibility exports for AgentCore Memory resource specifications."""
++
++from agentic_harness.execution.memory.providers.agentcore.resources import *  # noqa: F401,F403
+diff --git a/sdk/runtime/src/agentic_harness/execution/orchestration/executor.py b/sdk/runtime/src/agentic_harness/execution/orchestration/executor.py
+new file mode 100644
+index 00000000..1b962072
+--- /dev/null
++++ b/sdk/runtime/src/agentic_harness/execution/orchestration/executor.py
+@@ -0,0 +1,8 @@
++"""Compatibility imports for local reference executors."""
++
++from agentic_harness.execution.orchestration.engines.local import (
++    PlannedExecutor,
++    SequentialExecutor,
++)
++
++__all__ = ["PlannedExecutor", "SequentialExecutor"]
+diff --git a/sdk/runtime/src/agentic_harness/execution/orchestration/models.py b/sdk/runtime/src/agentic_harness/execution/orchestration/models.py
+new file mode 100644
+index 00000000..5eb4806a
+--- /dev/null
++++ b/sdk/runtime/src/agentic_harness/execution/orchestration/models.py
+@@ -0,0 +1,47 @@
++"""Compatibility re-exports for the former flat definitions module."""
++
++from agentic_harness.execution.orchestration.definitions import (
++    DONE,
++    AcceptanceCriteria,
++    CoordinationEnvelope,
++    CoordinationPolicy,
++    DurableCompatibilityPolicy,
++    DynamicExpansionPolicy,
++    ExecutionBinding,
++    ExecutionLimits,
++    JoinMode,
++    JoinPolicy,
++    LoopPolicy,
++    OrchestrationOutcome,
++    OrchestrationPlan,
++    PhaseGraph,
++    Precondition,
++    Step,
++    StepExecutionContext,
++    TerminalReason,
++    VerificationIndependence,
++    VerificationPolicy,
++)
++
++__all__ = [
++    "DONE",
++    "AcceptanceCriteria",
++    "CoordinationEnvelope",
++    "CoordinationPolicy",
++    "DurableCompatibilityPolicy",
++    "DynamicExpansionPolicy",
++    "ExecutionBinding",
++    "ExecutionLimits",
++    "JoinMode",
++    "JoinPolicy",
++    "LoopPolicy",
++    "OrchestrationOutcome",
++    "OrchestrationPlan",
++    "PhaseGraph",
++    "Precondition",
++    "Step",
++    "StepExecutionContext",
++    "TerminalReason",
++    "VerificationIndependence",
++    "VerificationPolicy",
++]
+diff --git a/sdk/runtime/src/agentic_harness/execution/orchestration/parallel.py b/sdk/runtime/src/agentic_harness/execution/orchestration/parallel.py
+new file mode 100644
+index 00000000..83c0aff3
+--- /dev/null
++++ b/sdk/runtime/src/agentic_harness/execution/orchestration/parallel.py
+@@ -0,0 +1,6 @@
++"""Compatibility imports for dependency definitions and local parallel engine."""
++
++from agentic_harness.execution.orchestration.definitions import DependencyGraph, DependencyStep
++from agentic_harness.execution.orchestration.engines.local import ParallelGraphExecutor
++
++__all__ = ["DependencyGraph", "DependencyStep", "ParallelGraphExecutor"]
+diff --git a/sdk/runtime/src/agentic_harness/execution/orchestration/ports.py b/sdk/runtime/src/agentic_harness/execution/orchestration/ports.py
+new file mode 100644
+index 00000000..721e66ff
+--- /dev/null
++++ b/sdk/runtime/src/agentic_harness/execution/orchestration/ports.py
+@@ -0,0 +1,26 @@
++"""Compatibility re-exports for former flat execution ports."""
++
++from agentic_harness.execution.orchestration.engines.protocols import (
++    NullSkipPredicate,
++    PhaseRunner,
++    Planner,
++    SkipPredicate,
++)
++from agentic_harness.execution.orchestration.evidence import OrchestrationEventHook, noop_event
++from agentic_harness.execution.orchestration.governance import (
++    ExecutionUsage,
++    ExecutionUsageProvider,
++    StepAuthorizer,
++)
++
++__all__ = [
++    "NullSkipPredicate",
++    "OrchestrationEventHook",
++    "ExecutionUsage",
++    "ExecutionUsageProvider",
++    "PhaseRunner",
++    "Planner",
++    "SkipPredicate",
++    "StepAuthorizer",
++    "noop_event",
++]
+diff --git a/sdk/runtime/src/agentic_harness/governance/evaluation/agentcore.py b/sdk/runtime/src/agentic_harness/governance/evaluation/agentcore.py
+new file mode 100644
+index 00000000..cf288634
+--- /dev/null
++++ b/sdk/runtime/src/agentic_harness/governance/evaluation/agentcore.py
+@@ -0,0 +1,7 @@
++"""Compatibility exports for the AgentCore provider."""
++
++from agentic_harness.governance.evaluation.providers.agentcore import *  # noqa: F403
++from agentic_harness.governance.evaluation.providers.bedrock import (  # noqa: F401
++    BedrockEvaluationAdapter,
++    BedrockEvaluationClient,
++)
+diff --git a/sdk/runtime/src/agentic_harness/governance/evaluation/evaluators/judgment.py b/sdk/runtime/src/agentic_harness/governance/evaluation/evaluators/judgment.py
+index 394dee62..39684ba4 100644
+--- a/sdk/runtime/src/agentic_harness/governance/evaluation/evaluators/judgment.py
++++ b/sdk/runtime/src/agentic_harness/governance/evaluation/evaluators/judgment.py
+@@ -1,6 +1,6 @@
+ """Graded evaluators: an injected LLM-as-judge and a human-label calibration check.
+ 
+-Both classes satisfy the :class:`~agentic_harness.governance.evaluation.contracts.protocols.Evaluator` protocol,
++Both classes satisfy the :class:`~agentic_harness.governance.evaluation.protocols.Evaluator` protocol,
+ so the deterministic :class:`~agentic_harness.governance.evaluation.runner.EvaluationRunner` consumes
+ them unchanged. Neither imports an inference client or an AWS SDK: the judgment is
+ supplied through an injected ``score_fn`` callable that a host composes over its own
+diff --git a/sdk/runtime/src/agentic_harness/governance/evaluation/failover.py b/sdk/runtime/src/agentic_harness/governance/evaluation/failover.py
+new file mode 100644
+index 00000000..d354c0ea
+--- /dev/null
++++ b/sdk/runtime/src/agentic_harness/governance/evaluation/failover.py
+@@ -0,0 +1,3 @@
++"""Compatibility exports for provider availability failover."""
++
++from agentic_harness.governance.evaluation.providers.chain import *  # noqa: F403
+diff --git a/sdk/runtime/src/agentic_harness/governance/evaluation/judge.py b/sdk/runtime/src/agentic_harness/governance/evaluation/judge.py
+new file mode 100644
+index 00000000..ede7eaec
+--- /dev/null
++++ b/sdk/runtime/src/agentic_harness/governance/evaluation/judge.py
+@@ -0,0 +1,3 @@
++"""Compatibility exports for model-backed evaluator contracts."""
++
++from agentic_harness.governance.evaluation.evaluators.judgment import *  # noqa: F403
+diff --git a/sdk/runtime/src/agentic_harness/governance/evaluation/local.py b/sdk/runtime/src/agentic_harness/governance/evaluation/local.py
+new file mode 100644
+index 00000000..85dc0924
+--- /dev/null
++++ b/sdk/runtime/src/agentic_harness/governance/evaluation/local.py
+@@ -0,0 +1,3 @@
++"""Compatibility exports for local providers."""
++
++from agentic_harness.governance.evaluation.providers.local import *  # noqa: F403
+diff --git a/sdk/runtime/src/agentic_harness/governance/evaluation/native.py b/sdk/runtime/src/agentic_harness/governance/evaluation/native.py
+new file mode 100644
+index 00000000..041e97f6
+--- /dev/null
++++ b/sdk/runtime/src/agentic_harness/governance/evaluation/native.py
+@@ -0,0 +1,3 @@
++"""Compatibility exports for provider result normalization."""
++
++from agentic_harness.governance.evaluation.providers.normalization import *  # noqa: F403
+diff --git a/sdk/runtime/src/agentic_harness/governance/evaluation/protocols.py b/sdk/runtime/src/agentic_harness/governance/evaluation/protocols.py
+new file mode 100644
+index 00000000..68170383
+--- /dev/null
++++ b/sdk/runtime/src/agentic_harness/governance/evaluation/protocols.py
+@@ -0,0 +1,3 @@
++"""Compatibility exports for the pre-refactor protocols module."""
++
++from agentic_harness.governance.evaluation.contracts.protocols import *  # noqa: F403
+diff --git a/sdk/runtime/src/agentic_harness/governance/evaluation/providers/agentcore/client.py b/sdk/runtime/src/agentic_harness/governance/evaluation/providers/agentcore/client.py
+index 24aff760..92046d21 100644
+--- a/sdk/runtime/src/agentic_harness/governance/evaluation/providers/agentcore/client.py
++++ b/sdk/runtime/src/agentic_harness/governance/evaluation/providers/agentcore/client.py
+@@ -264,7 +264,7 @@ class BedrockEvaluationAdapter:
+     LLM-as-a-judge, or custom metrics) and writes scores to S3. This adapter is a
+     thin pass-through: the caller owns the nested request shape and, when a job is
+     terminal, fetches and parses its S3 output; the normalizers in
+-    :mod:`agentic_harness.governance.evaluation.providers.normalization` turn that parsed result into an EvaluationRun.
++    :mod:`agentic_harness.governance.evaluation.native` turn that parsed result into an EvaluationRun.
+     """
+ 
+     def __init__(self, client: BedrockEvaluationClient) -> None:
+diff --git a/sdk/runtime/src/agentic_harness/governance/evaluation/reports.py b/sdk/runtime/src/agentic_harness/governance/evaluation/reports.py
+new file mode 100644
+index 00000000..9447c749
+--- /dev/null
++++ b/sdk/runtime/src/agentic_harness/governance/evaluation/reports.py
+@@ -0,0 +1,3 @@
++"""Compatibility exports for execution.reports."""
++
++from agentic_harness.governance.evaluation.execution.reports import *  # noqa: F403
+diff --git a/sdk/runtime/src/agentic_harness/governance/evaluation/suite.py b/sdk/runtime/src/agentic_harness/governance/evaluation/suite.py
+new file mode 100644
+index 00000000..c2341bd0
+--- /dev/null
++++ b/sdk/runtime/src/agentic_harness/governance/evaluation/suite.py
+@@ -0,0 +1,3 @@
++"""Compatibility exports for execution.suite."""
++
++from agentic_harness.governance.evaluation.execution.suite import *  # noqa: F403
+diff --git a/sdk/runtime/src/agentic_harness/governance/finops/dynamodb.py b/sdk/runtime/src/agentic_harness/governance/finops/dynamodb.py
+new file mode 100644
+index 00000000..b19fd4b4
+--- /dev/null
++++ b/sdk/runtime/src/agentic_harness/governance/finops/dynamodb.py
+@@ -0,0 +1,5 @@
++"""Compatibility import for the DynamoDB budget ledger."""
++
++from agentic_harness.governance.finops.providers.aws.dynamodb import DynamoDBBudgetLedger
++
++__all__ = ["DynamoDBBudgetLedger"]
+diff --git a/sdk/runtime/src/agentic_harness/governance/finops/ledger.py b/sdk/runtime/src/agentic_harness/governance/finops/ledger.py
+new file mode 100644
+index 00000000..ab682f86
+--- /dev/null
++++ b/sdk/runtime/src/agentic_harness/governance/finops/ledger.py
+@@ -0,0 +1,5 @@
++"""Compatibility import for the local budget ledger."""
++
++from agentic_harness.governance.finops.providers.local.ledger import InMemoryBudgetLedger
++
++__all__ = ["InMemoryBudgetLedger"]
+diff --git a/sdk/runtime/src/agentic_harness/governance/finops/models.py b/sdk/runtime/src/agentic_harness/governance/finops/models.py
+new file mode 100644
+index 00000000..3c93fecd
+--- /dev/null
++++ b/sdk/runtime/src/agentic_harness/governance/finops/models.py
+@@ -0,0 +1,3 @@
++"""Compatibility imports for immutable FinOps contracts."""
++
++from agentic_harness.governance.finops.contracts.models import *  # noqa: F403
+diff --git a/sdk/runtime/src/agentic_harness/governance/finops/protocols.py b/sdk/runtime/src/agentic_harness/governance/finops/protocols.py
+new file mode 100644
+index 00000000..9a20aa8c
+--- /dev/null
++++ b/sdk/runtime/src/agentic_harness/governance/finops/protocols.py
+@@ -0,0 +1,3 @@
++"""Compatibility imports for dependency-inverted FinOps ports."""
++
++from agentic_harness.governance.finops.contracts.ports import *  # noqa: F403
+diff --git a/sdk/runtime/src/agentic_harness/governance/finops/service.py b/sdk/runtime/src/agentic_harness/governance/finops/service.py
+new file mode 100644
+index 00000000..0b1c9a78
+--- /dev/null
++++ b/sdk/runtime/src/agentic_harness/governance/finops/service.py
+@@ -0,0 +1,9 @@
++"""Compatibility imports for reservation and reconciliation services."""
++
++from agentic_harness.governance.finops.reservations.service import (
++    BudgetDenied,
++    BudgetGuard,
++    FinOpsController,
++)
++
++__all__ = ["BudgetDenied", "BudgetGuard", "FinOpsController"]
+diff --git a/sdk/runtime/src/agentic_harness/governance/finops/sinks.py b/sdk/runtime/src/agentic_harness/governance/finops/sinks.py
+new file mode 100644
+index 00000000..91c90883
+--- /dev/null
++++ b/sdk/runtime/src/agentic_harness/governance/finops/sinks.py
+@@ -0,0 +1,6 @@
++"""Compatibility imports for append-only usage sinks."""
++
++from agentic_harness.governance.finops.providers.aws.firehose import FirehoseUsageSink
++from agentic_harness.governance.finops.providers.local.sinks import InMemoryUsageSink
++
++__all__ = ["FirehoseUsageSink", "InMemoryUsageSink"]
+diff --git a/sdk/runtime/src/agentic_harness/governance/guardrails/config.py b/sdk/runtime/src/agentic_harness/governance/guardrails/config.py
+new file mode 100644
+index 00000000..d3b2430a
+--- /dev/null
++++ b/sdk/runtime/src/agentic_harness/governance/guardrails/config.py
+@@ -0,0 +1,11 @@
++"""Compatibility import for the Config-owned guardrail settings model.
++
++New consumers import :class:`agentic_harness.shared.config.BaseModelGuardrailConfig`. This
++module remains only for applications that used the pre-ownership-refactor path.
++"""
++
++from __future__ import annotations
++
++from agentic_harness.shared.config import BaseModelGuardrailConfig
++
++__all__ = ["BaseModelGuardrailConfig"]
+diff --git a/sdk/runtime/src/agentic_harness/governance/guardrails/engines.py b/sdk/runtime/src/agentic_harness/governance/guardrails/engines.py
+new file mode 100644
+index 00000000..84cedd1e
+--- /dev/null
++++ b/sdk/runtime/src/agentic_harness/governance/guardrails/engines.py
+@@ -0,0 +1,3 @@
++"""Compatibility exports for guardrail engines."""
++
++from agentic_harness.governance.guardrails.detection.engine import *  # noqa: F403
+diff --git a/sdk/runtime/src/agentic_harness/governance/guardrails/evidence.py b/sdk/runtime/src/agentic_harness/governance/guardrails/evidence.py
+new file mode 100644
+index 00000000..30a4020b
+--- /dev/null
++++ b/sdk/runtime/src/agentic_harness/governance/guardrails/evidence.py
+@@ -0,0 +1,3 @@
++"""Compatibility exports for guardrail evidence."""
++
++from agentic_harness.governance.guardrails.integrations.evidence import *  # noqa: F403
+diff --git a/sdk/runtime/src/agentic_harness/governance/guardrails/inputs.py b/sdk/runtime/src/agentic_harness/governance/guardrails/inputs.py
+new file mode 100644
+index 00000000..0e7bcd6c
+--- /dev/null
++++ b/sdk/runtime/src/agentic_harness/governance/guardrails/inputs.py
+@@ -0,0 +1,3 @@
++"""Compatibility exports for deterministic input guardrails."""
++
++from agentic_harness.governance.guardrails.detection.input import *  # noqa: F403
+diff --git a/sdk/runtime/src/agentic_harness/governance/guardrails/llm.py b/sdk/runtime/src/agentic_harness/governance/guardrails/llm.py
+new file mode 100644
+index 00000000..9270e059
+--- /dev/null
++++ b/sdk/runtime/src/agentic_harness/governance/guardrails/llm.py
+@@ -0,0 +1,3 @@
++"""Compatibility exports for managed Converse bindings."""
++
++from agentic_harness.governance.guardrails.managed.converse import *  # noqa: F403
+diff --git a/sdk/runtime/src/agentic_harness/governance/guardrails/patterns.py b/sdk/runtime/src/agentic_harness/governance/guardrails/patterns.py
+new file mode 100644
+index 00000000..10122f11
+--- /dev/null
++++ b/sdk/runtime/src/agentic_harness/governance/guardrails/patterns.py
+@@ -0,0 +1,3 @@
++"""Compatibility exports for the ownership-based detection package."""
++
++from agentic_harness.governance.guardrails.detection.pii import *  # noqa: F403

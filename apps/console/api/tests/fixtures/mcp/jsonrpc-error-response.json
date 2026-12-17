@@ -1,0 +1,3 @@
+{"_provenance": "documented-shape",
+ "mcp": {"gatewayResponse": {"statusCode": 200, "body": {"jsonrpc": "2.0", "id": "rpc-1",
+   "error": {"code": -32603, "message": "Tool invocation timed out", "data": {"requestId": "aws-request-1"}}}}}}

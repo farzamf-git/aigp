@@ -1,0 +1,55 @@
+AWSTemplateFormatVersion: "2010-09-09"
+Description: >-
+  AIGP universal Guardrail (T10.2, Control): one Guardrail per hub scope, defined by the hub catalog's guardrail
+  (np.toml from_hub, no defaults, so the hub file is the only owner) and encrypted with the existing Console key.
+  The signed head pins its numbered version (POST /v1/control/guardrails); the Gateway applies it on every model
+  route (EXE-2). A use case's own Guardrail stays in its kit (decision 19a). No IAM, no new key.
+Parameters:
+  GuardrailPromptAttackStrength:
+    Type: String
+    AllowedValues: [LOW, MEDIUM, HIGH]
+    Description: The hub catalog's guardrail.prompt_attack_input_strength.
+  GuardrailContentFilterStrength:
+    Type: String
+    AllowedValues: [LOW, MEDIUM, HIGH]
+    Description: The hub catalog's guardrail.content_filter_strength.
+  ConsoleKeyArn:
+    Type: String
+    AllowedPattern: "^arn:aws[a-z-]*:kms:[a-z0-9-]+:[0-9]{12}:key/[a-f0-9-]+$"
+    Description: The Console key (aigp-<env>-console ConsoleKeyArn); its matrix rows cover the deployer and the interceptors.
+Resources:
+  # Retained: deleting a Guardrail deletes its versions, and the head may still pin one.
+  Guardrail:
+    Type: AWS::Bedrock::Guardrail
+    DeletionPolicy: Retain
+    UpdateReplacePolicy: Retain
+    Properties:
+      Name: !Sub "${AWS::StackName}"
+      Description: The universal Guardrail; the signed head pins its version and the Gateway applies it (EXE-2).
+      KmsKeyArn: !Ref ConsoleKeyArn
+      BlockedInputMessaging: The request was blocked by the universal Guardrail.
+      BlockedOutputsMessaging: The response was blocked by the universal Guardrail.
+      ContentPolicyConfig:
+        FiltersConfig:
+          - {Type: PROMPT_ATTACK, InputStrength: !Ref GuardrailPromptAttackStrength, OutputStrength: NONE}
+          - {Type: HATE, InputStrength: !Ref GuardrailContentFilterStrength, OutputStrength: !Ref GuardrailContentFilterStrength}
+          - {Type: INSULTS, InputStrength: !Ref GuardrailContentFilterStrength, OutputStrength: !Ref GuardrailContentFilterStrength}
+          - {Type: SEXUAL, InputStrength: !Ref GuardrailContentFilterStrength, OutputStrength: !Ref GuardrailContentFilterStrength}
+          - {Type: VIOLENCE, InputStrength: !Ref GuardrailContentFilterStrength, OutputStrength: !Ref GuardrailContentFilterStrength}
+          - {Type: MISCONDUCT, InputStrength: !Ref GuardrailContentFilterStrength, OutputStrength: !Ref GuardrailContentFilterStrength}
+      Tags:
+        - {Key: aigp:system, Value: aigp}
+        - {Key: aigp:component, Value: guardrail}
+  # Description names the strengths, so a strength change replaces the version (Description: Update requires
+  # Replacement). Retain on replace and on delete: the old number stays until the head's pin moves.
+  GuardrailVersion:
+    Type: AWS::Bedrock::GuardrailVersion
+    DeletionPolicy: Retain
+    UpdateReplacePolicy: Retain
+    Properties:
+      GuardrailIdentifier: !GetAtt Guardrail.GuardrailId
+      Description: !Sub "prompt attack ${GuardrailPromptAttackStrength}, content ${GuardrailContentFilterStrength}"
+Outputs:
+  GuardrailId: {Value: !GetAtt Guardrail.GuardrailId}
+  GuardrailArn: {Value: !GetAtt Guardrail.GuardrailArn}
+  GuardrailVersion: {Value: !GetAtt GuardrailVersion.Version}

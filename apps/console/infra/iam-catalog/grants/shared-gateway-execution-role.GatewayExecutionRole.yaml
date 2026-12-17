@@ -1,0 +1,252 @@
+# GatewayExecutionRole grants (shared-gateway-execution-role.yaml), rendered by tools/iam_render.py when host.py plans the stack
+# (T8.11). Owners as in console.ConsoleApiRole.yaml: actions from the IAM catalog, Sid, Resource, Condition and If
+# here. Trust policy, boundary and explicit denies stay in the template.
+role: shared-gateway-execution-role.GatewayExecutionRole
+policies:
+  reviewed-gateway-execution:
+    - Sid: ReadExactEngine
+      Requirement: harness.policies.evaluate
+      Action: [bedrock-agentcore:GetPolicyEngine]
+      Resource: !Ref PolicyEngineArn
+    - Sid: EvaluateExactEngineAndGateway
+      Requirement: harness.policies.evaluate
+      Action: [bedrock-agentcore:AuthorizeAction, bedrock-agentcore:PartiallyAuthorizeActions]
+      Resource:
+        - !Ref PolicyEngineArn
+        - !If [Bootstrap, !Sub "arn:${AWS::Partition}:bedrock-agentcore:${AWS::Region}:${AWS::AccountId}:gateway/${GatewayName}-*", !Ref ExactGatewayArn]
+    - If: Pinned
+      Sid: DescribeExactGatewayKey
+      Requirement: harness.config.kms-use
+      Action: [kms:DescribeKey]
+      Resource: !Ref PlatformEncryptionKeyArn
+      Condition:
+        StringEquals: {"kms:ViaService": !Sub "bedrock-agentcore.${AWS::Region}.amazonaws.com"}
+    - If: Pinned
+      Sid: ExactGatewayEncryptionContext
+      Requirement: harness.config.kms-use
+      Action: [kms:Decrypt, kms:GenerateDataKey]
+      Resource: !Ref PlatformEncryptionKeyArn
+      Condition:
+        StringEquals:
+          kms:ViaService: !Sub "bedrock-agentcore.${AWS::Region}.amazonaws.com"
+          kms:EncryptionContext:aws:bedrock-agentcore-gateway:arn: !Ref ExactGatewayArn
+    - If: Pinned
+      Sid: ExactGatewayConstrainedGrant
+      Requirement: harness.gateway.kms-grant
+      Action: [kms:CreateGrant]
+      Resource: !Ref PlatformEncryptionKeyArn
+      Condition:
+        StringEquals:
+          kms:ViaService: !Sub "bedrock-agentcore.${AWS::Region}.amazonaws.com"
+          kms:GrantConstraintType: EncryptionContextSubset
+          kms:EncryptionContext:aws:bedrock-agentcore-gateway:arn: !Ref ExactGatewayArn
+        ForAllValues:StringEquals: {"kms:GrantOperations": [Decrypt, GenerateDataKey]}
+        "Null": {"kms:GrantOperations": "false"}
+    - If: Final
+      Sid: OnlyQualifiedInterceptors
+      Requirement: harness.gateway.target-lambda-invoke
+      Action: [lambda:InvokeFunction]
+      Resource: [!Sub "${RequestInterceptorLambdaArn}:*", !Sub "${ResponseInterceptorLambdaArn}:*"]
+    # GetPolicyEngine validates its CMK with caller-context Decrypt,
+    # including before a Gateway ARN exists. Service grants alone
+    # do not satisfy this identity-policy check. This direct role
+    # path is bound to the engine context rather than a FAS condition.
+    - Sid: ReadExactPolicyEngineEncryptionContext
+      Requirement: harness.config.kms-use
+      Action: [kms:Decrypt]
+      Resource: !Ref PlatformEncryptionKeyArn
+      Condition:
+        StringEquals:
+          kms:EncryptionContext:aws:bedrock-agentcore-policy:policy-engine-arn: !Ref PolicyEngineArn
+    # The CMK must be supplied when the Gateway is created, before
+    # its generated ARN can be pinned. These permissions expire even
+    # for an already-assumed session; pinning removes every prefix.
+    - If: Bootstrap
+      Sid: BootstrapDescribeExactGatewayKey
+      Requirement: harness.config.kms-use
+      Action: [kms:DescribeKey]
+      Resource: !Ref PlatformEncryptionKeyArn
+      Condition:
+        StringEquals:
+          kms:ViaService: !Sub "bedrock-agentcore.${AWS::Region}.amazonaws.com"
+        DateLessThan: {"aws:CurrentTime": !Ref BootstrapExpiresAt}
+    - If: Bootstrap
+      Sid: BootstrapGatewayEncryptionContext
+      Requirement: harness.config.kms-use
+      Action: [kms:Decrypt, kms:GenerateDataKey]
+      Resource: !Ref PlatformEncryptionKeyArn
+      Condition:
+        StringEquals:
+          kms:ViaService: !Sub "bedrock-agentcore.${AWS::Region}.amazonaws.com"
+        StringLike:
+          kms:EncryptionContext:aws:bedrock-agentcore-gateway:arn: !Sub "arn:${AWS::Partition}:bedrock-agentcore:${AWS::Region}:${AWS::AccountId}:gateway/${GatewayName}-*"
+        DateLessThan: {"aws:CurrentTime": !Ref BootstrapExpiresAt}
+    - If: Bootstrap
+      Sid: BootstrapGatewayConstrainedGrant
+      Requirement: harness.gateway.kms-grant
+      Action: [kms:CreateGrant]
+      Resource: !Ref PlatformEncryptionKeyArn
+      Condition:
+        StringEquals:
+          kms:ViaService: !Sub "bedrock-agentcore.${AWS::Region}.amazonaws.com"
+          kms:GrantConstraintType: EncryptionContextSubset
+        StringLike:
+          kms:EncryptionContext:aws:bedrock-agentcore-gateway:arn: !Sub "arn:${AWS::Partition}:bedrock-agentcore:${AWS::Region}:${AWS::AccountId}:gateway/${GatewayName}-*"
+        DateLessThan: {"aws:CurrentTime": !Ref BootstrapExpiresAt}
+        ForAllValues:StringEquals: {"kms:GrantOperations": [Decrypt, GenerateDataKey]}
+        "Null": {"kms:GrantOperations": "false"}
+    # Native CloudTrail exposed this direct role context at creation.
+    # Both required identifiers fence data access; pinning removes
+    # the short-lived name prefix and observed bootstrap session.
+    - If: Bootstrap
+      Sid: BootstrapObservedGatewayEncryptionContext
+      Requirement: harness.config.kms-use
+      Action: [kms:Decrypt, kms:GenerateDataKey]
+      Resource: !Ref PlatformEncryptionKeyArn
+      Condition:
+        StringEquals:
+          aws:PrincipalAccount: !Ref AWS::AccountId
+          kms:EncryptionContext:accountId: !Ref AWS::AccountId
+        StringLike:
+          aws:userid: "*:GenesisMCPTargetTargetEncryption"
+          kms:EncryptionContext:gatewayId: !Sub "${GatewayName}-*"
+        DateLessThan: {"aws:CurrentTime": !Ref BootstrapExpiresAt}
+    - If: Pinned
+      Sid: ExactObservedGatewayEncryptionContext
+      Requirement: harness.config.kms-use
+      Action: [kms:Decrypt, kms:GenerateDataKey]
+      Resource: !Ref PlatformEncryptionKeyArn
+      Condition:
+        StringEquals:
+          aws:PrincipalAccount: !Ref AWS::AccountId
+          kms:EncryptionContext:accountId: !Ref AWS::AccountId
+          kms:EncryptionContext:gatewayId: !Select [1, !Split ["/", !Ref ExactGatewayArn]]
+    # Native target metadata encryption uses the documented Gateway
+    # ARN context through this direct role session, without a FAS
+    # kms:ViaService value. Its permission is separate from the
+    # observed accountId/gatewayId Gateway creation context above.
+    - If: Pinned
+      Sid: ExactObservedTargetEncryptionContext
+      Requirement: harness.config.kms-use
+      Action: [kms:Decrypt, kms:GenerateDataKey]
+      Resource: !Ref PlatformEncryptionKeyArn
+      Condition:
+        StringEquals:
+          aws:PrincipalAccount: !Ref AWS::AccountId
+          kms:EncryptionContext:aws:bedrock-agentcore-gateway:arn: !Ref ExactGatewayArn
+    # Gateway inference targets sign Bedrock calls with this role (GATEWAY_IAM_ROLE): only the
+    # catalog's profiles, and the foundation models they route to in each destination Region only
+    # through one of those profiles.
+    - If: Final
+      Sid: OnlyCatalogProfiles  # T8.11: every model-route application profile, by its tag (no per-use-case list)
+      Requirement: harness.gateway.target-model-invoke
+      Action: [bedrock:InvokeModel, bedrock:InvokeModelWithResponseStream]
+      Resource: !Sub "arn:${AWS::Partition}:bedrock:${AWS::Region}:${AWS::AccountId}:application-inference-profile/*"
+      Condition:
+        StringEquals: {"aws:ResourceTag/aigp:component": model-route}
+    - If: Final
+      Sid: CatalogDestinationsThroughProfiles
+      Requirement: harness.gateway.target-model-invoke
+      Action: [bedrock:InvokeModel, bedrock:InvokeModelWithResponseStream]
+      # System profiles and foundation models take no aws:ResourceTag; the bound is the application profile the
+      # call goes through (decision Z5; T8.14 proved live that a direct foundation-model call is denied).
+      Resource:
+        - !Sub "arn:${AWS::Partition}:bedrock:*::foundation-model/*"
+        - !Sub "arn:${AWS::Partition}:bedrock:*:${AWS::AccountId}:inference-profile/*"
+      Condition:
+        ArnLike: {"bedrock:InferenceProfileArn": !Sub "arn:${AWS::Partition}:bedrock:${AWS::Region}:${AWS::AccountId}:application-inference-profile/*"}
+    # A Bedrock Runtime target discovers its models from the Bedrock catalog and stays not Ready
+    # without these (gateway-target-inference-invokemodel.html); List APIs take no resource ARN.
+    - If: Final
+      Sid: InferenceTargetModelDiscovery
+      Requirement: harness.gateway.target-model-discovery
+      Action: [bedrock:ListFoundationModels, bedrock:ListInferenceProfiles, bedrock:ListProvisionedModelThroughputs,
+               bedrock:ListCustomModelDeployments, bedrock:ListImportedModels, bedrock:ListMarketplaceModelEndpoints,
+               bedrock:ListPromptRouters]
+      Resource: "*"
+    # Gateway Lambda targets invoke their function as this role (harness.gateway.target-lambda-invoke,
+    # gateway-prerequisites-permissions.html "Access a Lambda function"): only the approved use cases'
+    # exact tool functions. np hook-up attempt 7 failed CreateGatewayTarget without it.
+    - If: Final
+      Sid: OnlyApprovedToolFunctions  # T8.11: the kits' tool functions by their tags (Cedar decides who calls)
+      Requirement: harness.gateway.targets
+      Action: [lambda:InvokeFunction]
+      Resource: !Sub "arn:${AWS::Partition}:lambda:${AWS::Region}:${AWS::AccountId}:function:*"
+      Condition:
+        StringEquals: {"aws:ResourceTag/aigp:component": tool}
+    # Targets with GATEWAY_IAM_ROLE outbound auth: "verify that the gateway service role has
+    # bedrock-agentcore:InvokeGateway" (gateway-outbound-auth.html), on this Gateway only.
+    - If: Final
+      Sid: IamOutboundExactGateway
+      Requirement: harness.gateway.invoke
+      Action: [bedrock-agentcore:InvokeGateway]
+      Resource: !Ref ExactGatewayArn
+    # AgentCore Runtime targets with OAUTH CLIENT_CREDENTIALS (harness.gateway.target-oauth-outbound,
+    # gateway-outbound-auth.html "Set up outbound authorization with an OAuth client", step 5): the
+    # Gateway's own workload access token (its workload identity is named by its ID), the token from
+    # the one provider, and that provider's Token Vault secret. np 2026-11-12: JWT_PASSTHROUGH gave the
+    # Runtime (AllowedWorkloadConfiguration = this Gateway) no identity chain, 401.
+    - If: RuntimeTargetOauth
+      Sid: RuntimeTargetWorkloadToken
+      Requirement: harness.gateway.target-oauth-outbound
+      Action: [bedrock-agentcore:GetWorkloadAccessToken]
+      Resource:
+        - !Sub "arn:${AWS::Partition}:bedrock-agentcore:${AWS::Region}:${AWS::AccountId}:workload-identity-directory/default"
+        - !Sub
+          - "arn:${AWS::Partition}:bedrock-agentcore:${AWS::Region}:${AWS::AccountId}:workload-identity-directory/default/workload-identity/${GatewayId}"
+          - GatewayId: !Select [1, !Split ["/", !Ref ExactGatewayArn]]
+    - If: RuntimeTargetOauth
+      Sid: RuntimeTargetOauthToken
+      Requirement: harness.gateway.target-oauth-outbound
+      Action: [bedrock-agentcore:GetResourceOauth2Token]
+      Resource:
+        - !Sub "arn:${AWS::Partition}:bedrock-agentcore:${AWS::Region}:${AWS::AccountId}:token-vault/default"
+        - !Ref RuntimeTargetCredentialProviderArn
+        - !Sub "arn:${AWS::Partition}:bedrock-agentcore:${AWS::Region}:${AWS::AccountId}:workload-identity-directory/default"
+        - !Sub
+          - "arn:${AWS::Partition}:bedrock-agentcore:${AWS::Region}:${AWS::AccountId}:workload-identity-directory/default/workload-identity/${GatewayId}"
+          - GatewayId: !Select [1, !Split ["/", !Ref ExactGatewayArn]]
+    - If: RuntimeTargetOauth
+      Sid: RuntimeTargetOauthSecret
+      Requirement: harness.gateway.target-oauth-outbound
+      Action: [secretsmanager:GetSecretValue]
+      Resource: !Sub
+        - "arn:${AWS::Partition}:secretsmanager:${AWS::Region}:${AWS::AccountId}:secret:bedrock-agentcore-identity!default/oauth2/${Provider}-*"
+        - Provider: !Select [3, !Split ["/", !Ref RuntimeTargetCredentialProviderArn]]
+    # Last, after the guard's positional statements. Temporal policy: the Gateway mints a workload
+    # access token for the policy session (policy-permissions.html "IAM permissions for temporal
+    # policies"), trailing * as documented. Not tied to any target's outbound auth: every pinned
+    # Gateway has the engine attached; bootstrap has no Gateway ID yet.
+    - If: Pinned
+      Sid: PolicySessionWorkloadIdentity
+      Requirement: harness.gateway.temporal-policy-session
+      Action: [bedrock-agentcore:GetWorkloadAccessToken]
+      Resource:
+        - !Sub "arn:${AWS::Partition}:bedrock-agentcore:${AWS::Region}:${AWS::AccountId}:workload-identity-directory/default"
+        - !Sub
+          - "arn:${AWS::Partition}:bedrock-agentcore:${AWS::Region}:${AWS::AccountId}:workload-identity-directory/default/workload-identity/${GatewayId}*"
+          - GatewayId: !Select [1, !Split ["/", !Ref ExactGatewayArn]]
+    # Guardrails in policy (DR18): the engine calls the guardrail checks with FAS credentials of this role
+    # (policy-guardrails-in-policies.html "Permissions"); the action has no resource type. Final only, like
+    # every effect.
+    - If: Final
+      Sid: PolicyGuardrailChecks
+      Requirement: aigp.execution.gateway-guardrail-checks
+      Action: [bedrock:InvokeGuardrailChecks]
+      Resource: "*"
+    # shortcut: the next engine by name while np switches engines (15 Nov), so attaching it validates
+    # before role-final can name its ARN; set NextPolicyEngineName "" once the old engine is deleted.
+    - If: HasNextPolicyEngine
+      Sid: NextPolicyEngineDuringSwitch
+      Requirement: harness.policies.evaluate
+      Action: [bedrock-agentcore:GetPolicyEngine, bedrock-agentcore:AuthorizeAction,
+               bedrock-agentcore:PartiallyAuthorizeActions]
+      Resource: !Sub "arn:${AWS::Partition}:bedrock-agentcore:${AWS::Region}:${AWS::AccountId}:policy-engine/${NextPolicyEngineName}-*"
+    - If: HasNextPolicyEngine
+      Sid: NextPolicyEngineEncryptionContext
+      Requirement: harness.config.kms-use
+      Action: [kms:Decrypt]
+      Resource: !Ref PlatformEncryptionKeyArn
+      Condition:
+        StringLike:
+          kms:EncryptionContext:aws:bedrock-agentcore-policy:policy-engine-arn: !Sub "arn:${AWS::Partition}:bedrock-agentcore:${AWS::Region}:${AWS::AccountId}:policy-engine/${NextPolicyEngineName}-*"

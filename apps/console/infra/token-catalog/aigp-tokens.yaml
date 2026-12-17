@@ -1,0 +1,399 @@
+# AIGP token catalog (agentic-identity consumer inventory). One entry per token AIGP mints,
+# forwards, validates or stores; kinds come from blueprints/shared/identity/manifests/token-kinds.yaml.
+# Values are references (template parameter, env var, resource), never client ids or secrets.
+# `surfaces` are the exact ids tests/unit/test_token_catalog.py discovers; each is owned once.
+# `authorizers` pin the template authorizer config: a change in the template fails the gate.
+# `scopes: []` means no scope is checked or requested today (reported as unchecked-scope).
+# `personas` are config/roles.json personas (or workload). Where an entry lists `actions` (the Console actions that
+# reach the token), its personas are exactly those whose groups hold one of them (tests/unit/test_persona_map.py).
+version: "1"
+# Platform OAuth scopes: the one owner (T4.2). A template names one by name, never by value: {"Aigp::Scope": <name>} is
+# <resource_server>/<name>, {"Aigp::ScopeServer": <name>} the resource server identifier, {"Aigp::ScopeEntry": <name>}
+# its ScopeName and ScopeDescription. A bare <name> is the first server's; <server>/<name> names another server's.
+# tools/iam_render.py fills them when host.py plans the template and refuses a server or name not listed here.
+# Use-case scopes are not here: the use-case record owns them (T8.5).
+platform_scopes:
+  - resource_server: aigp
+    scopes:
+      - {name: console, description: Authenticated access to the AIGP Console API}
+      - {name: invoke, description: Invoke approved Gateway routes under exact application authority.}
+      - {name: runtime, description: "The Gateway's own outbound call to a use-case Runtime target."}
+  - resource_server: aigp-gateway  # shared-services.yaml GatewayResourceServer
+    scopes:
+      - {name: invoke, description: Invoke approved routes under exact application authority.}
+tokens:
+  - id: console-user-access-token
+    kind: inbound-user-access-token
+    part: console
+    personas: [identity-admin, controller, builder, executor-1, executor-2, superuser]
+    issuer: console.yaml ConsoleUserPool (built-in) or Parameters.JwtIssuer; shared-identity.yaml UserPoolId
+    allowed_clients: console.yaml ConsoleUserPoolClient or Parameters.JwtAudience (env AIGP_CONSOLE_JWT_AUDIENCE); shared-identity.yaml BrowserClient
+    scopes: [openid, email, profile, "Parameters.RequiredOAuthScope (platform_scopes console)"]
+    claims: Parameters.ScopeClaim (AIGP scope refs), Parameters.GroupScopeMappingsJson (cognito:groups -> personas)
+    # Pre-token trigger contract (aigp-console-shared-claims / ConsoleClaimsFunction, one definition in
+    # apps/console/api/src/aigp_console_api/providers/aws/cognito.py): no token without these user attributes.
+    # provider_tenant_id is immutable, so every AdminCreateUser sets both; creators refuse before calling Cognito.
+    pre_token_attributes:
+      "custom:provider_tenant_id": "aigp-console (== trigger env AIGP_CONSOLE_TENANT_ID, console.yaml TenantId); immutable, set at creation"
+      "custom:scope_refs": "JSON list of strings; [] on the shared pool (scopes come from cognito:groups)"
+    lifetime: access 20 min, id 20 min, refresh 1 day rotated, revocable
+    minted_by:
+      - "console.yaml#ConsoleUserPoolClient"
+      - "shared-identity.yaml#BrowserClient"
+    validated_by:
+      - "console.yaml#ConsoleHttpApi JWT authorizer"
+      - "apps/console/api/src/aigp_console_api/auth.py"
+      - "shared-services.yaml#Gateway (ConsoleScope, Try the agent)"
+    forwarded_by:
+      - "apps/console/api/src/aigp_console_api/try_agent_routes.py (to the AIGP demo Gateway, #234)"
+    storage: never-persisted
+    authorizers:
+      console.yaml#ConsoleHttpApi.Auth.Authorizers.ConsoleJwtAuthorizer.JwtConfiguration:
+        issuer: {"Fn::If": [UsesBuiltInCognito, {"Fn::Sub": "https://cognito-idp.${AWS::Region}.${AWS::URLSuffix}/${ConsoleUserPool}"}, {Ref: JwtIssuer}]}
+        audience: {"Fn::If": [UsesBuiltInCognito, [{Ref: ConsoleUserPoolClient}], {Ref: JwtAudience}]}
+      console.yaml#ConsoleApiFunction.Events.Root.Properties.Auth.AuthorizationScopes: [{Ref: RequiredOAuthScope}]
+      console.yaml#ConsoleApiFunction.Events.Proxy.Properties.Auth.AuthorizationScopes: [{Ref: RequiredOAuthScope}]
+    surfaces:
+      - console.yaml#ConsoleUserPoolClient
+      - shared-identity.yaml#BrowserClient
+      - console.yaml#ConsoleHttpApi.Auth.Authorizers.ConsoleJwtAuthorizer.JwtConfiguration
+      - console.yaml#ConsoleApiFunction.Events.Root.Properties.Auth.AuthorizationScopes
+      - console.yaml#ConsoleApiFunction.Events.Proxy.Properties.Auth.AuthorizationScopes
+      - console.yaml#Parameters.JwtAudience
+      - console.yaml#Parameters.RequiredOAuthScope
+      - console.yaml#Parameters.ScopeClaim
+      - console.yaml#Parameters.GroupScopeMappingsJson
+      - console.yaml#ConsoleApiFunction.env.AIGP_CONSOLE_JWT_AUDIENCE
+      - console.yaml#ConsoleApiFunction.env.AIGP_CONSOLE_REQUIRED_OAUTH_SCOPE
+      - console.yaml#ConsoleApiFunction.env.AIGP_CONSOLE_SCOPE_CLAIM
+      - console.yaml#ConsoleApiFunction.env.AIGP_CONSOLE_GROUP_SCOPES
+      - console.yaml#ConsoleWorkerFunction.env.AIGP_CONSOLE_JWT_AUDIENCE
+      - console.yaml#ConsoleWorkerFunction.env.AIGP_CONSOLE_GROUP_SCOPES
+      - shared-services.yaml#Parameters.ConsoleScope
+      - apps/console/api/src/aigp_console_api/auth.py:env.AIGP_CONSOLE_JWT_AUDIENCE
+      - apps/console/api/src/aigp_console_api/auth.py:env.AIGP_CONSOLE_REQUIRED_OAUTH_SCOPE
+      - apps/console/api/src/aigp_console_api/auth.py:env.AIGP_CONSOLE_SCOPE_CLAIM
+      - apps/console/api/src/aigp_console_api/control_configuration.py:env.AIGP_CONSOLE_JWT_AUDIENCE
+      - apps/console/api/src/aigp_console_api/control_configuration.py:env.AIGP_CONSOLE_REQUIRED_OAUTH_SCOPE
+      - apps/console/api/src/aigp_console_api/control_configuration.py:env.AIGP_CONSOLE_SCOPE_CLAIM
+      - apps/console/api/src/aigp_console_api/providers/aws/platform_onboarding.py:env.AIGP_CONSOLE_JWT_AUDIENCE
+      - apps/console/api/src/aigp_console_api/try_agent_routes.py:reads-authorization
+      - apps/console/api/src/aigp_console_api/try_agent_routes.py:forwards-authorization
+
+  - id: gateway-machine-access-token
+    kind: m2m-access-token
+    part: execution
+    personas: [workload]
+    issuer: shared-services.yaml Parameters.UserPoolId (DiscoveryUrl)
+    allowed_clients: none at the final stage (T10.9, decision Z3), admission by scope and token_use; Cedar authorizes each client_id (Parameters.BootstrapClientId while bootstrapping)
+    scopes: ["shared-services.yaml Parameters.GatewayScope (aigp-gateway/invoke)", "Parameters.ConsoleScope when set"]
+    claims: token_use == access
+    lifetime: access 5 min, revocable (application-service-binding.yaml MachineClient)
+    minted_by:
+      - "application-service-binding.yaml#MachineClient"
+    validated_by:
+      - "shared-services.yaml#Gateway CustomJWTAuthorizer"
+      - "apps/console/api/src/aigp_console_api/providers/aws/shared_gateway.py CognitoMachineVerifier (request interceptor)"
+    # Cognito access tokens carry no aud: the audience is client_id. The Gateway admits by scope (T10.9), Cedar
+    # authorizes per client_id, and the interceptor's verifier checks the approved configuration's clients (TOK-8 closed).
+    audience_claim: client_id
+    storage: never-persisted
+    authorizers:
+      shared-services.yaml#Gateway.AuthorizerConfiguration.CustomJWTAuthorizer:
+        DiscoveryUrl: {"Fn::Sub": "https://cognito-idp.${AWS::Region}.amazonaws.com/${UserPoolId}/.well-known/openid-configuration"}
+        AllowedClients: {"Fn::If": [GatewayBootstrap, [{Ref: BootstrapClientId}], {Ref: "AWS::NoValue"}]}
+        AllowedScopes: {"Fn::If": [HasConsoleScope, [{Ref: GatewayScope}, {Ref: ConsoleScope}], [{Ref: GatewayScope}]]}
+        CustomClaims:
+          - InboundTokenClaimName: token_use
+            InboundTokenClaimValueType: STRING
+            AuthorizingClaimMatchValue: {ClaimMatchOperator: EQUALS, ClaimMatchValue: {MatchValueString: access}}
+    surfaces:
+      - application-service-binding.yaml#MachineClient
+      - application-service-binding.yaml#Parameters.MachineOAuthScope
+      - shared-services.yaml#Gateway.AuthorizerConfiguration.CustomJWTAuthorizer
+      - shared-services.yaml#Parameters.BootstrapClientId
+      - shared-services.yaml#Parameters.GatewayScope
+      - shared-identity.yaml#Parameters.GatewayInvokeScope
+      - apps/console/api/src/aigp_console_api/providers/aws/shared_gateway.py:reads-authorization
+
+  - id: application-machine-client-secret
+    kind: m2m-client-credential
+    part: execution
+    personas: [workload]
+    issuer: application-service-binding.yaml Parameters.UserPoolId
+    allowed_clients: application-service-binding.yaml MachineClient
+    scopes: ["application-service-binding.yaml Parameters.MachineOAuthScope"]
+    minted_by:
+      - "application-service-binding.yaml#MachineClient (GenerateSecret)"
+    used_by:
+      - "the bound application's workload (reads aigp/application-bindings/<name>/machine-client)"
+    storage: secrets-manager
+    surfaces:
+      - application-service-binding.yaml#MachineClientSecret
+
+  - id: runtime-inbound-access-token
+    kind: m2m-access-token
+    part: execution
+    personas: [workload]
+    issuer: use-case-dedicated-services.yaml Parameters.PoolIssuer (SSM)
+    allowed_clients: use-case-dedicated-services.yaml Parameters.RuntimeAllowedClientId (SSM, shared-identity.yaml GatewayRuntimeMachineClient)
+    scopes: ["shared-identity.yaml ResourceServerIdentifier/runtime (output GatewayRuntimeScope; Parameters.RuntimeAllowedScope)"]
+    lifetime: access 5 min, revocable (shared-identity.yaml GatewayRuntimeMachineClient)
+    # The Gateway's own token on its Runtime target (OAUTH CLIENT_CREDENTIALS), never the caller's (JWT_PASSTHROUGH
+    # carries no workload identity chain: np 2026-11-12 401 "Transaction token required").
+    minted_by:
+      - "AgentCore Identity GetResourceOauth2Token for the Gateway (the use-case kit's kit/runtime-target.yaml OAUTH, shared-identity.yaml#GatewayRuntimeCredentialProvider) with the Gateway's workload access token"
+    validated_by:
+      - "use-case-dedicated-services.yaml#Runtime CustomJWTAuthorizer"
+    storage: never-persisted
+    authorizers:
+      use-case-dedicated-services.yaml#Runtime.AuthorizerConfiguration.CustomJWTAuthorizer:
+        DiscoveryUrl: {"Fn::Sub": "${PoolIssuer}/.well-known/openid-configuration"}
+        AllowedClients: [{Ref: RuntimeAllowedClientId}]
+        AllowedScopes: [{Ref: RuntimeAllowedScope}]
+        # Only through the use case's Gateway (runtime-oauth.html allowedWorkloadConfiguration).
+        AllowedWorkloadConfiguration:
+          HostingEnvironments:
+            - Arn: {"Fn::Sub": "arn:${AWS::Partition}:bedrock-agentcore:${AWS::Region}:${AWS::AccountId}:gateway/${GatewayIdentifier}"}
+    surfaces:
+      - use-case-dedicated-services.yaml#Runtime.AuthorizerConfiguration.CustomJWTAuthorizer
+      - use-case-dedicated-services.yaml#Parameters.RuntimeAllowedClientId
+      - use-case-dedicated-services.yaml#Parameters.RuntimeAllowedScope
+      - shared-identity.yaml#GatewayRuntimeMachineClient
+      - shared-gateway-execution-role.yaml#GatewayExecutionRole.grants.GetResourceOauth2Token
+
+  - id: gateway-workload-access-token
+    kind: workload-access-token
+    part: execution
+    personas: [workload]
+    issuer: AgentCore Identity (workload identity of the Gateway, named by its Gateway ID)
+    audience: the Gateway workload identity
+    lifetime: AgentCore Identity default
+    minted_by:
+      - "AgentCore Identity GetWorkloadAccessToken, called by the Gateway for its OAUTH Runtime targets"
+    used_by:
+      - "shared-gateway-execution-role.yaml#GatewayExecutionRole"
+    storage: never-persisted
+    surfaces:
+      - shared-gateway-execution-role.yaml#GatewayExecutionRole.grants.GetWorkloadAccessToken
+
+  - id: gateway-runtime-client-credential
+    kind: m2m-client-credential
+    part: execution
+    personas: [workload]
+    issuer: shared-identity.yaml Parameters.UserPoolId
+    allowed_clients: shared-identity.yaml GatewayRuntimeMachineClient
+    scopes: ["shared-identity.yaml ResourceServerIdentifier/runtime"]
+    minted_by:
+      - "shared-identity.yaml#GatewayRuntimeMachineClient (GenerateSecret; GetAtt ClientSecret straight into the provider)"
+    used_by:
+      - "AgentCore Identity Token Vault (shared-identity.yaml#GatewayRuntimeCredentialProvider) for the Gateway's Runtime target token"
+    storage: token-vault-only
+    surfaces:
+      - shared-identity.yaml#GatewayRuntimeCredentialProvider
+
+  - id: runtime-workload-access-token
+    kind: workload-access-token
+    part: execution
+    personas: [workload]
+    issuer: AgentCore Identity (workload identity of the use case Runtime)
+    audience: the use case Runtime workload identity
+    lifetime: AgentCore Identity default
+    minted_by:
+      - "AgentCore Identity GetWorkloadAccessToken / GetWorkloadAccessTokenForJWT"
+    used_by:
+      - "use-case-dedicated-services.yaml#RuntimeRole"
+    storage: never-persisted
+    surfaces:
+      - use-case-dedicated-services.yaml#RuntimeRole.grants.GetWorkloadAccessToken
+      - use-case-dedicated-services.yaml#RuntimeRole.grants.GetWorkloadAccessTokenForJWT
+
+  - id: agent-gateway-machine-access-token
+    kind: m2m-access-token
+    part: execution
+    personas: [workload]
+    issuer: shared-identity.yaml Parameters.UserPoolId (the np pool issuer)
+    allowed_clients: shared-identity.yaml AgentMachineClient (admitted by scope, T10.9; the approved configuration's agent_client and its Cedar permits)
+    scopes: ["shared-identity.yaml ResourceServerIdentifier/invoke (output AgentGatewayScope)"]
+    claims: token_use == access
+    lifetime: access 5 min, revocable (shared-identity.yaml AgentMachineClient)
+    minted_by:
+      - "AgentCore Identity GetResourceOauth2Token (oauth2Flow M2M, shared-identity.yaml#AgentGatewayCredentialProvider) with the invocation's runtime-workload-access-token"
+      - "use-case-binding.yaml Agent include (T8.12): the same client and provider per use case, in stack aigp-np-uc-<id>; the same token kind"
+      - "sdk/runtime/src/agentic_harness/shared/identity/integrations/agentcore/token_vault.py TokenVaultGatewaySigner"
+    validated_by:
+      - "shared-services.yaml#Gateway CustomJWTAuthorizer"
+      - "apps/console/api/src/aigp_console_api/providers/aws/shared_gateway.py CognitoMachineVerifier (request interceptor, agent_client)"
+    storage: never-persisted
+    surfaces:
+      - shared-identity.yaml#AgentMachineClient
+      - use-case-dedicated-services.yaml#Parameters.AgentGatewayScope
+      - use-case-dedicated-services.yaml#Runtime.env.AIGP_GATEWAY_SCOPE
+      - use-case-dedicated-services.yaml#RuntimeRole.grants.GetResourceOauth2Token
+
+  - id: agent-gateway-client-credential
+    kind: m2m-client-credential
+    part: execution
+    personas: [workload]
+    issuer: shared-identity.yaml Parameters.UserPoolId
+    allowed_clients: shared-identity.yaml AgentMachineClient
+    scopes: ["shared-identity.yaml ResourceServerIdentifier/invoke"]
+    minted_by:
+      - "shared-identity.yaml#AgentMachineClient (GenerateSecret; GetAtt ClientSecret straight into the provider)"
+      - "use-case-binding.yaml Agent include (T8.12): one per use case, the same definition"
+    used_by:
+      - "AgentCore Identity Token Vault (shared-identity.yaml#AgentGatewayCredentialProvider) for each use case Runtime's M2M token"
+    storage: token-vault-only
+    surfaces:
+      - shared-identity.yaml#AgentGatewayCredentialProvider
+
+  - id: shared-mcp-outbound-oauth-token
+    kind: outbound-oauth-token
+    part: build
+    personas: [builder, controller]
+    issuer: the shared MCP server's AgentCore Identity OAuth2 credential provider (hookup input credential_providers)
+    audience: the shared MCP server endpoint from its signed kit
+    scopes: []
+    minted_by:
+      - "AgentCore Identity Token Vault (oauthCredentialProvider; TOKEN_EXCHANGE when on-behalf-of)"
+    used_by:
+      - "shared-services.yaml#Gateway outbound auth for shared MCP targets"
+    storage: token-vault-only
+    surfaces:
+      - apps/console/api/src/aigp_console_api/onboarding/e1_flow.py:gateway-target-credentials
+      - apps/console/api/src/aigp_console_api/onboarding/hookup_flow.py:gateway-target-credentials
+
+  - id: temporal-approved-read-token
+    kind: outbound-api-key
+    part: observability
+    # Exactly the personas whose groups hold one of `actions` (temporal_services.authorize); tested against roles.json.
+    actions: [temporal:read, fleet:read, execute:read]
+    personas: [controller, executor-1, executor-2, superuser]
+    audience: the approved Temporal endpoint (console.yaml approved Temporal read connection)
+    minted_by:
+      - "owner-provisioned Secrets Manager version (SecretVersionReference authorization_token)"
+    used_by:
+      - "apps/console/api/src/aigp_console_api/temporal_connections.py"
+    storage: secrets-manager
+    surfaces:
+      - apps/console/api/src/aigp_console_api/temporal_connections.py:forwards-authorization
+
+  - id: onboarding-cursor-key
+    kind: signing-key
+    part: console
+    # Exactly the personas whose groups hold `actions` (onboarding/service.py applications and page); tested.
+    actions: [onboarding:read]
+    personas: [executor-1, executor-2, superuser]
+    signs: onboarding pagination cursors (opaque, HMAC)
+    lifetime: until secret rotation
+    minted_by:
+      - "console.yaml#ConsoleOnboardingCursorSecret"
+    used_by:
+      - "apps/console/api/src/aigp_console_api/onboarding/service.py"
+    validated_by:
+      - "apps/console/api/src/aigp_console_api/onboarding/service.py"
+    storage: secrets-manager-or-kms
+    surfaces:
+      - console.yaml#ConsoleOnboardingCursorSecret
+      - console.yaml#ConsoleApiFunction.env.AIGP_CONSOLE_ONBOARDING_CURSOR_SECRET
+      - console.yaml#ConsoleWorkerFunction.env.AIGP_CONSOLE_ONBOARDING_CURSOR_SECRET
+      - apps/console/api/src/aigp_console_api/onboarding/service.py:env.AIGP_CONSOLE_ONBOARDING_CURSOR_SECRET
+      - apps/console/api/src/aigp_console_api/onboarding/service.py:env.AIGP_CONSOLE_ONBOARDING_CURSOR_KEY
+
+  - id: demo-onboarding-signing-key
+    kind: signing-key
+    part: build
+    personas: [builder]
+    signs: demo onboarding submissions shared with the demo CI
+    lifetime: process lifetime (env)
+    minted_by:
+      - "operator-provided env value"
+    used_by:
+      - "apps/console/api/src/aigp_console_api/onboarding/demo.py"
+    validated_by:
+      - "apps/console/api/src/aigp_console_api/onboarding/demo.py DemoSignatureVerifier"
+    storage: secrets-manager-or-kms
+    surfaces:
+      - apps/console/api/src/aigp_console_api/onboarding/demo.py:env.AIGP_CONSOLE_DEMO_SIGNING_KEY
+
+  - id: application-attribution-key
+    kind: signing-key
+    part: observability
+    personas: [workload]
+    signs: FinOps correlation proofs (never application authorization)
+    lifetime: until secret rotation
+    minted_by:
+      - "application-service-binding.yaml#AttributionSecret"
+    used_by:
+      - "the bound application's workload"
+    validated_by:
+      - "AIGP FinOps attribution"
+    storage: secrets-manager-or-kms
+    surfaces:
+      - application-service-binding.yaml#AttributionSecret
+
+  - id: policy-session-id
+    kind: opaque-reference
+    part: execution
+    personas: [builder]
+    format: "shared_gateway.py POLICY_SESSION_ID ([A-Za-z0-9-]{1,128}); minted as uuid4"
+    minted_by:
+      - "apps/console/api/src/aigp_console_api/try_agent_routes.py (#232)"
+    forwarded_by:
+      - "apps/console/api/src/aigp_console_api/try_agent_routes.py (POLICY_SESSION_HEADER)"
+      - "sdk/runtime/src/agentic_harness/control_plane/gateway/integrations/agentcore_identity.py (POLICY_SESSION_HEADER)"
+    validated_by:
+      - "apps/console/api/src/aigp_console_api/providers/aws/shared_gateway.py (format only, bound to the verified client_id)"
+    storage: never-persisted
+    surfaces:
+      - apps/console/api/src/aigp_console_api/try_agent_routes.py:policy-session
+      - apps/console/api/src/aigp_console_api/providers/aws/shared_gateway.py:policy-session
+
+  - id: request-envelope-headers
+    kind: opaque-reference
+    part: execution
+    personas: [workload]
+    format: "agentic_harness.shared.identity.propagation ENVELOPE_HEADERS (policy session, user, client, job ids; traceparent, baggage)"
+    minted_by:
+      - "the Gateway request interceptor (from the verified token and the policy session)"
+    forwarded_by:
+      - "the Gateway (target metadataConfiguration.allowedRequestHeaders) to the Runtime (requestHeaderAllowlist)"
+    validated_by:
+      - "apps/console/infra/tools/wiring_preflight.py hop_runtime_inbound and hop_gateway_targets (allowlists hold them)"
+    storage: never-persisted
+    surfaces:
+      - use-case-dedicated-services.yaml#Runtime.RequestHeaderConfiguration.RequestHeaderAllowlist
+
+# Name-matched surfaces that carry no token: each says why.
+not_tokens:
+  - id: aigp-authority-scope-refs
+    reason: AIGP authority scope references (tags, AppConfig head), not OAuth scopes.
+    surfaces:
+      - application-service-binding.yaml#Parameters.AuthorityScopeRef
+      - np-gw-client-state.yaml#Parameters.AuthorityScopeRef
+      - console.yaml#Parameters.ControlHubScopeRef
+      - hookup-flow.yaml#Parameters.ControlHubScopeRef
+      - console.yaml#ControlBundleOutboxFunction.env.AIGP_CONTROL_HUB_SCOPE_REF
+  - id: temporal-server-material
+    reason: Temporal server, mTLS, certificate-policy and database material pinned by Secrets Manager version; infrastructure credentials of the Temporal service itself, not a token an AIGP component or agent presents to a tool/API.
+    surfaces:
+      - temporal-production.yaml#Parameters.BootstrapClientSecretArn
+      - temporal-production.yaml#Parameters.BootstrapClientSecretStage
+      - temporal-production.yaml#Parameters.BootstrapClientSecretVersion
+      - temporal-production.yaml#Parameters.CertificatePolicySecretArn
+      - temporal-production.yaml#Parameters.CertificatePolicySecretStage
+      - temporal-production.yaml#Parameters.CertificatePolicySecretVersion
+      - temporal-production.yaml#Parameters.MigrationSecretVersion
+      - temporal-production.yaml#Parameters.RuntimeDatabaseSecretArn
+      - temporal-production.yaml#Parameters.RuntimeDatabaseSecretStage
+      - temporal-production.yaml#Parameters.RuntimeDatabaseSecretVersion
+      - temporal-production.yaml#Parameters.ServerMaterialSecretArn
+      - temporal-production.yaml#Parameters.ServerMaterialSecretStage
+      - temporal-production.yaml#Parameters.ServerMaterialSecretVersion
+      - temporal-validation.yaml#Parameters.OwnedSecretArns
+  - id: gateway-iam-role-targets
+    reason: Gateway inference targets on AWS endpoints (the kit model targets and the Control model route, T10.12) authenticate with the Gateway execution role (SigV4, GATEWAY_IAM_ROLE); no token exists.
+    surfaces:
+      - use-case-dedicated-services.yaml#PrimaryModelTarget
+      - use-case-dedicated-services.yaml#SecondaryModelTarget
+      - apps/console/api/src/aigp_console_api/onboarding/model_route.py:gateway-target-credentials

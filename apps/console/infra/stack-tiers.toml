@@ -1,0 +1,50 @@
+# Plan X-5 (gap 19): the lifecycle tier of every Console template, as data. Deploy tags each stack
+# `aigp:lifecycle-tier = <tier>` (tools/stack_protection.py). A template without a tier fails the gate.
+#   data       permanent and holds data: termination protection and the stack policy below at deploy
+#   permanent  built once and shared, no data of its own
+#   use-case   one per onboarded use case (retired with it)
+#   temporary  lives for one check or validation
+[templates]
+agent-registry = "data"
+agentcore-data-events = "data"
+application-layer = "use-case"
+application-service-binding = "use-case"
+audit-archive = "data"
+bedrock-invocation-logging = "data"
+budget-action-backstop = "permanent"
+console = "data"
+control-guardrail = "permanent"  # retains its Guardrail and versions (the head pins one)
+coordination-read-verifier = "permanent"
+ecr-repository = "data"
+ecr-signing-configuration = "permanent"
+gateway-operator-flow = "permanent"
+guard-hook = "permanent"
+hookup-flow = "permanent"
+hookup-test-call = "temporary"
+np-gateway-key = "data"
+np-gw-client-state = "data"
+np-inference-profiles = "permanent"
+np-live-check-role = "permanent"
+provisioning-flow = "permanent"
+shared-gateway-execution-role = "permanent"
+shared-identity = "permanent"
+shared-interceptors = "permanent"
+shared-services = "data"
+stage-service-role = "use-case"
+temporal-production = "data"
+temporal-validation = "temporary"
+use-case-dedicated-services = "use-case"
+use-case-key = "use-case"  # the one key of a use case: outlives its stages, retired with the use case
+
+# Stacks that host.py builds from an inline template (the Console artifact bucket, always Retain).
+[inline]
+console-artifacts = "data"
+
+# Data-tier stack policy: no update may replace or delete a resource of these types. Any other
+# update is allowed. Lifting it is an owner action (a temporary SetStackPolicy override).
+[stack_policy]
+protected_types = [
+  "AWS::DynamoDB::Table", "AWS::S3::Bucket", "AWS::KMS::Key", "AWS::Logs::LogGroup",
+  "AWS::SecretsManager::Secret", "AWS::RDS::DBInstance", "AWS::RDS::DBCluster", "AWS::ECR::Repository",
+  "AWS::Cognito::UserPool", "AWS::BedrockAgentCore::Gateway",
+]

@@ -1,0 +1,46 @@
+title = "AIGP secret detection"
+
+[extend]
+useDefault = true
+
+# Retain every upstream detector. These exceptions match both one reviewed path
+# and one complete non-secret line; adjacent credentials are still scanned.
+[[allowlists]]
+description = "Public API checksums in immutable signed release attestations"
+targetRules = ["generic-api-key"]
+condition = "AND"
+paths = ['''(^|/)(blueprints|harness)/release/attestations/[0-9]+\.[0-9]+\.[0-9]+\.json$''']
+regexTarget = "line"
+regexes = ['''^\s*"public_api_sha256": "[a-f0-9]{64}",?\s*$''']
+
+[[allowlists]]
+description = "Variable S3 object key, not a literal authentication credential"
+targetRules = ["generic-api-key"]
+condition = "AND"
+paths = ['''(^|/)apps/console/api/src/aigp_console_api/providers/aws/reference\.py$''']
+regexTarget = "line"
+regexes = ['''^\s*response = self\.client\('s3'\)\.put_object\(Bucket=self\.bucket, Key=key, IfNoneMatch='\*',\s*$''']
+
+[[allowlists]]
+description = "Synthetic subject identifier used by the evidence redaction test"
+targetRules = ["generic-api-key"]
+condition = "AND"
+paths = ['''(^|/)tests/unit/agentic_identity/test_evidence\.py$''']
+regexTarget = "line"
+regexes = ['''^\s*subject_key="principal-secret-123",\s*$''']
+
+[[allowlists]]
+description = "Synthetic idempotency identifier in the HITL observability test"
+targetRules = ["generic-api-key"]
+condition = "AND"
+paths = ['''(^|/)tests/unit/agentic_identity/test_hitl_observability\.py$''']
+regexTarget = "line"
+regexes = ['''^\s*idempotency_key="idempotency-123",\s*$''']
+
+[[allowlists]]
+description = "Secrets Manager version UUID in a minified budget fixture, not a credential"
+targetRules = ["generic-api-key"]
+condition = "AND"
+paths = ['''(^|/)apps/console/api/tests/fixtures/current_budget_runtime_v3/profile\.original\.json$''']
+regexTarget = "match"
+regexes = ['''^machine_secret_version":"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}"$''']

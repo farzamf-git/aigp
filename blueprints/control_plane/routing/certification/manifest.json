@@ -1,0 +1,88 @@
+{
+  "schema_version": "1",
+  "capability": "routing",
+  "owner": "aigp-agentic-harness",
+  "catalog_ref": "routing",
+  "fingerprint_paths": [
+    "blueprints/control_plane/routing/**",
+    "sdk/runtime/src/agentic_harness/control_plane/routing/**",
+    "tests/unit/agentic_routing/**"
+  ],
+  "probes": [
+    {
+      "probe_id": "control_plane.routing.local",
+      "title": "Routing deterministic local behavior",
+      "owner": "aigp-agentic-harness",
+      "phase": "local",
+      "runner_kind": "adapter",
+      "runner_ref": "blueprints.control_plane.routing.certification.adapters:local"
+    },
+    {
+      "probe_id": "control_plane.routing.architecture",
+      "title": "Routing selection and resilience architecture",
+      "owner": "aigp-agentic-harness",
+      "phase": "architecture",
+      "dependencies": [
+        "control_plane.routing.local"
+      ],
+      "runner_kind": "adapter",
+      "runner_ref": "blueprints.control_plane.routing.certification.adapters:architecture"
+    },
+    {
+      "probe_id": "control_plane.routing.contracts",
+      "title": "Routing plan, Gateway, Registry, policy, and evidence contracts",
+      "owner": "aigp-agentic-harness",
+      "phase": "contracts",
+      "dependencies": [
+        "control_plane.routing.local"
+      ],
+      "runner_kind": "adapter",
+      "runner_ref": "blueprints.control_plane.routing.certification.adapters:contracts"
+    }
+  ],
+  "integration_edges": [
+    {
+      "edge_id": "routing.contracts.inference-target",
+      "provider": "contracts",
+      "consumer": "routing",
+      "contract": "agentic.contracts.inference-target@v1",
+      "probe_id": "control_plane.routing.contracts"
+    },
+    {
+      "edge_id": "routing.gateway.target-definition",
+      "provider": "gateway",
+      "consumer": "routing",
+      "contract": "agentic.gateway.inference-target-definition@v1",
+      "probe_id": "control_plane.routing.contracts"
+    },
+    {
+      "edge_id": "routing.observability.journey-evidence",
+      "provider": "observability",
+      "consumer": "routing",
+      "contract": "agentic.observability.journey-and-identity-evidence@v1",
+      "probe_id": "control_plane.routing.contracts"
+    },
+    {
+      "edge_id": "routing.policies.gateway-binding",
+      "provider": "policies",
+      "consumer": "routing",
+      "contract": "agentic.policies.gateway-governance-binding@v1",
+      "probe_id": "control_plane.routing.contracts"
+    },
+    {
+      "edge_id": "routing.registry.model-target-manifest",
+      "provider": "registry",
+      "consumer": "routing",
+      "contract": "agentic.registry.model-target-manifest@v1",
+      "probe_id": "control_plane.routing.contracts"
+    }
+  ],
+  "provider_live_requirements": [
+    {
+      "requirement_id": "provider-live.routing",
+      "evidence_contract": "agentic.testing.provider-live-evidence@v1",
+      "description": "The adopting workload must prove routing behavior against its selected live provider through content-bound certification evidence.",
+      "required": true
+    }
+  ]
+}

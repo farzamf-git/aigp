@@ -1,0 +1,83 @@
+{
+  "schema_version": "1",
+  "capability": "context",
+  "owner": "aigp-agentic-harness",
+  "catalog_ref": "context",
+  "fingerprint_paths": [
+    "blueprints/shared/context/**",
+    "sdk/runtime/src/agentic_harness/shared/context/**",
+    "sdk/runtime/src/agentic_harness/shared/prompts/composition/runtime.py"
+  ],
+  "probes": [
+    {
+      "probe_id": "shared.context.local",
+      "title": "Context compilation and source acquisition deterministic local behavior",
+      "owner": "aigp-agentic-harness",
+      "phase": "local",
+      "runner_kind": "adapter",
+      "runner_ref": "blueprints.shared.context.certification.adapters:local"
+    },
+    {
+      "probe_id": "shared.context.architecture",
+      "title": "Context compilation and source acquisition architecture boundaries",
+      "owner": "aigp-agentic-harness",
+      "phase": "architecture",
+      "dependencies": ["shared.context.local"],
+      "runner_kind": "adapter",
+      "runner_ref": "blueprints.shared.context.certification.adapters:architecture"
+    },
+    {
+      "probe_id": "shared.context.contracts",
+      "title": "Context compilation and source acquisition shared contract conformance",
+      "owner": "aigp-agentic-harness",
+      "phase": "contracts",
+      "dependencies": [
+        "shared.context.local",
+        "shared.contracts.contracts",
+        "shared.config.contracts",
+        "shared.identity.contracts",
+        "shared.observability.contracts"
+      ],
+      "runner_kind": "adapter",
+      "runner_ref": "blueprints.shared.context.certification.adapters:contracts"
+    }
+  ],
+  "integration_edges": [
+    {
+      "edge_id": "shared.context.consumes-contracts",
+      "provider": "contracts",
+      "consumer": "context",
+      "contract": "agentic-context-boundary-v1",
+      "probe_id": "shared.context.contracts"
+    },
+    {
+      "edge_id": "shared.context.consumes-config",
+      "provider": "config",
+      "consumer": "context",
+      "contract": "agentic-context-owner-local-settings-v1",
+      "probe_id": "shared.context.contracts"
+    },
+    {
+      "edge_id": "shared.context.authorized-by-identity",
+      "provider": "identity",
+      "consumer": "context",
+      "contract": "agentic-context-authorization-v1",
+      "probe_id": "shared.context.contracts"
+    },
+    {
+      "edge_id": "shared.context.emits-through-observability",
+      "provider": "observability",
+      "consumer": "context",
+      "contract": "agentic-context-content-free-evidence-v1",
+      "probe_id": "shared.context.contracts"
+    }
+  ],
+  "provider_live_requirements": [
+    {
+      "requirement_id": "provider-live.context",
+      "evidence_contract": "agentic.testing.provider-live-evidence@v1",
+      "description": "The adopting workload must prove source authorization, identity scope, citations, source guardrails, prompt assembly, cache revocation, and trace correlation against each selected live provider.",
+      "required": true
+    }
+  ]
+}

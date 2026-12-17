@@ -1,0 +1,47 @@
+# AIGP adds one public browser client and its groups to the existing pool (G5): no new pool,
+# no pool property change, short human tokens, code flow only. The one confidential client is the probe agent's
+# machine identity (Token Vault M2M token on the Runtime -> Gateway hop): client_credentials only.
+let clients = Resources.*[ Type == 'AWS::Cognito::UserPoolClient' ]
+let browser_clients = Resources.*[ Type == 'AWS::Cognito::UserPoolClient' Properties.GenerateSecret == false ]
+let machine_clients = Resources.*[ Type == 'AWS::Cognito::UserPoolClient' Properties.GenerateSecret == true ]
+let groups = Resources.*[ Type == 'AWS::Cognito::UserPoolGroup' ]
+
+rule existing_pool_only {
+    Resources.*[ Type == 'AWS::Cognito::UserPool' ] empty
+    Resources.*[ Type == 'AWS::Cognito::UserPoolDomain' ] empty
+    Parameters.UserPoolId exists
+}
+
+rule every_client_is_browser_or_agent when %clients !empty {
+    %clients.Properties.GenerateSecret exists
+}
+
+rule public_code_flow_browser_client when %browser_clients !empty {
+    %browser_clients.Properties.AllowedOAuthFlows == ['code']
+    %browser_clients.Properties.ExplicitAuthFlows == ['ALLOW_USER_SRP_AUTH']
+    %browser_clients.Properties.AccessTokenValidity <= 20
+    %browser_clients.Properties.IdTokenValidity <= 20
+    %browser_clients.Properties.TokenValidityUnits.AccessToken == 'minutes'
+    %browser_clients.Properties.TokenValidityUnits.IdToken == 'minutes'
+    %browser_clients.Properties.EnableTokenRevocation == true
+    %browser_clients.Properties.RefreshTokenRotation.Feature == 'ENABLED'
+    %browser_clients.Properties.PreventUserExistenceErrors == 'ENABLED'
+    %browser_clients.Properties.SupportedIdentityProviders == ['COGNITO']
+    Parameters.CallbackOrigin.AllowedPattern == '^https://[^/]+$'
+}
+
+# Its secret goes only into the Token Vault credential provider: no Secrets Manager secret, no callback.
+rule agent_machine_client when %machine_clients !empty {
+    %machine_clients.Properties.AllowedOAuthFlows == ['client_credentials']
+    %machine_clients.Properties.AccessTokenValidity <= 5
+    %machine_clients.Properties.TokenValidityUnits.AccessToken == 'minutes'
+    %machine_clients.Properties.EnableTokenRevocation == true
+    %machine_clients.Properties.PreventUserExistenceErrors == 'ENABLED'
+    %machine_clients.Properties.CallbackURLs empty
+    Resources.*[ Type == 'AWS::SecretsManager::Secret' ] empty
+    Resources.*[ Type == 'AWS::BedrockAgentCore::OAuth2CredentialProvider' ] !empty
+}
+
+rule console_group_prefix when %groups !empty {
+    %groups.Properties.GroupName == /^(aigp-console|spoke)-[a-z0-9-]+$/
+}

@@ -1,0 +1,188 @@
+template: np-gateway-key.yaml
+key: GatewayKey
+rows:
+  - sid: AccountAdministersThroughIam
+    effect: Allow
+    principal: {AWS: {"Fn::Sub": "arn:${AWS::Partition}:iam::${AWS::AccountId}:root"}}
+    path_kind: account-identity-policies
+    operations: ["kms:*"]
+    evidence: https://docs.aws.amazon.com/kms/latest/developerguide/key-policy-default.html
+  # Also covers /aigp/platform/bedrock/model-invocations (bedrock-invocation-logging.yaml) and the retained old
+  # /aws/bedrock/aigp-np-bedrock-invocation-logging/model-invocations;
+  # the Bedrock delivery role needs no key action, CloudWatch Logs encrypts.
+  - sid: CloudWatchLogsEncryptsNpLogGroups
+    effect: Allow
+    principal: {Service: {"Fn::Sub": "logs.${AWS::Region}.amazonaws.com"}}
+    path_kind: service-log-encryption
+    operations: ["kms:Encrypt", "kms:Decrypt", "kms:ReEncrypt*", "kms:GenerateDataKey*", "kms:Describe*"]
+    conditions:
+      ArnLike: {"kms:EncryptionContext:aws:logs:arn": {"Fn::Sub": "arn:${AWS::Partition}:logs:${AWS::Region}:${AWS::AccountId}:log-group:*"}}
+    # CloudTrail names the caller logs.amazonaws.com, and CloudWatch Logs' storage tier fas.s3.amazonaws.com (context
+    # aws:logs:arn plus its own aws:s3:arn); this key has no grant to either, so this statement is what allows them.
+    cloudtrail_invoked_by: [logs.amazonaws.com, fas.s3.amazonaws.com]
+    evidence: "https://docs.aws.amazon.com/AmazonCloudWatch/latest/logs/encrypt-log-data-kms.html; CloudTrail B6 acceptance run-1 (2026-11-11T18:00:18Z Encrypt cd60f347-26bf-3275-8b4a-32f6a40bd6ee invokedBy logs.amazonaws.com; 18:00:17Z GenerateDataKey 2d151eb8-1c32-3c40-89eb-3a9719e7b2c1 invokedBy fas.s3.amazonaws.com, log group /aws/lambda/aigp-np-gw-interceptors-reconcile)"
+  # The np CloudTrail data-events trail (agentcore-data-events.yaml, trail aigp-np-agentcore-data-events): CloudTrail
+  # encrypts its log and digest files (the trail's KMSKeyId); its bucket's SSE-KMS default names the same key. Readers
+  # decrypt through account IAM above. Two rows as in the docs: DescribeKey carries no encryption context.
+  - sid: CloudTrailEncryptsNpDataEventsTrail
+    effect: Allow
+    principal: {Service: cloudtrail.amazonaws.com}
+    path_kind: service-log-encryption
+    operations: ["kms:GenerateDataKey*"]
+    conditions:
+      StringEquals:
+        aws:SourceArn: {"Fn::Sub": "arn:${AWS::Partition}:cloudtrail:${AWS::Region}:${AWS::AccountId}:trail/aigp-np-agentcore-data-events"}
+        kms:EncryptionContext:aws:cloudtrail:arn: {"Fn::Sub": "arn:${AWS::Partition}:cloudtrail:${AWS::Region}:${AWS::AccountId}:trail/aigp-np-agentcore-data-events"}
+    evidence: https://docs.aws.amazon.com/awscloudtrail/latest/userguide/create-kms-key-policy-for-cloudtrail.html (Granting encrypt permissions for trails)
+  - sid: CloudTrailDescribesKeyForNpDataEventsTrail
+    effect: Allow
+    principal: {Service: cloudtrail.amazonaws.com}
+    path_kind: service-log-encryption
+    operations: ["kms:DescribeKey"]
+    conditions:
+      StringEquals: {"aws:SourceArn": {"Fn::Sub": "arn:${AWS::Partition}:cloudtrail:${AWS::Region}:${AWS::AccountId}:trail/aigp-np-agentcore-data-events"}}
+    evidence: https://docs.aws.amazon.com/awscloudtrail/latest/userguide/create-kms-key-policy-for-cloudtrail.html (Enable CloudTrail to describe KMS key properties)
+  # One np key (owner rule: keys to a minimum): it also encrypts the aigp-np-bootstrap evidence bucket and
+  # lease table. The live-check role reaches it through its identity policy and the account delegation above.
+  - sid: NpEvidenceBucketThroughS3
+    principal: {AWS: {"Fn::Sub": "arn:${AWS::Partition}:iam::${AWS::AccountId}:role/aigp-np-live-check"}}
+    path_kind: iam-policy-via-service
+    operations: ["kms:GenerateDataKey", "kms:Decrypt"]
+    conditions:
+      StringEquals: {"kms:ViaService": {"Fn::Sub": "s3.${AWS::Region}.amazonaws.com"}}
+      ArnLike: {"kms:EncryptionContext:aws:s3:arn": {"Fn::Sub": "arn:${AWS::Partition}:s3:::aigp-np-evidence-${AWS::AccountId}"}}
+    evidence: https://docs.aws.amazon.com/AmazonS3/latest/userguide/UsingKMSEncryption.html
+  - sid: NpLeaseTableThroughDynamoDb
+    principal: {AWS: {"Fn::Sub": "arn:${AWS::Partition}:iam::${AWS::AccountId}:role/aigp-np-live-check"}}
+    path_kind: iam-policy-via-service
+    operations: ["kms:Decrypt", "kms:DescribeKey", "kms:CreateGrant"]
+    conditions:
+      StringEquals:
+        kms:ViaService: {"Fn::Sub": "dynamodb.${AWS::Region}.amazonaws.com"}
+        kms:EncryptionContext:aws:dynamodb:tableName: aigp-np-live-lease
+    evidence: https://docs.aws.amazon.com/amazondynamodb/latest/developerguide/encryption.howitworks.html
+  # CloudTrail (live check B6, 2026-11-06 and 2026-11-10): CreateGrant by aigp-np-live-check, invokedBy the
+  # service, grantee the service. The live-check policy denies every other CreateGrant on this key
+  # (NpGatewayKeyGrantsOnlyThroughServices, NpGatewayKeyGrantsOnlyForAwsResources).
+  - sid: NpGatewayTablesGrantThroughDynamoDb
+    principal: {AWS: {"Fn::Sub": "arn:${AWS::Partition}:iam::${AWS::AccountId}:role/aigp-np-live-check"}}
+    path_kind: iam-policy-via-service
+    operations: ["kms:CreateGrant"]
+    conditions:
+      StringEquals:
+        kms:ViaService: {"Fn::Sub": "dynamodb.${AWS::Region}.amazonaws.com"}
+        kms:GrantIsForAWSResource: "true"
+      StringLike:
+        kms:EncryptionContext:aws:dynamodb:tableName: [aigp-np-gw-budget-ledger, aigp-np-gw-request-routing, aigp-np-hookup-HookupTable-*]
+    evidence: "CloudTrail CreateGrant, grantee dynamodb.us-west-2.amazonaws.com, encryptionContextSubset aws:dynamodb:tableName (aigp-np-gw-request-routing 2026-11-06T05:21:44Z, aigp-np-gw-budget-ledger 2026-11-06T09:40:58Z, aigp-np-hookup-HookupTable-EXAMPLETBL1A 2026-11-10T00:50:10Z)"
+  - sid: NpPolicyEngineGrantThroughAgentCore
+    principal: {AWS: {"Fn::Sub": "arn:${AWS::Partition}:iam::${AWS::AccountId}:role/aigp-np-live-check"}}
+    path_kind: iam-policy-via-service
+    operations: ["kms:CreateGrant"]
+    conditions:
+      StringEquals:
+        kms:ViaService: {"Fn::Sub": "bedrock-agentcore.${AWS::Region}.amazonaws.com"}
+        kms:GrantIsForAWSResource: "true"
+      ArnLike:
+        kms:EncryptionContext:aws:bedrock-agentcore-policy:policy-engine-arn: {"Fn::Sub": "arn:${AWS::Partition}:bedrock-agentcore:${AWS::Region}:${AWS::AccountId}:policy-engine/aigp_np_gw_routes*"}
+    evidence: "CloudTrail CreateGrant 2026-11-06T05:21:42Z, invokedBy bedrock-agentcore.amazonaws.com, grantees bedrock-agentcore.amazonaws.com and verifiedpermissions.us-west-2.amazonaws.com, encryptionContextSubset aws:bedrock-agentcore-policy:policy-engine-arn (policy-engine/aigp_np_gw_routes-cdfret_oul)"
+  # Track A: CloudFormation creates the stage registries (agent-registry.yaml) as the live-check role; CreateRegistry
+  # validates the key and creates the registry's grant through the Agent Registry (FAS), then encrypts the custom
+  # metadata schema under the registry's context. Identity policy np-live-check-role.yaml NpGatewayKey (kms:*), with
+  # agent-registry in NpGatewayKeyGrantsOnlyThroughServices.
+  - sid: NpRegistryGrantThroughAgentRegistry
+    principal: {AWS: {"Fn::Sub": "arn:${AWS::Partition}:iam::${AWS::AccountId}:role/aigp-np-live-check"}}
+    path_kind: iam-policy-via-service
+    operations: ["kms:DescribeKey", "kms:CreateGrant", "kms:Decrypt", "kms:GenerateDataKey"]
+    conditions:
+      StringEquals:
+        kms:ViaService: {"Fn::Sub": "agent-registry.${AWS::Region}.amazonaws.com"}
+        kms:GrantIsForAWSResource: "true"
+      ArnLike:
+        kms:EncryptionContext:aws:agent-registry:registry-arn: {"Fn::Sub": "arn:${AWS::Partition}:agent-registry:${AWS::Region}:${AWS::AccountId}:registry/*"}
+    evidence: "https://docs.aws.amazon.com/bedrock-agentcore/latest/devguide/registry-data-encryption.html (CreateRegistry: DescribeKey, CreateGrant, Decrypt, GenerateDataKey); pending live check (np-agent-registry, CloudTrail CreateGrant invokedBy agent-registry.amazonaws.com)"
+  # The registry's own grant (created at CreateRegistry, retired at DeleteRegistry): GenerateDataKey, Decrypt and
+  # DescribeKey for record descriptors and custom metadata, its EncryptionContextSubset pinned to the registry ARN.
+  - sid: NpRegistryGrantForAgentRegistry
+    principal: {Service: agent-registry.amazonaws.com}
+    path_kind: grant (created by the Agent Registry at CreateRegistry, scoped to one registry ARN)
+    operations: [kms:GenerateDataKey, kms:Decrypt, kms:DescribeKey]
+    encryption_context_keys: [aws:agent-registry:registry-arn]
+    evidence: "https://docs.aws.amazon.com/bedrock-agentcore/latest/devguide/registry-data-encryption.html (How AWS Agent Registry uses grants); pending live check (ListGrants on aigp-np-gw-key after np-agent-registry: grantee and grant name)"
+  # The stage registries' search index (owner 2026-12-10; T9.9 keeps the registries on this key until prod create):
+  # OpenSearch Serverless holds grant aoss-us-west-2-<service account>, created 2026-11-15T11:31:51Z with the
+  # registries' -acr-idx grants (agent-registry.amazonaws.com, row NpRegistryGrantForAgentRegistry above). The
+  # collection lives in the service's own account (not np.toml's), so the context pins the service and Region only.
+  - sid: NpRegistrySearchIndexGrantForOpenSearchServerless
+    principal: {Service: aoss.amazonaws.com}
+    path_kind: grant aoss-us-west-2-<service account> (created with the stage registries' -acr-idx grants)
+    cloudtrail_invoked_by: [AWS Internal, prod.kms-caller.aoss.us-west-2.amazonaws.com]
+    operations: [kms:Decrypt, kms:GenerateDataKey]
+    conditions:
+      ArnLike: {"kms:EncryptionContext:aws:aoss:arn": {"Fn::Sub": "arn:${AWS::Partition}:aoss:${AWS::Region}:*:collection/*"}}
+    evidence: "CloudTrail on aigp-np-gw-key 11111111-0000-4000-8000-000000000001 (PR #757 report): CreateGrant aoss-us-west-2-<service account> 2026-11-15T11:31:51Z; 32 Decrypt invokedBy AWS Internal and 11 GenerateDataKey invokedBy prod.kms-caller.aoss.us-west-2.amazonaws.com, context aws:aoss:arn arn:aws:aoss:us-west-2:<service account>:collection/*"
+  # The policy engine's own grants (ListGrants 2026-11-12: BedrockAgentCorePolicy-PolicyCP-<engine ARN> and
+  # BedrockAgentCorePolicy-AVP-<engine ARN>, created by NpPolicyEngineGrantThroughAgentCore above). Each grant's
+  # EncryptionContextSubset pins the exact engine ARN, so AWS enforces the value; the row names the context key.
+  - sid: NpPolicyEngineGrantForAgentCore
+    principal: {Service: bedrock-agentcore.amazonaws.com}
+    path_kind: grant BedrockAgentCorePolicy-PolicyCP (grantee and retiring principal bedrock-agentcore.amazonaws.com)
+    cloudtrail_invoked_by: [AWS Internal]
+    operations: [kms:Decrypt, kms:Encrypt, kms:GenerateDataKey, kms:GenerateDataKeyWithoutPlaintext, kms:ReEncryptFrom, kms:ReEncryptTo, kms:DescribeKey]
+    encryption_context_keys: [aws:bedrock-agentcore-policy:policy-engine-arn]
+    evidence: "ListGrants 2026-11-12; CloudTrail B6 acceptance run-1 (2026-11-11T17:10:21Z Decrypt DryRun cbb3daf4-df76-3c18-ba2a-5b16d9cfdd72, AWSService invokedBy bedrock-agentcore.amazonaws.com, policy-engine/aigp_np_gw_routes-cdfret_oul); np run-3 (2026-11-13T08:02:01Z to 08:06:24Z, 50 events: 31 Decrypt, 17 GenerateDataKeyWithoutPlaintext, 2 Encrypt, AWSService invokedBy AWS Internal, e.g. 9b21ec2e-45ba-3f6c-afc8-a15fa40cec6a, same engine context)"
+  - sid: NpPolicyEngineGrantForVerifiedPermissions
+    principal: {Service: {"Fn::Sub": "verifiedpermissions.${AWS::Region}.amazonaws.com"}}
+    path_kind: grant BedrockAgentCorePolicy-AVP (grantee verifiedpermissions, retiring principal bedrock-agentcore.amazonaws.com)
+    cloudtrail_invoked_by: [verifiedpermissions.amazonaws.com]
+    operations: [kms:Decrypt, kms:Encrypt, kms:GenerateDataKeyWithoutPlaintext, kms:ReEncryptFrom, kms:ReEncryptTo, kms:DescribeKey]
+    encryption_context_keys: [aws:bedrock-agentcore-policy:policy-engine-arn]
+    evidence: "ListGrants 2026-11-12; CloudTrail B6 acceptance run-1 (2026-11-11T15:07:43Z Decrypt c5bf2879-85f3-3fcf-aadd-9e634da39919, AWSService invokedBy verifiedpermissions.amazonaws.com)"
+  # The live checks read the np policy engine (GetPolicyEngine and policy reads): AgentCore checks the caller with a
+  # DryRun Decrypt under the engine's context. Identity policy np-live-check-role.yaml Sid NpGatewayKey.
+  - sid: NpPolicyEngineReadThroughAgentCore
+    principal: {AWS: {"Fn::Sub": "arn:${AWS::Partition}:iam::${AWS::AccountId}:role/aigp-np-live-check"}}
+    path_kind: iam-policy-via-service (np-live-check-role.yaml NpGatewayKey, invokedBy bedrock-agentcore)
+    operations: [kms:Decrypt]
+    encryption_context_keys: [aws:bedrock-agentcore-policy:policy-engine-arn]
+    evidence: "CloudTrail B6 acceptance run-1 (2026-11-11T17:10:21Z Decrypt DryRun 8479cb98-45f1-4f48-a085-1faa005395c1 by aigp-np-live-check, invokedBy bedrock-agentcore.amazonaws.com, 32 events)"
+  # The stage registries (agent-registry.yaml) encrypt record descriptors under this key and forward the caller's
+  # credentials to KMS (FAS), so every record reader and writer needs the key through agent-registry (np 16 Nov:
+  # approve 502, GetRegistryRecord "Caller lacks access to the KMS key"). Control approver: GetRegistryRecord,
+  # SearchDiscoverableRegistryRecords and GetDiscoverableRegistryRecord Decrypt; UpdateRegistryRecordStatus writes the
+  # record (references AWS::AgentRegistry::Registry update). Identity policy console.yaml AgentRegistryRecordsManagedPolicy.
+  - principal: ConsoleApiRole
+    role_sid: StageRegistryKey
+    path_kind: iam-policy-via-service ConsoleApiRole AgentRegistryRecords (console.yaml Sid StageRegistryKey, condition HasAgentRegistry)
+    operations: ["kms:Decrypt", "kms:GenerateDataKey"]
+    conditions:
+      StringEquals: {"kms:ViaService": {"Fn::Sub": "agent-registry.${AWS::Region}.${AWS::URLSuffix}"}}
+      ArnLike: {"kms:EncryptionContext:aws:agent-registry:registry-arn": StageRegistryArns}
+    evidence: "https://docs.aws.amazon.com/bedrock-agentcore/latest/devguide/registry-data-encryption.html (KMS permissions used by each API operation); pending live check (np approve route, CloudTrail Decrypt invokedBy agent-registry.amazonaws.com)"
+  # Execution's hook-up read (hookup_flow.registry_result): GetRegistryRecord only, Decrypt.
+  - principal: TaskRole
+    role_sid: StageRegistryKey
+    path_kind: iam-policy-via-service TaskRole StageRegistryRecords (hookup-flow.yaml Sid StageRegistryKey, condition HasStageRegistries)
+    operations: ["kms:Decrypt"]
+    conditions:
+      StringEquals: {"kms:ViaService": {"Fn::Sub": "agent-registry.${AWS::Region}.${AWS::URLSuffix}"}}
+      ArnLike: {"kms:EncryptionContext:aws:agent-registry:registry-arn": StageRegistryArns}
+    evidence: "https://docs.aws.amazon.com/bedrock-agentcore/latest/devguide/registry-data-encryption.html (GetRegistryRecord kms:Decrypt); pending live check (np hook-up preflight, CloudTrail Decrypt invokedBy agent-registry.amazonaws.com)"
+  # Build's record writer is the live-check role (use_case_kit hookup-request, aigp promote: CreateRegistryRecord,
+  # SubmitRegistryRecordForApproval, UpdateRegistryRecord): its NpGatewayKey statement (LiveCheckRole row below) already
+  # holds Decrypt and GenerateDataKey on this key, so no new statement.
+  # IAM-2: the live-check role's exact actions on the np key (np-live-check-role.yaml Sid NpGatewayKey, was kms:*):
+  # the KMS::Key and KMS::Alias handler permissions of aigp-np-gw-key plus its observed uses
+  # (iam-catalog/live-check-actions.yaml). The np boundary's key-loss statement (NpBoundary) still applies.
+  - principal: LiveCheckRole
+    path_kind: iam-policy LiveCheckRole aigp-np-live-check (Sid NpGatewayKey)
+    operations: [kms:CreateAlias, kms:CreateGrant, kms:Decrypt, kms:DeleteAlias, kms:DescribeKey, kms:DisableKey, kms:DisableKeyRotation, kms:EnableKey, kms:EnableKeyRotation, kms:Encrypt, kms:GenerateDataKey, kms:GenerateDataKeyWithoutPlaintext, kms:GetKeyPolicy, kms:GetKeyRotationStatus, kms:GetPublicKey, kms:ListGrants, kms:ListResourceTags, kms:PutKeyPolicy, kms:ReEncryptFrom, kms:ReEncryptTo, kms:RetireGrant, kms:RevokeGrant, kms:ScheduleKeyDeletion, kms:Sign, kms:TagResource, kms:UntagResource, kms:UpdateAlias, kms:UpdateKeyDescription, kms:Verify]
+    evidence: "CloudTrail 2026-11-04..11 (aigp-np-live-check on the np key) and describe-type AWS::KMS::Key/Alias handler permissions"
+  # The stage service roles create and delete the kit's Gateway targets; the target handler encrypts them with the
+  # Gateway's key as the calling role (CloudTrail np hook-up attempt 5, 2026-11-11T02:58:10Z Decrypt/GenerateDataKey).
+  - principal: StageServiceRole
+    path_kind: iam-policy stage-apply (Sid GatewayKey), the Control stage role per stage
+    consumes: ["AWS::BedrockAgentCore::GatewayTarget"]
+    role_sid: GatewayKey
+    operations: [kms:Decrypt, kms:GenerateDataKey, kms:ListGrants]
+    evidence: CloudTrail np hook-up attempt 5 (2026-11-11T02:58:10Z, 03:20:42Z kms Decrypt and GenerateDataKey on the aigp-np-gw key by the dev stage role)

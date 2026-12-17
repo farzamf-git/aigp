@@ -1,0 +1,50 @@
+# FlowRole grants (hookup-flow.yaml), rendered by tools/iam_render.py when host.py plans the stack (T3.5). Owners as
+# in console.ConsoleApiRole.yaml: actions from the IAM catalog, Sid, Resource, Condition and If here; KMS
+# statements from their kms-access-matrix row (KeyRow). Trust policy and boundary stay in the template.
+role: hookup-flow.FlowRole
+policies:
+  HookupFlow:
+    - Sid: TaskSteps
+      Requirement: aigp.execution.flow-role.hookup-flow
+      Action: lambda:InvokeFunction
+      Resource: [!GetAtt TaskFunction.Arn, !Ref TestCallFunctionArn]
+    - Sid: StageChangeSets
+      Requirement: aigp.execution.flow-role.hookup-flow
+      Action:
+        - cloudformation:CreateChangeSet
+        - cloudformation:DescribeChangeSet
+        - cloudformation:ExecuteChangeSet
+        - cloudformation:DescribeStacks
+        # CreateChangeSet and ExecuteChangeSet with stack Tags need these (service authorization reference).
+        - cloudformation:TagResource
+        - cloudformation:UntagResource
+        # Only the hook-up's own failed stack, after the cleanup step's approval read (DeleteFailedStack).
+        - cloudformation:DeleteStack
+      Resource: !Sub "arn:${AWS::Partition}:cloudformation:${AWS::Region}:${AWS::AccountId}:stack/aigp-hookup-*/*"
+    - Sid: PinnedTemplateRead
+      Requirement: harness.console.state
+      Action: s3:GetObjectVersion
+      Resource: !Sub "arn:${AWS::Partition}:s3:::${KitBucket}/*"
+    - Sid: PassOnlyTheStageServiceRoles
+      Requirement: harness.iam.inspect-and-pass
+      Action: iam:PassRole  # T8.11: by name pattern, never a tag (the boundary limits who creates these names)
+      Resource: !Sub "arn:${AWS::Partition}:iam::${AWS::AccountId}:role/aigp-np-stage-*"
+      Condition:
+        StringEquals:
+          iam:PassedToService: cloudformation.amazonaws.com
+    - Sid: FlowLogDelivery
+      Requirement: aigp.execution.flow-role.hookup-flow
+      Action:
+        - logs:CreateLogDelivery
+        - logs:GetLogDelivery
+        - logs:UpdateLogDelivery
+        - logs:DeleteLogDelivery
+        - logs:ListLogDeliveries
+        - logs:PutResourcePolicy
+        - logs:DescribeResourcePolicies
+        - logs:DescribeLogGroups
+      Resource: "*"
+    - Sid: Tracing
+      Requirement: harness.observability.emit
+      Action: [xray:PutTraceSegments, xray:PutTelemetryRecords]
+      Resource: "*"

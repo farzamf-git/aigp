@@ -1,0 +1,57 @@
+{
+  "schema_version": "aigp.frontend.asset-notices.v1",
+  "assets": [
+    {
+      "name": "Open Sans 3.000 embedded fonts",
+      "declared_license": "OFL-1.1",
+      "source": {
+        "url": "https://raw.githubusercontent.com/googlefonts/opensans/bd7e37632246368c60fdcbd374dbf9bad11969b6/OFL.txt",
+        "revision": "bd7e37632246368c60fdcbd374dbf9bad11969b6"
+      },
+      "notice": {
+        "path": "third-party/open-sans/OFL.txt",
+        "sha256": "01cd5ffb3a528c219a86e49a814c6c53bd8a69b9a3c305dd237074ba1c811af7",
+        "size_bytes": 4216
+      },
+      "distribution": {
+        "installed_path": "node_modules/@cloudscape-design/global-styles/index.css",
+        "sha256": "1d3b1dcb41289c5eb4c60ebb80ed88660e49f0f58e20a6c8f45089930c217640",
+        "embedded_media_type": "font/woff2",
+        "embedded_assets": [
+          {
+            "sha256": "ac74d7d0323d238309ee0a321935a57cbad893de6ae27e4b568f444531466e5e",
+            "size_bytes": 16700
+          },
+          {
+            "sha256": "ccb47554127f48bdd249939182097d8b7f9c976b7b6ae24d6713a81ce93ce02d",
+            "size_bytes": 17788
+          },
+          {
+            "sha256": "cce577471c2586f3e0c2518fff84a970d33f61491fb8c629341b86f238cf07c0",
+            "size_bytes": 16692
+          },
+          {
+            "sha256": "f27408b033a0195d0f29b0ecbc143f470c4fbb0807472a688b2f9e66403651e0",
+            "size_bytes": 17768
+          },
+          {
+            "sha256": "a61d67250a5c36640e22099937af31613e68d6134439d5d4329efea0372aea79",
+            "size_bytes": 16408
+          },
+          {
+            "sha256": "3131314786063c25356e58697cbc14131dbb8d8b585e4a92b855f25d2eee09dc",
+            "size_bytes": 17360
+          },
+          {
+            "sha256": "c9955557c047d44a9e3b361768b0c4015db5bb49ccc8c6513aa6e40ce0f1b3a3",
+            "size_bytes": 16664
+          },
+          {
+            "sha256": "b9c7e941368e9ad2b21a1b1c5ee2c0f8e2a3852f6ce9856a5abf30ae956b144a",
+            "size_bytes": 17528
+          }
+        ]
+      }
+    }
+  ]
+}

@@ -1,0 +1,78 @@
+# KMS access matrix (plan F1.1) for a key created outside apps/console/infra/templates (passed in as a
+# parameter), so it lives under external/ with identity-policy rows only. Rows added by EXE-3 before the D2 live check.
+# The rows mirror the Gateway execution role's KMS statements per stage; test_shared_gateway_kms.py
+# renders the role for each stage and fails if a row and a statement differ.
+key: PlatformEncryptionKey
+template: apps/console/infra/templates/shared-gateway-execution-role.yaml
+parameter: PlatformEncryptionKeyArn (X-2 key; the Gateway KmsKeyArn is set at create and never updated, F1.2)
+rows:
+  - sid: ReadExactPolicyEngineEncryptionContext
+    principal: GatewayExecutionRole
+    path_kind: iam-policy (direct role, GetPolicyEngine caller-context Decrypt)
+    stages: [bootstrap, pinned, final]
+    operations: [kms:Decrypt]
+    encryption_context_keys: [aws:bedrock-agentcore-policy:policy-engine-arn]
+    evidence: pending live check (EXE-3 D2 batch, CloudTrail Decrypt encryption context)
+  - sid: BootstrapDescribeExactGatewayKey
+    principal: GatewayExecutionRole
+    path_kind: iam-policy (kms:ViaService bedrock-agentcore, expires at BootstrapExpiresAt)
+    stages: [bootstrap]
+    operations: [kms:DescribeKey]
+    encryption_context_keys: []
+    evidence: not exercised on the adopt path (fresh account only)
+  - sid: BootstrapGatewayEncryptionContext
+    principal: GatewayExecutionRole
+    path_kind: iam-policy (Gateway name prefix, expires at BootstrapExpiresAt)
+    stages: [bootstrap]
+    operations: [kms:Decrypt, kms:GenerateDataKey]
+    encryption_context_keys: [aws:bedrock-agentcore-gateway:arn]
+    evidence: not exercised on the adopt path (fresh account only)
+  - sid: BootstrapGatewayConstrainedGrant
+    principal: GatewayExecutionRole
+    path_kind: iam-policy (EncryptionContextSubset grant, expires at BootstrapExpiresAt)
+    stages: [bootstrap]
+    operations: [kms:CreateGrant]
+    encryption_context_keys: [aws:bedrock-agentcore-gateway:arn]
+    evidence: not exercised on the adopt path (fresh account only)
+  - sid: BootstrapObservedGatewayEncryptionContext
+    principal: GatewayExecutionRole
+    path_kind: iam-policy (direct role context observed at creation)
+    stages: [bootstrap]
+    operations: [kms:Decrypt, kms:GenerateDataKey]
+    encryption_context_keys: [accountId, gatewayId]
+    evidence: not exercised on the adopt path (fresh account only)
+  - sid: DescribeExactGatewayKey
+    principal: GatewayExecutionRole
+    path_kind: iam-policy (kms:ViaService bedrock-agentcore)
+    stages: [pinned, final]
+    operations: [kms:DescribeKey]
+    encryption_context_keys: []
+    evidence: pending live check (EXE-3 D2 batch, CloudTrail DescribeKey)
+  - sid: ExactGatewayEncryptionContext
+    principal: GatewayExecutionRole
+    path_kind: iam-policy (exact Gateway ARN)
+    stages: [pinned, final]
+    operations: [kms:Decrypt, kms:GenerateDataKey]
+    encryption_context_keys: [aws:bedrock-agentcore-gateway:arn]
+    evidence: pending live check (EXE-3 D2 batch, CloudTrail encryption context)
+  - sid: ExactGatewayConstrainedGrant
+    principal: GatewayExecutionRole
+    path_kind: iam-policy (EncryptionContextSubset grant, exact Gateway ARN)
+    stages: [pinned, final]
+    operations: [kms:CreateGrant]
+    encryption_context_keys: [aws:bedrock-agentcore-gateway:arn]
+    evidence: pending live check (EXE-3 D2 batch, CloudTrail CreateGrant)
+  - sid: ExactObservedGatewayEncryptionContext
+    principal: GatewayExecutionRole
+    path_kind: iam-policy (direct role context, exact account and Gateway ID)
+    stages: [pinned, final]
+    operations: [kms:Decrypt, kms:GenerateDataKey]
+    encryption_context_keys: [accountId, gatewayId]
+    evidence: pending live check (EXE-3 D2 batch, CloudTrail encryption context)
+  - sid: ExactObservedTargetEncryptionContext
+    principal: GatewayExecutionRole
+    path_kind: iam-policy (target data, exact Gateway ARN)
+    stages: [pinned, final]
+    operations: [kms:Decrypt, kms:GenerateDataKey]
+    encryption_context_keys: [aws:bedrock-agentcore-gateway:arn]
+    evidence: pending live check (EXE-3 D2 batch, CloudTrail encryption context)

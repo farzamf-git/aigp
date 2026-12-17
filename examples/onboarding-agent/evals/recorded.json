@@ -1,0 +1,166 @@
+{
+ "schema": "onboarding-agent.recorded.v1",
+ "note": "Hand-authored replay fixtures (tool results are real document excerpts; model replies are written, not recorded). X-8 records the live run.",
+ "items": [
+  {
+   "id": "q01",
+   "search_docs": {
+    "results": [
+     {
+      "doc_id": "installation",
+      "text": "Use Python 3.12 or newer and `uv`. The workspace lock supplies the coordinated\nRuntime, Delivery, Testing and Console dependencies:"
+     },
+     {
+      "doc_id": "adoption",
+      "text": "# AIGP adoption patterns\n\nThe package examples target the pending coordinated SDK 0.4.2 patch. Install\nthat version only after its signed artifacts and release receipt are published.\nExisting signed 0.4.1 assets remain immutable. Distribution versions do not\nautomatically replace independently approved schema, builder or publisher refs.\n\n## Rules\n\n1. Every consumer adopts contracts, configuration, context compilation,\n   identity, observability, and prompt management.\n2. Install the Runtime SDK once, then select a dependency-closed capability\n   profile and only the provider extras required"
+     }
+    ]
+   },
+   "model_text": "{\"answer\": \"3.12 (from installation).\", \"citations\": [\"installation\"], \"fact\": \"3.12\"}"
+  },
+  {
+   "id": "q02",
+   "search_docs": {
+    "results": [
+     {
+      "doc_id": "product",
+      "text": "Five personas use the Console, each with its own menu:"
+     },
+     {
+      "doc_id": "readme",
+      "text": "# AIGP Foundations\n\nAIGP Foundations provides composable Python SDKs for governed agentic\napplications, with a Console for reviewing configuration, building releases\nand executing approved changes.\n\nApplications choose capabilities, wire their own adapters and retain ownership\nof business rules and infrastructure. The SDK supplies typed contracts,\nidentity and policy boundaries, budget enforcement, evidence and delivery\nmechanics. Registration, installation and a passing local demo each establish\ndifferent facts; none alone establishes successful provider execution.\n\n## Start here\n\nDemo mode i"
+     }
+    ]
+   },
+   "model_text": "{\"answer\": \"5 (from product).\", \"citations\": [\"product\"], \"fact\": \"5\"}"
+  },
+  {
+   "id": "q03",
+   "search_docs": {
+    "results": [
+     {
+      "doc_id": "support",
+      "text": "Use the [GitHub issue tracker](https://github.com/farzamf-git/aigp/issues)\nfor reproducible bugs, documentation errors and feature requests. The responsible\nmaintainer is the owner of [farzamf-git/aigp](https://github.com/farzamf-git/aigp). Start with the [installation guide](docs/installation.md),\n[architecture source map](docs/architecture-source-map.md) and\n[current roadmap](blueprints/docs/ROADMAP.md). For vulnerabilities or suspected\ncredentials, follow [SECURITY.md](SECURITY.md) and use private disclosure."
+     },
+     {
+      "doc_id": "security",
+      "text": "# Security\n\nKeep vulnerability details and suspected credentials out of public issues, pull\nrequests, logs and screenshots. The responsible GitHub maintainer is\nthe owner of [farzamf-git/aigp](https://github.com/farzamf-git/aigp). Use the repository's\n[private vulnerability-reporting form](https://github.com/farzamf-git/aigp/security/advisories/new) for confidential disclosure\nwhen that form is available. Never include a working secret; identify its type\nand affected location instead.\n\nAt the 26 October 2026 review, this repository was private and its reporting\nsettings endpoint returned 404 to an a"
+     }
+    ]
+   },
+   "model_text": "{\"answer\": \"farzamf-git/aigp (from support).\", \"citations\": [\"support\"], \"fact\": \"farzamf-git/aigp\"}"
+  },
+  {
+   "id": "q04",
+   "search_docs": {
+    "results": [
+     {
+      "doc_id": "security",
+      "text": "Security fixes target the current `main` branch and the latest SDK patch release.\nOlder releases retain their immutable artifacts and provenance; upgrading is\npreferred to modifying a published archive. A release's source, dependencies,\nsigned inputs and live deployment can have different versions. Verify the actual\ndeployment before assuming that it contains a source fix."
+     },
+     {
+      "doc_id": "support",
+      "text": "# Support\n\nUse the [GitHub issue tracker](https://github.com/farzamf-git/aigp/issues)\nfor reproducible bugs, documentation errors and feature requests. The responsible\nmaintainer is the owner of [farzamf-git/aigp](https://github.com/farzamf-git/aigp). Start with the [installation guide](docs/installation.md),\n[architecture source map](docs/architecture-source-map.md) and\n[current roadmap](blueprints/docs/ROADMAP.md). For vulnerabilities or suspected\ncredentials, follow [SECURITY.md](SECURITY.md) and use private disclosure.\n\nInclude the exact AIGP SDK and Console/consumer versions, relevant configura"
+     }
+    ]
+   },
+   "model_text": "{\"answer\": \"main (from security).\", \"citations\": [\"security\"], \"fact\": \"main\"}"
+  },
+  {
+   "id": "q05",
+   "search_docs": {
+    "results": [
+     {
+      "doc_id": "sdk-testing",
+      "text": "```bash\nuv add --dev \"aigp-agentic-harness-testing==<approved-version>\"\n```"
+     },
+     {
+      "doc_id": "sdk-runtime",
+      "text": "# AIGP AIGP Application-Time SDK\n\nInstall:\n\n```bash\nuv add \"aigp-agentic-harness==<approved-version>\"\n```\n\nIt contains:\n\n- Core composition profiles and adoption contracts;\n- Shared Contracts, Config, AWS, Identity, Observability, and Prompts;\n- Governance Policies, Guardrails, HITL, Evaluation, Health, and FinOps;\n- Execution Runtime, Inference, Orchestration, Durable, Memory, and Cache; and\n- Control Plane Gateway, Registry, and Routing.\n\nThe repository folder remains `sdk/runtime` because this distribution is\ninstalled into an application's runtime environment. It is the broad\nap"
+     }
+    ]
+   },
+   "model_text": "{\"answer\": \"aigp-agentic-harness-testing (from sdk-testing).\", \"citations\": [\"sdk-testing\"], \"fact\": \"aigp-agentic-harness-testing\"}"
+  },
+  {
+   "id": "q06",
+   "search_docs": {
+    "results": [
+     {
+      "doc_id": "sdk-delivery",
+      "text": "```python\nfrom agentic_harness_delivery.deployment import DeploymentPlan\nfrom agentic_harness_delivery.iam import IamProfile, load_packaged_iam_manifest\nfrom agentic_harness_delivery.ci import CIProfile\nfrom agentic_harness_delivery.ci.integrations.aws import (\n    AssumeRoleHop,\n    RefreshableAssumedRoleChain,\n)\nfrom agentic_harness_delivery.cd import PromotionCoordinator"
+     },
+     {
+      "doc_id": "sdk-runtime",
+      "text": "# AIGP AIGP Application-Time SDK\n\nInstall:\n\n```bash\nuv add \"aigp-agentic-harness==<approved-version>\"\n```\n\nIt contains:\n\n- Core composition profiles and adoption contracts;\n- Shared Contracts, Config, AWS, Identity, Observability, and Prompts;\n- Governance Policies, Guardrails, HITL, Evaluation, Health, and FinOps;\n- Execution Runtime, Inference, Orchestration, Durable, Memory, and Cache; and\n- Control Plane Gateway, Registry, and Routing.\n\nThe repository folder remains `sdk/runtime` because this distribution is\ninstalled into an application's runtime environment. It is the broad\nap"
+     }
+    ]
+   },
+   "model_text": "{\"answer\": \"PromotionCoordinator (from sdk-delivery).\", \"citations\": [\"sdk-delivery\"], \"fact\": \"PromotionCoordinator\"}"
+  },
+  {
+   "id": "q07",
+   "search_docs": {
+    "results": [
+     {
+      "doc_id": "sdk-runtime",
+      "text": "```python\nfrom agentic_harness.execution.runtime.agentcore import (\n    AgentCoreRuntimeHost,\n    AgentCoreRuntimeInvoker,\n)\n```"
+     },
+     {
+      "doc_id": "sdk-delivery",
+      "text": "# AIGP AIGP Delivery SDK\n\nInstall the exact matching Runtime and Delivery release:\n\n```bash\nuv add \"aigp-agentic-harness-delivery==<approved-version>\"\n```\n\nIt contains reusable AWS-native:\n\n- deployment planning, lifecycle, ownership, rollback, and teardown;\n- least-privilege IAM manifests, simulation, and validation;\n- deterministic CI profiles, evidence, evaluation gates, and supply-chain\n  controls; and\n- governed CD promotion, verification, observation, and rollback.\n\n```python\nfrom agentic_harness_delivery.deployment import DeploymentPlan\nfrom agentic_harness_delivery.iam impor"
+     }
+    ]
+   },
+   "model_text": "{\"answer\": \"AgentCoreRuntimeHost (from sdk-runtime).\", \"citations\": [\"sdk-runtime\"], \"fact\": \"AgentCoreRuntimeHost\"}"
+  },
+  {
+   "id": "q08",
+   "search_docs": {
+    "results": [
+     {
+      "doc_id": "installation",
+      "text": "`require_ready()` checks that selected capability imports are installed.\nConfiguration, adapter wiring, tests and live certification are later adoption\nstages. Import feature settings and services from their owning capability;\nthe composition core does not re-export all feature APIs."
+     },
+     {
+      "doc_id": "adoption",
+      "text": "# AIGP adoption patterns\n\nThe package examples target the pending coordinated SDK 0.4.2 patch. Install\nthat version only after its signed artifacts and release receipt are published.\nExisting signed 0.4.1 assets remain immutable. Distribution versions do not\nautomatically replace independently approved schema, builder or publisher refs.\n\n## Rules\n\n1. Every consumer adopts contracts, configuration, context compilation,\n   identity, observability, and prompt management.\n2. Install the Runtime SDK once, then select a dependency-closed capability\n   profile and only the provider extras required"
+     }
+    ]
+   },
+   "model_text": "{\"answer\": \"require_ready (from installation).\", \"citations\": [\"installation\"], \"fact\": \"require_ready\"}"
+  },
+  {
+   "id": "q09",
+   "search_docs": {
+    "results": [
+     {
+      "doc_id": "contributing",
+      "text": "- Keep the change focused, add or update tests only for the area you changed,\n  and run `uv run --no-sync pytest -q` (or the affected test files).\n- Release, packaging and repository-ceremony tests, receipts, package builds,\n  the Go verifier and browser e2e are skipped (the demo profile's `skip_tests`\n  and `skip_gate_steps`). `AIGP_FULL_TESTS=1` runs them once without switching.\n- A short pull request description of behaviour and checks run is enough;\n  evidence labelling and full-gate reports are needed only for a release.\n- You need not preserve historical canonical bytes and digests of signed plans\n  (see [Contracts and evidence](#contracts-and-evidence)). Runtime digest\n  verification is unchanged.\n- Never relaxed: secrets and credentials, the secret scan, authorization and\n  account checks, and production auth (`oidc`)."
+     },
+     {
+      "doc_id": "readme",
+      "text": "# AIGP Foundations\n\nAIGP Foundations provides composable Python SDKs for governed agentic\napplications, with a Console for reviewing configuration, building releases\nand executing approved changes.\n\nApplications choose capabilities, wire their own adapters and retain ownership\nof business rules and infrastructure. The SDK supplies typed contracts,\nidentity and policy boundaries, budget enforcement, evidence and delivery\nmechanics. Registration, installation and a passing local demo each establish\ndifferent facts; none alone establishes successful provider execution.\n\n## Start here\n\nDemo mode i"
+     }
+    ]
+   },
+   "model_text": "{\"answer\": \"AIGP_FULL_TESTS (from contributing).\", \"citations\": [\"contributing\"], \"fact\": \"AIGP_FULL_TESTS\"}"
+  },
+  {
+   "id": "q10",
+   "search_docs": {
+    "results": [
+     {
+      "doc_id": "readme",
+      "text": "Demo mode is on ([production/hardening.toml](production/hardening.toml)): lighter tests,\ngate, contribution rules and demo-stack retention, with every plane feature\nkept. [Production hardening](docs/production-hardening.md) explains what\nchanges and how to switch."
+     },
+     {
+      "doc_id": "installation",
+      "text": "# Installation and local quickstart\n\n## From a source checkout\n\nUse Python 3.12 or newer and `uv`. The workspace lock supplies the coordinated\nRuntime, Delivery, Testing and Console dependencies:\n\nThe current source targets unreleased SDK **0.4.4**. This local development\npath does not replace the immutable published **0.4.3** artifacts or authorize\na consumer deployment.\n\n```sh\nuv lock --check\nuv sync --all-packages --all-extras --frozen\n```\n\n## In a consumer application\n\nThe examples below target the published SDK **0.4.3** patch. Obtain the exact\nsigned artifacts, receipt and consumer attes"
+     }
+    ]
+   },
+   "model_text": "{\"answer\": \"production/hardening.toml (from readme).\", \"citations\": [\"readme\"], \"fact\": \"production/hardening.toml\"}"
+  }
+ ]
+}

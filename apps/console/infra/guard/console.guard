@@ -1,0 +1,97 @@
+# Hardening values are parameters: the defaults must stay production and resources must reference them.
+let buckets = Resources.*[ Type == 'AWS::S3::Bucket' ]
+let tables = Resources.*[ Type == 'AWS::DynamoDB::Table' ]
+let queues = Resources.*[ Type == 'AWS::SQS::Queue' ]
+
+rule private_encrypted_buckets when %buckets !empty {
+    %buckets.Properties.PublicAccessBlockConfiguration {
+        BlockPublicAcls == true
+        BlockPublicPolicy == true
+        IgnorePublicAcls == true
+        RestrictPublicBuckets == true
+    }
+    %buckets.Properties.BucketEncryption exists
+    # Per bucket: a collection-wide `or` fails when buckets mix a literal and the parameter.
+    %buckets[*] {
+        Properties.VersioningConfiguration.Status == 'Enabled' or
+        Properties.VersioningConfiguration.Status.Ref == 'BucketVersioning'
+    }
+    Parameters.BucketVersioning.Default == 'Enabled'
+    %buckets.DeletionPolicy.Ref == 'DataDeletionPolicy'
+    %buckets.UpdateReplacePolicy.Ref == 'DataDeletionPolicy'
+    Parameters.DataDeletionPolicy.Default == 'Retain'
+}
+
+rule retained_encrypted_state when %tables !empty {
+    %tables.Properties.SSESpecification.SSEEnabled == true
+    %tables.DeletionPolicy.Ref == 'DataDeletionPolicy'
+    %tables.UpdateReplacePolicy.Ref == 'DataDeletionPolicy'
+    %tables.Properties.PointInTimeRecoverySpecification.PointInTimeRecoveryEnabled.Ref == 'PointInTimeRecovery'
+    Parameters.DataDeletionPolicy.Default == 'Retain'
+    Parameters.PointInTimeRecovery.Default == 'true'
+}
+
+rule retained_keys_and_identity {
+    Resources.*[ Type == 'AWS::KMS::Key' ].DeletionPolicy == 'Retain'
+    Resources.*[ Type == 'AWS::KMS::Key' ].UpdateReplacePolicy == 'Retain'
+    Resources.ConsoleUserPool.DeletionPolicy == 'Retain'
+    Resources.ConsoleUserPool.UpdateReplacePolicy == 'Retain'
+}
+
+rule production_hardening_defaults {
+    Parameters.HardeningMode.Default == 'production'
+    Parameters.ApprovalIssuer.Default == 'aigp_console_api.providers.aws.reference:approval_issuer_factory'
+    Parameters.OnboardingFactory.Default == ''
+    Parameters.LogRetentionDays.Default == 30
+    Resources.ConsoleApiFunction.Properties.Environment.Variables.AIGP_HARDENING_MODE.Ref == 'HardeningMode'
+}
+
+rule encrypted_async_work when %queues !empty {
+    %queues.Properties.KmsMasterKeyId exists
+}
+
+rule authenticated_console {
+    Resources.ConsoleHttpApi.Properties.Auth.DefaultAuthorizer == 'ConsoleJwtAuthorizer'
+    Resources.ConsoleApiFunction.Properties.Environment.Variables.AIGP_CONSOLE_AUTH_MODE == 'oidc'
+}
+
+rule retained_encrypted_identity_logs {
+    Resources.ConsoleClaimsLogGroup.Condition == 'HasBuiltInCognito'
+    Resources.ConsoleClaimsLogGroup.DeletionPolicy.Ref == 'NamedDataDeletionPolicy'
+    Parameters.NamedDataDeletionPolicy.Default == 'RetainExceptOnCreate'
+    Resources.ConsoleClaimsLogGroup.UpdateReplacePolicy.Ref == 'DataDeletionPolicy'
+    Resources.ConsoleClaimsLogGroup.Properties.KmsKeyId."Fn::GetAtt" == 'ConsoleKey.Arn'
+    Resources.ConsoleClaimsLogGroup.Properties.RetentionInDays.Ref == 'LogRetentionDays'
+    Resources.ConsoleClaimsLogGroup.Properties.Tags exists
+    Resources.ConsoleClaimsFunction.Properties.LoggingConfig.LogGroup.Ref == 'ConsoleClaimsLogGroup'
+    Resources.ConsoleClaimsFunction.Properties.LoggingConfig.LogFormat == 'JSON'
+    Resources.ConsoleAuthRole.Properties.Policies[0].PolicyDocument.Statement[0].Action == ['logs:CreateLogStream', 'logs:PutLogEvents']
+    Resources.ConsoleAuthRole.Properties.Policies[0].PolicyDocument.Statement[0].Resource."Fn::GetAtt" == 'ConsoleClaimsLogGroup.Arn'
+}
+
+# X-6b, X-12, CTL-4: the AIGP agents and the catalog lookups only read; agent settings stay out of the
+# 4 KB Lambda environment; evaluations default to production (on).
+let agent_read_actions = Resources.AigpAgentsReadOnlyPolicy.Properties.PolicyDocument.Statement[ Action exists ].Action
+let agent_optional_actions = Resources.AigpAgentsReadOnlyPolicy.Properties.PolicyDocument.Statement[ "Fn::If" exists ]."Fn::If"[1].Action
+
+rule aigp_agents_read_only {
+    Resources.AigpAgentsReadOnlyPolicy.Properties.Roles[0].Ref == 'ConsoleApiRole'
+    Resources.AigpAgentsReadOnlyPolicy.Properties.PolicyDocument.Statement[ Effect exists ].Effect == 'Allow'
+    %agent_read_actions == /^[a-z0-9-]+:(Get|Describe|List)[A-Za-z]+$/
+    %agent_optional_actions == /^[a-z0-9-]+:(Get|Describe|List|InvokeModel$|ApplyGuardrail$)[A-Za-z]*$/
+    Resources.AigpAgentsGatewayPolicy.Condition == 'HasAigpAgentsGateway'
+    Resources.AigpAgentsGatewayPolicy.Properties.PolicyDocument.Statement[*].Action == 'bedrock-agentcore:InvokeGateway'
+    Parameters.AigpAgentsEvaluations !exists  # T10.4: the runner reads the switch from the verified hub head
+    Resources.AigpAgentsSettings.Properties.Type == 'String'
+    Resources.ConsoleApiFunction.Properties.Environment.Variables.AIGP_AGENTS_GATEWAY_URL !exists
+    Resources.ConsoleApiFunction.Properties.Environment.Variables.AIGP_AGENT_REGISTRY_ID !exists
+}
+
+# CTL-4: native approval writes records in the one configured registry and never deletes.
+rule agent_registry_records_scoped {
+    Resources.AgentRegistryRecordsManagedPolicy.Condition == 'HasAgentRegistry'
+    Resources.AgentRegistryRecordsManagedPolicy.Properties.PolicyDocument.Statement[*].Action[*] != /Delete|^agent-registry:\*$|Registry$/
+    # Records of the stage registries only, and those registries' own aigp:stage tags (CTL-4, one registry per stage).
+    Resources.AgentRegistryRecordsManagedPolicy.Properties.PolicyDocument.Statement[ Sid == 'RecordApprovalInStageRegistries' ].Resource."Fn::Split"[1]."Fn::Sub"[1].Arns."Fn::Join"[1].Ref == 'StageRegistryArns'
+    Resources.AgentRegistryRecordsManagedPolicy.Properties.PolicyDocument.Statement[ Sid == 'StageRegistryTags' ].Resource.Ref == 'StageRegistryArns'
+}

@@ -1,0 +1,48 @@
+.contract-config-flow {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+  padding: 16px;
+  background: var(--awsui-color-background-container-content);
+  border: 1px solid var(--awsui-color-border-divider-default);
+  border-radius: 8px;
+}
+.contract-config-flow > div { display: flex; align-items: center; gap: 8px; }
+.contract-config-flow span {
+  display: grid;
+  place-items: center;
+  width: 24px;
+  height: 24px;
+  border-radius: 50%;
+  background: var(--aigp-teal-soft);
+  color: var(--aigp-teal);
+  font-weight: 600;
+}
+.contract-config-source { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+.contract-config-source > :last-child { min-width: 0; }
+.contract-config-studio {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(340px, 0.85fr);
+  gap: 24px;
+  align-items: start;
+}
+.contract-config-studio > aside {
+  padding: 16px;
+  border: 1px solid var(--aigp-teal-border);
+  border-radius: 8px;
+  background: var(--aigp-teal-soft);
+}
+.contract-config-parameters { display: grid; gap: 20px; }
+.contract-config-json {
+  margin: 0;
+  padding: 16px;
+  max-height: 460px;
+  overflow: auto;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  background: var(--awsui-color-background-code-editor, #f2f3f3);
+  border-radius: 4px;
+}
+@media (max-width: 1080px) {
+  .contract-config-studio { grid-template-columns: minmax(0, 1fr); }
+}

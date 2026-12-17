@@ -1,0 +1,6 @@
+# Cross-lane tests: tools/land.sh adds these to every TESTS landing, because they read files that parallel lanes change.
+# One path per line; a missing path fails the landing.
+apps/console/api/tests/test_np_batch_1_rehearsal.py
+apps/console/api/tests/test_hosting_compact_authorization.py
+tests/unit/test_value_owners.py
+tests/architecture/test_lints.py

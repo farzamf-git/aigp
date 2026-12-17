@@ -1,0 +1,543 @@
+AWSTemplateFormatVersion: "2010-09-09"
+Description: AIGP shared Gateway interception with pinned code, a run-time approved configuration pin and alias-qualified invocations.
+Parameters:
+  PermissionsBoundaryArn:
+    Type: String
+    Default: ""
+    AllowedPattern: "^$|^arn:aws:iam::[0-9]{12}:policy/[A-Za-z0-9+=,.@_/-]+$"
+    Description: Permissions boundary for every role in this stack; np sets aigp-np-boundary (plan X-2, G16).
+  CodeBucket:
+    Type: String
+    AllowedPattern: "^[a-z0-9][a-z0-9.-]{1,61}[a-z0-9]$"
+  CodeKey:
+    Type: String
+    MinLength: 1
+    MaxLength: 1024
+  CodeObjectVersion:
+    Type: String
+    MinLength: 1
+    MaxLength: 1024
+  CodeSha256:
+    Type: String
+    AllowedPattern: "^[A-Za-z0-9+/]{43}=$"
+  ApprovedConfigurationBucket:
+    Type: String
+    AllowedPattern: "^[a-z0-9][a-z0-9.-]{1,61}[a-z0-9]$"
+  PlatformEncryptionKeyArn:
+    Type: String
+    AllowedPattern: "^arn:aws:kms:[a-z0-9-]+:[0-9]{12}:key/[a-f0-9-]{36}$"
+  # T8.11: the Console key, which encrypts the approved configuration objects and the client-state tables.
+  ConsoleKeyArn:
+    Type: String
+    AllowedPattern: "^arn:aws:kms:[a-z0-9-]+:[0-9]{12}:key/[a-f0-9-]{36}$"
+  GatewayArn:
+    Type: String
+    AllowedPattern: "^arn:aws:bedrock-agentcore:[a-z0-9-]+:[0-9]{12}:gateway/[A-Za-z0-9_-]+$"
+  GatewayExecutionRoleArn:
+    Type: String
+    AllowedPattern: "^arn:aws:iam::[0-9]{12}:role/[A-Za-z0-9+=,.@_/-]+$"
+  AppConfigApplicationId:
+    Type: String
+    AllowedPattern: "^[a-z0-9]{4,7}$"
+  HeadEnvironmentId:
+    Type: String
+    AllowedPattern: "^[a-z0-9]{4,7}$"
+  HeadProfileId:
+    Type: String
+    AllowedPattern: "^[a-z0-9]{4,7}$"
+  OverridesEnvironmentId:
+    Type: String
+    AllowedPattern: "^[a-z0-9]{4,7}$"
+  OverridesProfileId:
+    Type: String
+    AllowedPattern: "^[a-z0-9]{4,7}$"
+  # DR24 A1: the approved configuration pin profile (shared-services); the functions read the pin at run time.
+  ApprovedConfigurationEnvironmentId:
+    Type: String
+    AllowedPattern: "^[a-z0-9]{4,7}$"
+  ApprovedConfigurationProfileId:
+    Type: String
+    AllowedPattern: "^[a-z0-9]{4,7}$"
+  # Hardening parameters: defaults are production; host.py passes production/hardening.toml values.
+  # Shared across demos: the log groups stay Retain in every profile.
+  LogRetentionDays:
+    Type: Number
+    Default: 30
+    AllowedValues: [7, 30]
+  # The AIGP demo Gateway sets "true" (plan X-2, G17); the default keeps the permanent Gateway unchanged.
+  EnableTracing:
+    Type: String
+    Default: "false"
+    AllowedValues: ["true", "false"]
+  # EXE-5: the numeric version ARNs of the Control-validated custom interceptors (hub and spoke).
+  CustomInterceptorVersionArns:
+    Type: CommaDelimitedList
+    Default: ""
+Conditions:
+  TracingOn:
+    Fn::Equals: [{Ref: EnableTracing}, "true"]
+  HasPermissionsBoundary:
+    Fn::Not:
+      - Fn::Equals:
+          - Ref: PermissionsBoundaryArn
+          - ""
+  HasCustomInterceptors:
+    Fn::Not:
+      - Fn::Equals:
+          - Fn::Join: ["", {Ref: CustomInterceptorVersionArns}]
+          - ""
+Resources:
+  CustomInterceptorChainPolicy:
+    Type: AWS::IAM::RolePolicy
+    Condition: HasCustomInterceptors
+    Properties:
+      PolicyName: CustomInterceptorChain
+      RoleName: !Ref RequestRole
+  CustomInterceptorChainResponsePolicy:
+    Type: AWS::IAM::RolePolicy
+    Condition: HasCustomInterceptors
+    Properties:
+      PolicyName: CustomInterceptorChain
+      RoleName: !Ref ResponseRole
+  RequestLog:
+    Type: AWS::Logs::LogGroup
+    DeletionPolicy: RetainExceptOnCreate
+    UpdateReplacePolicy: Retain
+    Properties:
+      LogGroupName: !Sub "/aws/lambda/${AWS::StackName}-request"
+      RetentionInDays: !Ref LogRetentionDays
+      KmsKeyId: !Ref PlatformEncryptionKeyArn
+      Tags:
+        - {Key: aigp:system, Value: aigp}
+        - {Key: aigp:component, Value: observability}
+        - {Key: aigp:asset-group, Value: shared}
+  ResponseLog:
+    Type: AWS::Logs::LogGroup
+    DeletionPolicy: RetainExceptOnCreate
+    UpdateReplacePolicy: Retain
+    Properties:
+      LogGroupName: !Sub "/aws/lambda/${AWS::StackName}-response"
+      RetentionInDays: !Ref LogRetentionDays
+      KmsKeyId: !Ref PlatformEncryptionKeyArn
+      Tags:
+        - {Key: aigp:system, Value: aigp}
+        - {Key: aigp:component, Value: observability}
+        - {Key: aigp:asset-group, Value: shared}
+  ReconcileLog:
+    Type: AWS::Logs::LogGroup
+    DeletionPolicy: RetainExceptOnCreate
+    UpdateReplacePolicy: Retain
+    Properties:
+      LogGroupName: !Sub "/aws/lambda/${AWS::StackName}-reconcile"
+      RetentionInDays: !Ref LogRetentionDays
+      KmsKeyId: !Ref PlatformEncryptionKeyArn
+      Tags:
+        - {Key: aigp:system, Value: aigp}
+        - {Key: aigp:component, Value: observability}
+        - {Key: aigp:asset-group, Value: shared}
+  RequestRole:
+    Type: AWS::IAM::Role
+    Properties:
+      PermissionsBoundary: {"Fn::If": [HasPermissionsBoundary, {Ref: PermissionsBoundaryArn}, {Ref: "AWS::NoValue"}]}
+      Tags:
+        - {Key: aigp:system, Value: aigp}
+        - {Key: aigp:component, Value: identity}
+        - {Key: aigp:asset-group, Value: shared}
+      AssumeRolePolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Effect: Allow
+            Principal: {Service: lambda.amazonaws.com}
+            Action: sts:AssumeRole
+      Policies:
+        - PolicyName: NativeLogging
+        - PolicyName: NativeTracing
+        - PolicyName: ModelRouteGuardrail
+        - PolicyName: GatewayControlRead
+        - PolicyName: ApprovedSharedGatewayAuthority
+  ResponseRole:
+    Type: AWS::IAM::Role
+    Properties:
+      PermissionsBoundary: {"Fn::If": [HasPermissionsBoundary, {Ref: PermissionsBoundaryArn}, {Ref: "AWS::NoValue"}]}
+      Tags:
+        - {Key: aigp:system, Value: aigp}
+        - {Key: aigp:component, Value: identity}
+        - {Key: aigp:asset-group, Value: shared}
+      AssumeRolePolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Effect: Allow
+            Principal: {Service: lambda.amazonaws.com}
+            Action: sts:AssumeRole
+      Policies:
+        - PolicyName: NativeLogging
+        - PolicyName: ObservationEnqueue
+        - PolicyName: NativeTracing
+        - PolicyName: ModelRouteGuardrail
+        - PolicyName: GatewayControlRead
+        - PolicyName: ApprovedSharedGatewayAuthority
+  ReconcileRole:
+    Type: AWS::IAM::Role
+    Properties:
+      PermissionsBoundary: {"Fn::If": [HasPermissionsBoundary, {Ref: PermissionsBoundaryArn}, {Ref: "AWS::NoValue"}]}
+      Tags:
+        - {Key: aigp:system, Value: aigp}
+        - {Key: aigp:component, Value: identity}
+        - {Key: aigp:asset-group, Value: shared}
+      AssumeRolePolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Effect: Allow
+            Principal: {Service: lambda.amazonaws.com}
+            Action: sts:AssumeRole
+      Policies:
+        - PolicyName: NativeLogging
+        - PolicyName: GatewayControlRead
+        - PolicyName: ApprovedSharedGatewayAuthority
+      ManagedPolicyArns: {"Fn::If": [TracingOn, [!Sub "arn:${AWS::Partition}:iam::aws:policy/AWSXrayWriteOnlyAccess"], {Ref: "AWS::NoValue"}]}
+  RequestFunction:
+    Type: AWS::Lambda::Function
+    DependsOn: RequestLog
+    Properties:
+      FunctionName: !Sub "${AWS::StackName}-request"
+      Runtime: python3.12
+      Architectures: [arm64]
+      Handler: aigp_console_api.providers.aws.shared_gateway.request_handler
+      TracingConfig: {Mode: Active}
+      Description: !Ref CodeSha256  # DR24 A2: the code, not the commit or the configuration
+      Role: !GetAtt RequestRole.Arn
+      LoggingConfig: {"Fn::If": [TracingOn, {LogFormat: JSON}, {Ref: "AWS::NoValue"}]}
+      Code: {S3Bucket: !Ref CodeBucket, S3Key: !Ref CodeKey, S3ObjectVersion: !Ref CodeObjectVersion}
+      Timeout: 30
+      MemorySize: 512
+      ReservedConcurrentExecutions: 8
+      Environment:
+        Variables:
+          AIGP_CONSOLE_AUTH_MODE: oidc  # S4: every function packaging aigp_console_api (check_cfn A1)
+          AIGP_CONSOLE_MANIFEST_BUCKET: !Ref ApprovedConfigurationBucket
+          AIGP_CONSOLE_ONBOARDING_CONFIGURATION_APPLICATION: !Ref AppConfigApplicationId
+          AIGP_CONSOLE_ONBOARDING_CONFIGURATION_ENVIRONMENT: !Ref ApprovedConfigurationEnvironmentId
+          AIGP_CONSOLE_ONBOARDING_CONFIGURATION_PROFILE: !Ref ApprovedConfigurationProfileId
+          AIGP_GATEWAY_APPCONFIG_APPLICATION: !Ref AppConfigApplicationId
+          AIGP_GATEWAY_HEAD_ENVIRONMENT: !Ref HeadEnvironmentId
+          AIGP_GATEWAY_HEAD_PROFILE: !Ref HeadProfileId
+          AIGP_GATEWAY_OVERRIDES_ENVIRONMENT: !Ref OverridesEnvironmentId
+          AIGP_GATEWAY_OVERRIDES_PROFILE: !Ref OverridesProfileId
+      Tags:
+        - {Key: aigp:system, Value: aigp}
+        - {Key: aigp:component, Value: gateway-request}
+        - {Key: aigp:asset-group, Value: shared}
+  ResponseFunction:
+    Type: AWS::Lambda::Function
+    DependsOn: ResponseLog
+    Properties:
+      FunctionName: !Sub "${AWS::StackName}-response"
+      Runtime: python3.12
+      Architectures: [arm64]
+      Handler: aigp_console_api.providers.aws.shared_gateway.response_handler
+      TracingConfig: {Mode: Active}
+      Description: !Ref CodeSha256  # DR24 A2: the code, not the commit or the configuration
+      Role: !GetAtt ResponseRole.Arn
+      LoggingConfig: {"Fn::If": [TracingOn, {LogFormat: JSON}, {Ref: "AWS::NoValue"}]}
+      Code: {S3Bucket: !Ref CodeBucket, S3Key: !Ref CodeKey, S3ObjectVersion: !Ref CodeObjectVersion}
+      Timeout: 60
+      MemorySize: 512
+      ReservedConcurrentExecutions: 8
+      Environment:
+        Variables:
+          AIGP_CONSOLE_AUTH_MODE: oidc  # S4: every function packaging aigp_console_api (check_cfn A1)
+          AIGP_CONSOLE_MANIFEST_BUCKET: !Ref ApprovedConfigurationBucket
+          AIGP_CONSOLE_ONBOARDING_CONFIGURATION_APPLICATION: !Ref AppConfigApplicationId
+          AIGP_CONSOLE_ONBOARDING_CONFIGURATION_ENVIRONMENT: !Ref ApprovedConfigurationEnvironmentId
+          AIGP_CONSOLE_ONBOARDING_CONFIGURATION_PROFILE: !Ref ApprovedConfigurationProfileId
+          AIGP_GATEWAY_APPCONFIG_APPLICATION: !Ref AppConfigApplicationId
+          AIGP_GATEWAY_HEAD_ENVIRONMENT: !Ref HeadEnvironmentId
+          AIGP_GATEWAY_HEAD_PROFILE: !Ref HeadProfileId
+          AIGP_GATEWAY_OVERRIDES_ENVIRONMENT: !Ref OverridesEnvironmentId
+          AIGP_GATEWAY_OVERRIDES_PROFILE: !Ref OverridesProfileId
+          AIGP_GATEWAY_OBSERVATION_QUEUE_URL: !Ref ObservationQueue
+      Tags:
+        - {Key: aigp:system, Value: aigp}
+        - {Key: aigp:component, Value: gateway-response}
+        - {Key: aigp:asset-group, Value: shared}
+  ReconcileFunction:
+    Type: AWS::Lambda::Function
+    DependsOn: ReconcileLog
+    Properties:
+      FunctionName: !Sub "${AWS::StackName}-reconcile"
+      Runtime: python3.12
+      Architectures: [arm64]
+      Handler: aigp_console_api.providers.aws.shared_gateway.reconciliation_handler
+      Description: !Ref CodeSha256  # DR24 A2: the code, not the commit or the configuration
+      Role: !GetAtt ReconcileRole.Arn
+      TracingConfig: {"Fn::If": [TracingOn, {Mode: Active}, {Ref: "AWS::NoValue"}]}
+      LoggingConfig: {"Fn::If": [TracingOn, {LogFormat: JSON}, {Ref: "AWS::NoValue"}]}
+      Code: {S3Bucket: !Ref CodeBucket, S3Key: !Ref CodeKey, S3ObjectVersion: !Ref CodeObjectVersion}
+      Timeout: 300
+      MemorySize: 512
+      ReservedConcurrentExecutions: 1
+      Environment:
+        Variables:
+          AIGP_CONSOLE_AUTH_MODE: oidc  # S4: every function packaging aigp_console_api (check_cfn A1)
+          AIGP_CONSOLE_MANIFEST_BUCKET: !Ref ApprovedConfigurationBucket
+          AIGP_CONSOLE_ONBOARDING_CONFIGURATION_APPLICATION: !Ref AppConfigApplicationId
+          AIGP_CONSOLE_ONBOARDING_CONFIGURATION_ENVIRONMENT: !Ref ApprovedConfigurationEnvironmentId
+          AIGP_CONSOLE_ONBOARDING_CONFIGURATION_PROFILE: !Ref ApprovedConfigurationProfileId
+          AIGP_GATEWAY_APPCONFIG_APPLICATION: !Ref AppConfigApplicationId
+          AIGP_GATEWAY_HEAD_ENVIRONMENT: !Ref HeadEnvironmentId
+          AIGP_GATEWAY_HEAD_PROFILE: !Ref HeadProfileId
+          AIGP_GATEWAY_OVERRIDES_ENVIRONMENT: !Ref OverridesEnvironmentId
+          AIGP_GATEWAY_OVERRIDES_PROFILE: !Ref OverridesProfileId
+      Tags:
+        - {Key: aigp:system, Value: aigp}
+        - {Key: aigp:component, Value: gateway-reconciliation}
+        - {Key: aigp:asset-group, Value: shared}
+  ObservationLog:
+    Type: AWS::Logs::LogGroup
+    DeletionPolicy: RetainExceptOnCreate
+    UpdateReplacePolicy: Retain
+    Properties:
+      LogGroupName: !Sub "/aws/lambda/${AWS::StackName}-observation"
+      RetentionInDays: !Ref LogRetentionDays
+      KmsKeyId: !Ref PlatformEncryptionKeyArn
+      Tags:
+        - {Key: aigp:system, Value: aigp}
+        - {Key: aigp:component, Value: observability}
+        - {Key: aigp:asset-group, Value: shared}
+  ObservationDeadLetterQueue:
+    Type: AWS::SQS::Queue
+    Properties:
+      KmsMasterKeyId: !Ref PlatformEncryptionKeyArn
+      MessageRetentionPeriod: 1209600
+      Tags:
+        - {Key: aigp:system, Value: aigp}
+        - {Key: aigp:component, Value: observability}
+        - {Key: aigp:asset-group, Value: shared}
+  ObservationQueue:
+    Type: AWS::SQS::Queue
+    Properties:
+      KmsMasterKeyId: !Ref PlatformEncryptionKeyArn
+      VisibilityTimeout: 180
+      RedrivePolicy:
+        deadLetterTargetArn: !GetAtt ObservationDeadLetterQueue.Arn
+        maxReceiveCount: 5
+      Tags:
+        - {Key: aigp:system, Value: aigp}
+        - {Key: aigp:component, Value: observability}
+        - {Key: aigp:asset-group, Value: shared}
+  ObservationRole:
+    Type: AWS::IAM::Role
+    Properties:
+      PermissionsBoundary: {"Fn::If": [HasPermissionsBoundary, {Ref: PermissionsBoundaryArn}, {Ref: "AWS::NoValue"}]}
+      Tags:
+        - {Key: aigp:system, Value: aigp}
+        - {Key: aigp:component, Value: identity}
+        - {Key: aigp:asset-group, Value: shared}
+      AssumeRolePolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Effect: Allow
+            Principal: {Service: lambda.amazonaws.com}
+            Action: sts:AssumeRole
+      Policies:
+        - PolicyName: NativeLogging
+        - PolicyName: ObservationConsume
+        - PolicyName: GatewayControlRead
+        - PolicyName: ApprovedSharedGatewayAuthority
+  ObservationFunction:
+    Type: AWS::Lambda::Function
+    DependsOn: ObservationLog
+    Properties:
+      FunctionName: !Sub "${AWS::StackName}-observation"
+      Runtime: python3.12
+      Architectures: [arm64]
+      Handler: aigp_console_api.providers.aws.shared_gateway.observation_handler
+      Description: !Ref CodeSha256  # DR24 A2: the code, not the commit or the configuration
+      Role: !GetAtt ObservationRole.Arn
+      LoggingConfig: {"Fn::If": [TracingOn, {LogFormat: JSON}, {Ref: "AWS::NoValue"}]}
+      Code: {S3Bucket: !Ref CodeBucket, S3Key: !Ref CodeKey, S3ObjectVersion: !Ref CodeObjectVersion}
+      Timeout: 30
+      MemorySize: 512
+      ReservedConcurrentExecutions: 2
+      TracingConfig: {Mode: Active}
+      Environment:
+        Variables:
+          AIGP_CONSOLE_AUTH_MODE: oidc  # S4: every function packaging aigp_console_api (check_cfn A1)
+          AIGP_CONSOLE_MANIFEST_BUCKET: !Ref ApprovedConfigurationBucket
+          AIGP_CONSOLE_ONBOARDING_CONFIGURATION_APPLICATION: !Ref AppConfigApplicationId
+          AIGP_CONSOLE_ONBOARDING_CONFIGURATION_ENVIRONMENT: !Ref ApprovedConfigurationEnvironmentId
+          AIGP_CONSOLE_ONBOARDING_CONFIGURATION_PROFILE: !Ref ApprovedConfigurationProfileId
+          AIGP_GATEWAY_APPCONFIG_APPLICATION: !Ref AppConfigApplicationId
+          AIGP_GATEWAY_HEAD_ENVIRONMENT: !Ref HeadEnvironmentId
+          AIGP_GATEWAY_HEAD_PROFILE: !Ref HeadProfileId
+          AIGP_GATEWAY_OVERRIDES_ENVIRONMENT: !Ref OverridesEnvironmentId
+          AIGP_GATEWAY_OVERRIDES_PROFILE: !Ref OverridesProfileId
+      Tags:
+        - {Key: aigp:system, Value: aigp}
+        - {Key: aigp:component, Value: gateway-observation}
+        - {Key: aigp:asset-group, Value: shared}
+  ObservationVersion:
+    Type: AWS::Lambda::Version
+    DeletionPolicy: Retain
+    UpdateReplacePolicy: Retain
+    Properties:
+      FunctionName: !Ref ObservationFunction
+      CodeSha256: !Ref CodeSha256
+  ObservationAlias:
+    Type: AWS::Lambda::Alias
+    Properties:
+      FunctionName: !Ref ObservationFunction
+      FunctionVersion: !GetAtt ObservationVersion.Version
+      Name: live
+  ObservationSweeper:
+    Type: AWS::Lambda::EventSourceMapping
+    Properties:
+      EventSourceArn: !GetAtt ObservationQueue.Arn
+      FunctionName: !Ref ObservationAlias
+      BatchSize: 10
+      FunctionResponseTypes: [ReportBatchItemFailures]
+  ObservationOutboxSchedule:
+    Type: AWS::Events::Rule
+    Properties:
+      Description: Sweeps observation outbox rows whose after-answer SQS message was lost.
+      ScheduleExpression: rate(5 minutes)
+      State: ENABLED
+      Targets:
+        - Id: ObservationOutboxSweep
+          Arn: !Ref ObservationAlias
+          Input: '{"operation":"sweep-observation-outbox","limit":100}'
+          RetryPolicy: {MaximumRetryAttempts: 2, MaximumEventAgeInSeconds: 300}
+  ObservationOutboxPermission:
+    Type: AWS::Lambda::Permission
+    Properties:
+      Action: lambda:InvokeFunction
+      FunctionName: !Ref ObservationAlias
+      Principal: events.amazonaws.com
+      SourceArn: !GetAtt ObservationOutboxSchedule.Arn
+      SourceAccount: !Ref AWS::AccountId
+  ObservationDeadLetterAlarm:
+    Type: AWS::CloudWatch::Alarm
+    Properties:
+      AlarmDescription: A Gateway observation failed five times and is in the dead-letter queue.
+      Namespace: AWS/SQS
+      MetricName: ApproximateNumberOfMessagesVisible
+      Dimensions:
+        - {Name: QueueName, Value: !GetAtt ObservationDeadLetterQueue.QueueName}
+      Statistic: Maximum
+      Period: 60
+      EvaluationPeriods: 1
+      Threshold: 0
+      ComparisonOperator: GreaterThanThreshold
+      TreatMissingData: notBreaching
+  RequestVersion:
+    Type: AWS::Lambda::Version
+    DeletionPolicy: Retain
+    UpdateReplacePolicy: Retain
+    Properties:
+      FunctionName: !Ref RequestFunction
+      CodeSha256: !Ref CodeSha256
+  ResponseVersion:
+    Type: AWS::Lambda::Version
+    DeletionPolicy: Retain
+    UpdateReplacePolicy: Retain
+    Properties:
+      FunctionName: !Ref ResponseFunction
+      CodeSha256: !Ref CodeSha256
+  ReconcileVersion:
+    Type: AWS::Lambda::Version
+    DeletionPolicy: Retain
+    UpdateReplacePolicy: Retain
+    Properties:
+      FunctionName: !Ref ReconcileFunction
+      CodeSha256: !Ref CodeSha256
+  # T1.4: every caller names the alias, set once here; a code roll publishes a version and moves only the alias.
+  # The numeric versions stay retained (Retain above) for a roll back.
+  RequestAlias:
+    Type: AWS::Lambda::Alias
+    Properties:
+      FunctionName: !Ref RequestFunction
+      FunctionVersion: !GetAtt RequestVersion.Version
+      Name: live
+  ResponseAlias:
+    Type: AWS::Lambda::Alias
+    Properties:
+      FunctionName: !Ref ResponseFunction
+      FunctionVersion: !GetAtt ResponseVersion.Version
+      Name: live
+  ReconcileAlias:
+    Type: AWS::Lambda::Alias
+    Properties:
+      FunctionName: !Ref ReconcileFunction
+      FunctionVersion: !GetAtt ReconcileVersion.Version
+      Name: live
+  RequestGatewayPermission:
+    Type: AWS::Lambda::Permission
+    Properties:
+      Action: lambda:InvokeFunction
+      FunctionName: !Ref RequestAlias
+      Principal: !Ref GatewayExecutionRoleArn
+  ResponseGatewayPermission:
+    Type: AWS::Lambda::Permission
+    Properties:
+      Action: lambda:InvokeFunction
+      FunctionName: !Ref ResponseAlias
+      Principal: !Ref GatewayExecutionRoleArn
+  ReconciliationSchedule:
+    Type: AWS::Events::Rule
+    Properties:
+      ScheduleExpression: rate(5 minutes)
+      State: ENABLED
+      Targets:
+        - Id: NativeReconciliation
+          Arn: !Ref ReconcileAlias
+          Input: '{"operation":"reconcile-expired","limit":100}'
+          RetryPolicy: {MaximumRetryAttempts: 2, MaximumEventAgeInSeconds: 300}
+  ReconciliationPermission:
+    Type: AWS::Lambda::Permission
+    Properties:
+      Action: lambda:InvokeFunction
+      FunctionName: !Ref ReconcileAlias
+      Principal: events.amazonaws.com
+      SourceArn: !GetAtt ReconciliationSchedule.Arn
+      SourceAccount: !Ref AWS::AccountId
+  ReconcileErrorAlarm:
+    Type: AWS::CloudWatch::Alarm
+    Properties:
+      AlarmDescription: The Gateway reservation reconciler failed; expired budget holds are not released.
+      Namespace: AWS/Lambda
+      MetricName: Errors
+      Dimensions:
+        - {Name: FunctionName, Value: !Ref ReconcileFunction}
+      Statistic: Sum
+      Period: 300
+      EvaluationPeriods: 1
+      Threshold: 0
+      ComparisonOperator: GreaterThanThreshold
+      TreatMissingData: notBreaching
+  OverridePollAgeAlarm:
+    Type: AWS::CloudWatch::Alarm
+    Properties:
+      AlarmDescription: AppConfig control poll age is above 30 s; every Gateway call denies at 60 s.
+      Namespace: AIGP/SharedGateway
+      MetricName: OverridePollAgeSeconds
+      Statistic: Maximum
+      Period: 60
+      EvaluationPeriods: 1
+      Threshold: 60  # one 45 s poll plus margin (override_reader.POLL_SECONDS)
+      ComparisonOperator: GreaterThanThreshold
+      TreatMissingData: notBreaching
+Outputs:
+  # T1.4: the alias ARNs (Ref of an alias), which a code roll does not change, so the Gateway is configured once.
+  RequestInterceptorArn:
+    Value: !Ref RequestAlias
+  ResponseInterceptorArn:
+    Value: !Ref ResponseAlias
+  # DR35: the unqualified functions; the Gateway execution role grants their qualifiers (<function>:*), aliases too.
+  RequestFunctionArn:
+    Value: !GetAtt RequestFunction.Arn
+  ResponseFunctionArn:
+    Value: !GetAtt ResponseFunction.Arn
+  ReconciliationArn:
+    Value: !Ref ReconcileAlias
+  ApprovedGatewayArn:
+    Value: !Ref GatewayArn

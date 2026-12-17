@@ -1,0 +1,21 @@
+# onboarding-agent kit/runtime-target.yaml: its name and target kind (template scans read every GatewayTarget).
+Resources:
+  RuntimeTarget:
+    Type: AWS::BedrockAgentCore::GatewayTarget
+    Properties:
+      Name: !Sub "${ResourcePrefix}-runtime"
+      MetadataConfiguration:  # the request envelope (use_case_kit target_envelope_headers_missing)
+        AllowedRequestHeaders:
+          - X-Amzn-Bedrock-AgentCore-Runtime-Custom-Policy-Session-Id
+          - X-Amzn-Bedrock-AgentCore-Runtime-Custom-User-Id
+          - X-Amzn-Bedrock-AgentCore-Runtime-Custom-Client-Id
+          - X-Amzn-Bedrock-AgentCore-Runtime-Custom-Job-Id
+          - traceparent
+          - baggage
+      TargetConfiguration:
+        Http:
+          AgentcoreRuntime:
+            Arn: !GetAtt Runtime.AgentRuntimeArn
+            Schema:  # an HTTP Runtime target needs one (use_case_kit runtime_target_schema_missing)
+              Source:
+                InlinePayload: '{"openapi": "3.0.3", "info": {"title": "fixture", "version": "1"}, "paths": {"/invocations": {"post": {"operationId": "invoke", "responses": {"200": {"description": "ok"}}}}}}'

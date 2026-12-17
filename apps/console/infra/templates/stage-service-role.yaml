@@ -1,0 +1,59 @@
+AWSTemplateFormatVersion: "2010-09-09"
+Description: >-
+  AIGP per-stage CloudFormation service role (plan EXE-1, BLD-1 v23). The hook-up flow passes only this
+  role to CloudFormation when it applies a signed kit; it can create only the use case's own resources
+  (names under ResourcePrefix), and every role it creates must carry the Control permissions boundary.
+  Control-owned: the kit's own deploy role is never used for the stage apply. One per use case and stage (S3): name
+  it by its stack (aigp-np-stage-[<use case>-]<stage> in np; CloudFormation names the role
+  <stack>-StageServiceRole-<suffix>), and its tags name its use case and ResourcePrefix for the hook-up flow.
+Parameters:
+  ResourcePrefix:
+    Type: String
+    AllowedPattern: "^[a-z][a-z0-9]{2,15}$"
+    Description: The kit's ResourcePrefix (probe for the probe kit); the role acts only on these names.
+  UseCaseRef:
+    Type: String
+    AllowedPattern: "^use-case:[a-z][a-z0-9-]{0,31}$"
+    Description: The one use case this role deploys (tag aigp:use-case-ref); the flow passes it for no other.
+  PermissionsBoundaryArn:
+    Type: String
+    AllowedPattern: "^arn:aws[a-z-]*:iam::[0-9]{12}:policy/[A-Za-z0-9+=,.@_/-]{1,128}$"
+    Description: The Control permissions boundary; this role and every role it creates carry it.
+  UseCaseKeyArn:
+    Type: String
+    AllowedPattern: "^arn:aws[a-z-]*:kms:[a-z0-9-]+:[0-9]{12}:key/[0-9a-f-]{36}$"
+    Description: The use case's one key (use-case-key.yaml); the stage uses it and never creates or deletes a key.
+  NpGatewayKeyArn:
+    Type: String
+    AllowedPattern: "^arn:aws[a-z-]*:kms:[a-z0-9-]+:[0-9]{12}:key/[0-9a-f-]{36}$"
+    Description: The key of the Gateway the kit's targets join (np-gateway-key.yaml); target create and delete use it.
+Resources:
+  StageServiceRole:
+    Type: AWS::IAM::Role
+    Properties:
+      Description: !Sub "AIGP stage service role for ${ResourcePrefix}-* kit resources"
+      PermissionsBoundary: !Ref PermissionsBoundaryArn
+      AssumeRolePolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Effect: Allow
+            Principal: {Service: cloudformation.amazonaws.com}
+            Action: sts:AssumeRole
+            Condition:
+              StringEquals:
+                aws:SourceAccount: !Ref AWS::AccountId
+      # The kit's CloudFormationServiceRole policy (use-case-dedicated-services.yaml), owned here by Control. Every
+      # action traces to the IAM catalog (aigp.build.stage-service-role.stage-apply); the deploy coverage gate
+      # (tests/unit/test_deploy_coverage.py) proves it covers the registry handlers and overlays of every kit
+      # resource type (resource-requirements/), less the catalog's reasoned deploy_exclusions.
+      Policies:
+        - PolicyName: stage-apply
+      Tags:
+        - {Key: aigp:system, Value: aigp}
+        - {Key: aigp:component, Value: stage-service-role}
+        # S3: the hook-up flow keys the role by these tags and refuses a kit of another prefix (hookup_lambda).
+        - {Key: aigp:use-case-ref, Value: !Ref UseCaseRef}
+        - {Key: aigp:resource-prefix, Value: !Ref ResourcePrefix}
+Outputs:
+  StageServiceRoleArn:
+    Value: !GetAtt StageServiceRole.Arn

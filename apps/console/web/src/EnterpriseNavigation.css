@@ -1,0 +1,26 @@
+/* Persona-grouped side navigation, after the Console prototype in docs/platform-planes.html. */
+.enterprise-navigation { padding: 12px 0 32px; color: #161d26; font-size: 14px; }
+.enterprise-navigation-brand { display: grid; gap: 2px; padding: 4px 20px 12px; color: #161d26; text-decoration: none; border-bottom: 1px solid #e9ebed; }
+.enterprise-navigation-brand strong { font-size: 18px; letter-spacing: .02em; }
+.enterprise-navigation-brand span { color: #414d5c; font-size: 12px; }
+.enterprise-navigation section { margin-top: 18px; }
+.enterprise-navigation h2 { margin: 0 20px 6px; color: #414d5c; font-size: 12px; font-weight: 700; letter-spacing: .06em; text-transform: uppercase; }
+.enterprise-navigation h2[data-plane="control"] { color: #6741ae; }
+.enterprise-navigation h2[data-plane="build"] { color: #006b70; }
+.enterprise-navigation h2[data-plane="execute"] { color: #9f4c08; }
+.enterprise-navigation ul { list-style: none; margin: 0; padding: 0; display: grid; gap: 2px; }
+.enterprise-navigation li > a { display: flex; align-items: center; gap: 10px; margin: 0 10px; padding: 7px 10px; border-radius: 6px; text-decoration: none; color: #161d26; line-height: 1.35; }
+.enterprise-navigation li > a:hover { background: #f4f5f6; }
+.enterprise-navigation li > a[aria-current="page"] { background: #f2f8fd; color: #034b8c; font-weight: 700; box-shadow: inset 3px 0 0 #0972d3; }
+.enterprise-navigation-dot { width: 8px; height: 8px; flex: none; border-radius: 50%; background: var(--plane-color, #165da4); }
+.enterprise-navigation-label { flex: 1; min-width: 0; }
+/* The access line stays as the link's accessible description; the prototype shows no second line. */
+.enterprise-navigation-access { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+.enterprise-navigation-scope { margin: 20px 20px 0; padding-top: 12px; border-top: 1px solid #e9ebed; font-size: 12px; line-height: 1.5; color: #414d5c; overflow-wrap: anywhere; }
+.enterprise-navigation a:focus-visible { outline: 2px solid #0972d3; outline-offset: -2px; }
+@media (max-width: 687px) { .enterprise-navigation li > a { padding: 11px 10px; } }
+/* AppLayout caps the panel at the viewport and scrolls it; a long menu (super user: 25 items) runs past the fold.
+   A visible themed scrollbar and a sticky fade at the panel's bottom edge show that more items follow;
+   the 32px bottom padding keeps the fade off the scope line once the menu is scrolled to its end. */
+nav:has(> * > .enterprise-navigation) { scrollbar-width: thin; scrollbar-color: #8c96a3 transparent; }
+.enterprise-navigation::after { content: ""; position: sticky; bottom: 0; display: block; height: 28px; margin-top: -28px; pointer-events: none; background: linear-gradient(rgb(255 255 255 / 0), #fff); }

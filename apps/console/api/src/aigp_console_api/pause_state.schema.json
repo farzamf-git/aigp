@@ -1,0 +1,61 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "aigp:pause-state",
+  "title": "GET /v1/execute/pause, POST /v1/execute/pause and /v1/execute/restore response (executor_routes.PauseState)",
+  "description": "Restore is a CAS on the override record: a restore of a paused target needs the record's version as expected_version (RestoreRequest), else 409 (#409).",
+  "type": "object",
+  "required": ["routing_scope", "overrides", "blocking_target_refs", "gateway_published"],
+  "additionalProperties": false,
+  "properties": {
+    "routing_scope": {"type": "string"},
+    "overrides": {"type": "array", "items": {"$ref": "#/$defs/override"}},
+    "blocking_target_refs": {"type": "array", "items": {"type": "string"}},
+    "capped_target_refs": {"type": "array", "items": {"type": "string"},
+                           "description": "budget:use_case while a budget cap (kind cap_budget) is live; the np budget check and the DR33 baseline read it."},
+    "gateway_published": {"type": "boolean"},
+    "policy_operation_ref": {"type": ["string", "null"],
+                             "description": "DR18: the policy operation of the pause's Cedar forbid (or its lift)"},
+    "pending_target_refs": {"type": "array", "items": {"type": "string"},
+                            "description": "Paused targets whose Cedar forbid is still being applied: the Gateway does not refuse them yet"},
+    "failed_target_refs": {"type": "object", "additionalProperties": {"type": "string"},
+                           "description": "Paused targets with no ACTIVE forbid, mapped to the AWS reason verbatim"},
+    "expired_target_refs": {"type": "array", "items": {"type": "string"},
+                            "description": "Records past expires_at and never restored: they hold nothing; a restore marks them restored at a new version"},
+    "engine_active_without_override": {"type": "array", "items": {"type": "string"},
+                                       "description": "Targets whose forbid the policy engine itself (ListPolicies) may still enforce while their record says restore, expired or nothing; also in blocking_target_refs"},
+    "engine_state": {"type": "object",
+                     "additionalProperties": {"type": "object", "required": ["status", "mode"], "additionalProperties": false,
+                                              "properties": {"status": {"type": ["string", "null"]}, "mode": {"type": ["string", "null"]}}},
+                     "description": "Each target whose forbid the engine may still enforce, with its ListPolicies status and enforcement mode: UPDATING is a change settling, ACTIVE with mode ACTIVE is enforcing"}
+  },
+  "$defs": {
+    "override": {
+      "type": "object",
+      "required": ["target_ref", "version", "action"],
+      "additionalProperties": false,
+      "properties": {
+        "override_ref": {"type": "string"},
+        "routing_scope": {"type": "string"},
+        "target_ref": {"type": "string"},
+        "action": {"type": "string"},
+        "reason_code": {"type": "string"},
+        "expires_at": {"type": "string"},
+        "created_at": {"type": "string"},
+        "requested_by_ref": {"type": "string"},
+        "authorization_decision_ref": {"type": "string"},
+        "version": {"type": "integer", "minimum": 1},
+        "budget_limit_usd": {"type": ["string", "null"], "description": "action cap_budget only: the use-case limit while the cap is live"}
+      }
+    },
+    "RestoreRequest": {
+      "type": "object",
+      "required": ["routing_scope", "target_ref"],
+      "additionalProperties": false,
+      "properties": {
+        "routing_scope": {"type": "string"},
+        "target_ref": {"type": "string"},
+        "expected_version": {"type": "integer", "minimum": 1}
+      }
+    }
+  }
+}

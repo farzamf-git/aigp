@@ -1,0 +1,107 @@
+AWSTemplateFormatVersion: "2010-09-09"
+Description: >-
+  The np Console client's own state on the AIGP demo Gateway (stack aigp-np-gw-client-state): its budget
+  ledger, Gateway correlation and observation tables, with the key schema and tags of
+  application-service-binding.yaml and no key, secret or Cognito client of its own. Encrypted with the existing
+  Console key, which the interceptor roles may decrypt (shared_gateway_permissions.synthesize). host.py
+  approved-configuration deploys it and names the three tables in the approved configuration.
+Parameters:
+  PlatformEncryptionKeyArn:
+    Type: String
+    AllowedPattern: "^arn:aws:kms:[a-z0-9-]+:[0-9]{12}:key/[a-f0-9-]{36}$"
+  ApplicationRef:
+    Type: String
+    AllowedPattern: "^application:[A-Za-z0-9:._-]+$"
+  EnvironmentRef:
+    Type: String
+    AllowedPattern: "^environment:[A-Za-z0-9:._-]+$"
+  AuthorityScopeRef:
+    Type: String
+    AllowedPattern: "^[A-Za-z0-9:._-]+$"
+Resources:
+  BudgetLedger:
+    Type: AWS::DynamoDB::Table
+    DeletionPolicy: Retain
+    UpdateReplacePolicy: Retain
+    Properties:
+      BillingMode: PAY_PER_REQUEST
+      AttributeDefinitions:
+        - {AttributeName: pk, AttributeType: S}
+        - {AttributeName: sk, AttributeType: S}
+        - {AttributeName: gsi1pk, AttributeType: S}
+        - {AttributeName: gsi1sk, AttributeType: S}
+      KeySchema:
+        - {AttributeName: pk, KeyType: HASH}
+        - {AttributeName: sk, KeyType: RANGE}
+      GlobalSecondaryIndexes:
+        - IndexName: runtime-timeout
+          KeySchema:
+            - {AttributeName: gsi1pk, KeyType: HASH}
+            - {AttributeName: gsi1sk, KeyType: RANGE}
+          Projection: {ProjectionType: ALL}
+      SSESpecification: {SSEEnabled: true, SSEType: KMS, KMSMasterKeyId: !Ref PlatformEncryptionKeyArn}
+      PointInTimeRecoverySpecification: {PointInTimeRecoveryEnabled: true}
+      DeletionProtectionEnabled: true
+      TimeToLiveSpecification: {AttributeName: ttl, Enabled: false}
+      Tags:
+        - {Key: aigp:system, Value: aigp}
+        - {Key: aigp:component, Value: finops}
+        - {Key: aigp:application-ref, Value: !Ref ApplicationRef}
+        - {Key: aigp:environment-ref, Value: !Ref EnvironmentRef}
+        - {Key: aigp:scope-ref, Value: !Ref AuthorityScopeRef}
+  GatewayCorrelation:
+    Type: AWS::DynamoDB::Table
+    DeletionPolicy: Retain
+    UpdateReplacePolicy: Retain
+    Properties:
+      BillingMode: PAY_PER_REQUEST
+      AttributeDefinitions:
+        - {AttributeName: request_id, AttributeType: S}
+        - {AttributeName: status, AttributeType: S}
+        - {AttributeName: expires_at_epoch, AttributeType: N}
+      KeySchema: [{AttributeName: request_id, KeyType: HASH}]
+      GlobalSecondaryIndexes:
+        - IndexName: pending-expiry
+          KeySchema:
+            - {AttributeName: status, KeyType: HASH}
+            - {AttributeName: expires_at_epoch, KeyType: RANGE}
+          Projection: {ProjectionType: ALL}
+      SSESpecification: {SSEEnabled: true, SSEType: KMS, KMSMasterKeyId: !Ref PlatformEncryptionKeyArn}
+      PointInTimeRecoverySpecification: {PointInTimeRecoveryEnabled: true}
+      DeletionProtectionEnabled: true
+      TimeToLiveSpecification: {AttributeName: ttl, Enabled: false}
+      Tags:
+        - {Key: aigp:system, Value: aigp}
+        - {Key: aigp:component, Value: gateway}
+        - {Key: aigp:application-ref, Value: !Ref ApplicationRef}
+        - {Key: aigp:environment-ref, Value: !Ref EnvironmentRef}
+        - {Key: aigp:scope-ref, Value: !Ref AuthorityScopeRef}
+  ObservationProjection:
+    Type: AWS::DynamoDB::Table
+    DeletionPolicy: Retain
+    UpdateReplacePolicy: Retain
+    Properties:
+      BillingMode: PAY_PER_REQUEST
+      AttributeDefinitions:
+        - {AttributeName: pk, AttributeType: S}
+        - {AttributeName: sk, AttributeType: S}
+      KeySchema:
+        - {AttributeName: pk, KeyType: HASH}
+        - {AttributeName: sk, KeyType: RANGE}
+      SSESpecification: {SSEEnabled: true, SSEType: KMS, KMSMasterKeyId: !Ref PlatformEncryptionKeyArn}
+      PointInTimeRecoverySpecification: {PointInTimeRecoveryEnabled: true}
+      DeletionProtectionEnabled: true
+      TimeToLiveSpecification: {AttributeName: ttl, Enabled: true}
+      Tags:
+        - {Key: aigp:system, Value: aigp}
+        - {Key: aigp:component, Value: observability}
+        - {Key: aigp:application-ref, Value: !Ref ApplicationRef}
+        - {Key: aigp:environment-ref, Value: !Ref EnvironmentRef}
+        - {Key: aigp:scope-ref, Value: !Ref AuthorityScopeRef}
+Outputs:
+  BudgetLedgerArn:
+    Value: !GetAtt BudgetLedger.Arn
+  GatewayCorrelationArn:
+    Value: !GetAtt GatewayCorrelation.Arn
+  ObservationProjectionArn:
+    Value: !GetAtt ObservationProjection.Arn

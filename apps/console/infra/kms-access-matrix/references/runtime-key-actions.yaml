@@ -1,0 +1,29 @@
+# Run-time key actions (KMS module): the KMS operations a data-plane call makes as the CALLER on the customer managed
+# key of the resource it reaches (kms:ViaService <service>.<region>.amazonaws.com). deploy_preflight.py runtime_roles
+# describes each DynamoDB table, SQS queue and S3 bucket a Lambda role reaches and simulates these on its key.
+# AWS owned and AWS managed keys need no identity grant and are not checked.
+services:
+  dynamodb:
+    calls: [GetItem, BatchGetItem, Query, Scan, PutItem, UpdateItem, DeleteItem, BatchWriteItem, ConditionCheckItem,
+            TransactGetItems, TransactWriteItems, GetRecords]
+    key_actions: ['kms:Decrypt']
+    evidence: "np 2026-11-12 (#381): every interceptor admission failed kms:Decrypt on the routing table's key during
+      PutItem; https://docs.aws.amazon.com/amazondynamodb/latest/developerguide/encryption.usagenotes.html"
+  sqs:
+    calls: [SendMessage]
+    key_actions: ['kms:GenerateDataKey', 'kms:Decrypt']
+    evidence: https://docs.aws.amazon.com/AWSSimpleQueueService/latest/SQSDeveloperGuide/sqs-key-management.html
+  sqs-receive:
+    service: sqs
+    calls: [ReceiveMessage]
+    key_actions: ['kms:Decrypt']
+    evidence: https://docs.aws.amazon.com/AWSSimpleQueueService/latest/SQSDeveloperGuide/sqs-key-management.html
+  s3:
+    calls: [PutObject]
+    key_actions: ['kms:GenerateDataKey']
+    evidence: https://docs.aws.amazon.com/AmazonS3/latest/userguide/UsingKMSEncryption.html
+  s3-read:
+    service: s3
+    calls: [GetObject, GetObjectVersion]
+    key_actions: ['kms:Decrypt']
+    evidence: https://docs.aws.amazon.com/AmazonS3/latest/userguide/UsingKMSEncryption.html

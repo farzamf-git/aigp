@@ -1,0 +1,161 @@
+{
+  "schema_version": "1",
+  "capability": "hitl",
+  "owner": "aigp-agentic-harness",
+  "catalog_ref": "hitl",
+  "fingerprint_paths": [
+    "blueprints/governance/hitl/**",
+    "sdk/runtime/src/agentic_harness/governance/hitl/**",
+    "tests/unit/agentic_hitl/**/*.py"
+  ],
+  "probes": [
+    {
+      "probe_id": "hitl.local",
+      "title": "HITL deterministic local behavior",
+      "owner": "aigp-agentic-harness",
+      "phase": "local",
+      "runner_kind": "adapter",
+      "runner_ref": "blueprints.governance.hitl.certification.adapters:local"
+    },
+    {
+      "probe_id": "hitl.architecture",
+      "title": "HITL ownership and import boundaries",
+      "owner": "aigp-agentic-harness",
+      "phase": "architecture",
+      "dependencies": [
+        "hitl.local"
+      ],
+      "runner_kind": "adapter",
+      "runner_ref": "blueprints.governance.hitl.certification.adapters:architecture"
+    },
+    {
+      "probe_id": "hitl.contracts",
+      "title": "HITL public contract compatibility",
+      "owner": "aigp-agentic-harness",
+      "phase": "contracts",
+      "dependencies": [
+        "hitl.architecture"
+      ],
+      "runner_kind": "adapter",
+      "runner_ref": "blueprints.governance.hitl.certification.adapters:contracts"
+    },
+    {
+      "probe_id": "hitl.integration.config",
+      "title": "HITL consumes reusable configuration contracts",
+      "owner": "aigp-agentic-harness",
+      "phase": "integration",
+      "dependencies": [
+        "hitl.contracts"
+      ],
+      "runner_kind": "adapter",
+      "runner_ref": "blueprints.governance.hitl.certification.adapters:integration_config"
+    },
+    {
+      "probe_id": "hitl.integration.contracts",
+      "title": "HITL consumes immutable evidence contracts",
+      "owner": "aigp-agentic-harness",
+      "phase": "integration",
+      "dependencies": [
+        "hitl.contracts"
+      ],
+      "runner_kind": "adapter",
+      "runner_ref": "blueprints.governance.hitl.certification.adapters:integration_contracts"
+    },
+    {
+      "probe_id": "hitl.integration.identity",
+      "title": "HITL passes trusted caller context to authorization",
+      "owner": "aigp-agentic-harness",
+      "phase": "integration",
+      "dependencies": [
+        "hitl.contracts"
+      ],
+      "runner_kind": "adapter",
+      "runner_ref": "blueprints.governance.hitl.certification.adapters:integration_identity"
+    },
+    {
+      "probe_id": "hitl.integration.policies",
+      "title": "HITL consumes resource-aware authorization decisions",
+      "owner": "aigp-agentic-harness",
+      "phase": "integration",
+      "dependencies": [
+        "hitl.contracts"
+      ],
+      "runner_kind": "adapter",
+      "runner_ref": "blueprints.governance.hitl.certification.adapters:integration_policies"
+    },
+    {
+      "probe_id": "hitl.integration.observability",
+      "title": "HITL emits content-free lifecycle evidence",
+      "owner": "aigp-agentic-harness",
+      "phase": "integration",
+      "dependencies": [
+        "hitl.contracts"
+      ],
+      "runner_kind": "adapter",
+      "runner_ref": "blueprints.governance.hitl.certification.adapters:integration_observability"
+    },
+    {
+      "probe_id": "hitl.integration.durable",
+      "title": "HITL resumes durable work through the public continuation port",
+      "owner": "aigp-agentic-harness",
+      "phase": "integration",
+      "dependencies": [
+        "hitl.contracts"
+      ],
+      "runner_kind": "adapter",
+      "runner_ref": "blueprints.governance.hitl.certification.adapters:integration_durable"
+    }
+  ],
+  "integration_edges": [
+    {
+      "edge_id": "hitl.config.settings",
+      "provider": "config",
+      "consumer": "hitl",
+      "contract": "agentic_config.BaseHitlConfig",
+      "probe_id": "hitl.integration.config"
+    },
+    {
+      "edge_id": "hitl.contracts.evidence",
+      "provider": "contracts",
+      "consumer": "hitl",
+      "contract": "agentic_contracts.TelemetrySink",
+      "probe_id": "hitl.integration.contracts"
+    },
+    {
+      "edge_id": "hitl.identity.context",
+      "provider": "identity",
+      "consumer": "hitl",
+      "contract": "agentic_identity.IdentityContext",
+      "probe_id": "hitl.integration.identity"
+    },
+    {
+      "edge_id": "hitl.policies.authorization",
+      "provider": "policies",
+      "consumer": "hitl",
+      "contract": "agentic_hitl.ReviewAuthorizationPort",
+      "probe_id": "hitl.integration.policies"
+    },
+    {
+      "edge_id": "hitl.observability.telemetry",
+      "provider": "observability",
+      "consumer": "hitl",
+      "contract": "agentic_contracts.TelemetrySink",
+      "probe_id": "hitl.integration.observability"
+    },
+    {
+      "edge_id": "hitl.durable.resume",
+      "provider": "durable",
+      "consumer": "hitl",
+      "contract": "agentic_hitl.ReviewResumePort",
+      "probe_id": "hitl.integration.durable"
+    }
+  ],
+  "provider_live_requirements": [
+    {
+      "requirement_id": "provider-live.hitl",
+      "evidence_contract": "agentic.testing.provider-live-evidence@v1",
+      "description": "The adopter must label focused synthetic review-boundary evidence separately from any causally connected full application journey and must not promote the former into the latter.",
+      "required": true
+    }
+  ]
+}

@@ -1,0 +1,8 @@
+template: application-service-binding.yaml
+key: SourceSigningKey
+rows:
+  - sid: ReviewedAccountIdentityPolicies
+    principal: {AWS: {"Fn::Sub": "arn:${AWS::Partition}:iam::${AWS::AccountId}:root"}}
+    path_kind: account-identity-policies
+    operations: ["kms:*"]
+    evidence: https://docs.aws.amazon.com/kms/latest/developerguide/key-policy-default.html

@@ -1,0 +1,58 @@
+{
+  "change_set": {
+    "Changes": [],
+    "Status": "CREATE_COMPLETE"
+  },
+  "change_set_tags": [],
+  "change_set_type": "UPDATE",
+  "detected": {
+    "Stacks": [
+      {
+        "StackStatus": "UPDATE_COMPLETE"
+      }
+    ]
+  },
+  "doctor": {
+    "result": {}
+  },
+  "ingestion": {
+    "result": {}
+  },
+  "lease": {
+    "lease": {}
+  },
+  "mcp": {
+    "targets": []
+  },
+  "polls": {
+    "value": 4
+  },
+  "preflight": {
+    "report": {
+      "change_set_name": "c",
+      "stack_name": "s"
+    }
+  },
+  "rate_limits": {
+    "refs": []
+  },
+  "read_back": {
+    "receipt": {
+      "binding_state": "verified",
+      "receipt_digest": "sha256:32f46eeda49e180de4f882004e0eab63549d9cc5cdc901699cf2bb0255d924a3"
+    }
+  },
+  "receipt_digest": "sha256:32f46eeda49e180de4f882004e0eab63549d9cc5cdc901699cf2bb0255d924a3",
+  "stack": {
+    "Stacks": [
+      {
+        "StackStatus": "UPDATE_COMPLETE"
+      }
+    ]
+  },
+  "stage": "dev",
+  "test_call": {
+    "result": {}
+  },
+  "use_case_ref": "u"
+}

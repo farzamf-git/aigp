@@ -1,0 +1,11 @@
+.dashboard-charts { display: grid; gap: 24px; min-width: 0; }
+.dashboard-charts-overview { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.dashboard-charts > * { min-width: 0; }
+.dashboard-chart-note { display: block; margin-top: 6px; color: #414d5c; font-size: 12px; line-height: 1.6; overflow-wrap: anywhere; font-variant-numeric: tabular-nums; }
+.dashboard-charts .reference { overflow-wrap: anywhere; }
+.dashboard-chart-table { min-width: 0; max-width: 100%; overflow-x: auto; }
+.dashboard-chart-table-excluded table { min-width: 670px; }
+.dashboard-chart-table-cost table { min-width: 970px; }
+.dashboard-chart-table-runtime table { min-width: 1120px; }
+@container operations (max-width: 1000px) { .dashboard-charts-overview { grid-template-columns: minmax(0, 1fr); } }
+@media (max-width: 700px) { .dashboard-charts-overview { grid-template-columns: minmax(0, 1fr); } }

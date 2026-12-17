@@ -1,0 +1,103 @@
+# Hardening values are parameters: the defaults must stay production and resources must reference them.
+let tables = Resources.*[ Type == 'AWS::DynamoDB::Table' ]
+let workload_clients = Resources.*[ Type == 'AWS::Cognito::UserPoolClient' ]
+let credentials = Resources.*[ Type == 'AWS::SecretsManager::Secret' ]
+let gateways = Resources.*[ Type == 'AWS::BedrockAgentCore::Gateway' ]
+
+rule retained_application_state when %tables !empty {
+    %tables.Properties.SSESpecification.SSEEnabled == true
+    %tables.Properties.SSESpecification.SSEType == 'KMS'
+    %tables.Properties.SSESpecification.KMSMasterKeyId exists
+    %tables.Properties.PointInTimeRecoverySpecification.PointInTimeRecoveryEnabled.Ref == 'PointInTimeRecovery'
+    Parameters.PointInTimeRecovery.Default == 'true'
+    %tables.Properties.DeletionProtectionEnabled == true
+    %tables.Properties.TimeToLiveSpecification.Enabled == false
+    %tables.DeletionPolicy == 'RetainExceptOnCreate'
+    %tables.UpdateReplacePolicy == 'Retain'
+}
+
+rule isolated_machine_identity when %workload_clients !empty {
+    %workload_clients.Properties.GenerateSecret == true
+    %workload_clients.Properties.AllowedOAuthFlows == ['client_credentials']
+    %workload_clients.Properties.ExplicitAuthFlows == ['ALLOW_REFRESH_TOKEN_AUTH']
+    %workload_clients.Properties.AllowedOAuthFlowsUserPoolClient == true
+    %workload_clients.Properties.AccessTokenValidity == 5
+    %workload_clients.Properties.TokenValidityUnits.AccessToken == 'minutes'
+    %workload_clients.Properties.CallbackURLs !exists
+    %workload_clients.Properties.LogoutURLs !exists
+    %workload_clients.DeletionPolicy == 'Retain'
+    %workload_clients.UpdateReplacePolicy == 'Retain'
+}
+
+rule retained_encrypted_machine_credentials when %credentials !empty {
+    %credentials.Properties.KmsKeyId exists
+    %credentials.DeletionPolicy == 'Retain'
+    %credentials.UpdateReplacePolicy == 'Retain'
+}
+
+rule governed_shared_gateway when %gateways !empty {
+    %gateways.Properties.AuthorizerType == 'CUSTOM_JWT'
+    %gateways.Properties.AuthorizerConfiguration.CustomJWTAuthorizer.DiscoveryUrl exists
+    %gateways.Properties.AuthorizerConfiguration.CustomJWTAuthorizer.AllowedClients exists
+    # Scope and mode are parameters so the AIGP demo Gateway can run LOG_ONLY (plan 5.8); the defaults stay governed.
+    %gateways.Properties.AuthorizerConfiguration.CustomJWTAuthorizer.AllowedScopes."Fn::If"[0] == 'HasConsoleScope'
+    %gateways.Properties.AuthorizerConfiguration.CustomJWTAuthorizer.AllowedScopes."Fn::If"[1][0].Ref == 'GatewayScope'
+    %gateways.Properties.AuthorizerConfiguration.CustomJWTAuthorizer.AllowedScopes."Fn::If"[2][0].Ref == 'GatewayScope'
+    # The Console scope is accepted only where a deployment sets it (the AIGP demo Gateway).
+    Parameters.ConsoleScope.Default == ''
+    Parameters.GatewayScope.Default == 'aigp-gateway/invoke'
+    %gateways.Properties.PolicyEngineConfiguration.Mode.Ref == 'PolicyEngineMode'
+    Parameters.PolicyEngineMode.Default == 'ENFORCE'
+    Parameters.PolicyEngineMode.AllowedValues == ['ENFORCE', 'LOG_ONLY']
+    %gateways.Properties.PolicyEngineConfiguration.Arn exists
+    %gateways.Properties.KmsKeyArn exists
+    %gateways.Properties.RoleArn exists
+    %gateways.Properties.InterceptorConfigurations."Fn::If"[0] == 'GatewayFinal'
+    %gateways.Properties.InterceptorConfigurations."Fn::If"[1][0].InterceptionPoints == ['REQUEST']
+    %gateways.Properties.InterceptorConfigurations."Fn::If"[1][1].InterceptionPoints == ['RESPONSE']
+    %gateways.Properties.InterceptorConfigurations."Fn::If"[2].Ref == 'AWS::NoValue'
+    %gateways.Properties.KmsKeyArn.Ref == 'PlatformEncryptionKeyArn'
+    # MCP by default (the permanent Gateway); only a deployment that hosts HTTP targets sets NONE (no protocol type).
+    %gateways.Properties.ProtocolType."Fn::If"[0] == 'GatewayProtocolMcp'
+    %gateways.Properties.ProtocolType."Fn::If"[1] == 'MCP'
+    %gateways.Properties.ProtocolType."Fn::If"[2].Ref == 'AWS::NoValue'
+    Parameters.GatewayProtocolType.Default == 'MCP'
+    Parameters.GatewayProtocolType.AllowedValues == ['MCP', 'NONE']
+    %gateways.Properties.AuthorizerConfiguration.CustomJWTAuthorizer.AllowedClients."Fn::If"[0] == 'GatewayBootstrap'
+    # T10.9: final admission is scope plus token_use = access (no client list); Cedar authorizes per client_id.
+    %gateways.Properties.AuthorizerConfiguration.CustomJWTAuthorizer.AllowedClients."Fn::If"[2].Ref == 'AWS::NoValue'
+    some %gateways.Properties.AuthorizerConfiguration.CustomJWTAuthorizer.CustomClaims[*] {
+        InboundTokenClaimName == 'token_use'
+        AuthorizingClaimMatchValue.ClaimMatchOperator == 'EQUALS'
+        AuthorizingClaimMatchValue.ClaimMatchValue.MatchValueString == 'access'
+    }
+    Rules.RequireClosedBootstrap exists
+    Rules.RequireApprovedGatewayBindings exists
+    Parameters.GatewayStage.AllowedValues == ['disabled', 'bootstrap', 'final']
+    %gateways.DeletionPolicy == 'Retain'
+    %gateways.UpdateReplacePolicy == 'Retain'
+}
+
+rule no_implicit_bootstrap_routes {
+    Resources.*[ Type == 'AWS::BedrockAgentCore::GatewayTarget' ] empty
+    Resources.*[ Type == 'AWS::BedrockAgentCore::Policy' ] empty
+}
+
+# The engine mode is a profile value (v21); production is the default and only these two exist.
+rule policy_engine_mode_is_profile_bound when %gateways !empty {
+    Parameters.PolicyEngineMode.Default == 'ENFORCE'
+    Parameters.PolicyEngineMode.AllowedValues == ['ENFORCE', 'LOG_ONLY']
+}
+
+# Native Gateway logs and traces (plan X-2, G17): off by default, so the permanent Gateway is unchanged.
+let gateway_logs = Resources.*[ Type == 'AWS::Logs::LogGroup' ]
+rule native_gateway_observability when %gateway_logs !empty {
+    Parameters.EnableObservability.Default == 'false'
+    %gateway_logs.Properties.KmsKeyId.Ref == 'PlatformEncryptionKeyArn'
+    %gateway_logs.Properties.RetentionInDays.Ref == 'LogRetentionDays'
+    %gateway_logs.Properties.DataProtectionPolicy.Statement[*].Operation exists
+    %gateway_logs.DeletionPolicy == 'RetainExceptOnCreate'
+    Resources.GatewayTraceDestination.Properties.DeliveryDestinationType == 'XRAY'
+    Resources.GatewayLogSource.Properties.LogType == 'APPLICATION_LOGS'
+    Resources.GatewayTraceSource.Properties.LogType == 'TRACES'
+}

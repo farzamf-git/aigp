@@ -1,0 +1,64 @@
+# EXE-1 hook-up flow. The "approval read before every mutating state" rule needs the state graph,
+# so it lives in apps/console/api/tests/test_hookup_flow_asl.py; these rules pin the resource shape.
+let machines = Resources.*[ Type == 'AWS::StepFunctions::StateMachine' ]
+let roles = Resources.*[ Type == 'AWS::IAM::Role' ]
+let tables = Resources.*[ Type == 'AWS::DynamoDB::Table' ]
+let machine_count = count(%machines)
+
+rule one_standard_flow_with_a_fixed_seven_day_cap {
+    %machine_count == 1
+    %machines.Properties.StateMachineType == 'STANDARD'
+    %machines.Properties.Definition !exists  # CloudFormation rejects the ASL's "ResultPath": null
+    # T9.1: one value, the Flow mapping, feeds TimeoutSeconds and the TaskFunction's lease bound
+    %machines.Properties.DefinitionString == /\n  "TimeoutSeconds": \$\{ExecutionTimeoutSeconds\},\n/
+    Mappings.Flow.Limits.ExecutionTimeoutSeconds == 604800
+    %machines.Properties.TracingConfiguration.Enabled == true
+}
+
+rule every_flow_role_carries_the_control_boundary {
+    %roles[*] {
+        Properties.PermissionsBoundary.Ref == 'PermissionsBoundaryArn'
+        Properties.AssumeRolePolicyDocument.Statement[*].Condition.StringEquals."aws:SourceAccount".Ref == 'AWS::AccountId'
+    }
+}
+
+rule the_flow_passes_only_the_stage_service_roles_to_cloudformation {
+    Resources.FlowRole.Properties.Policies[*].PolicyDocument.Statement[ Action == 'iam:PassRole' ] {
+        Resource.'Fn::Sub' == 'arn:${AWS::Partition}:iam::${AWS::AccountId}:role/aigp-np-stage-*'  # T8.11: by name pattern
+        Condition.StringEquals."iam:PassedToService" == 'cloudformation.amazonaws.com'
+    }
+    Resources.TaskRole.Properties.Policies[*].PolicyDocument.Statement[*].Action != 'iam:PassRole'
+}
+
+rule approvals_are_encrypted_with_the_platform_key {
+    %tables[*] {
+        Properties.SSESpecification.SSEType == 'KMS'
+        Properties.SSESpecification.KMSMasterKeyId.Ref == 'PlatformEncryptionKeyArn'
+    }
+}
+
+rule the_task_never_replaces_every_gateway_rate_limit {
+    # BatchPutGatewayRateLimits replaces the shared Gateway's whole limit set (CTL-7).
+    %roles.Properties.Policies[*].PolicyDocument.Statement[*].Action[*] != 'bedrock-agentcore:BatchPutGatewayRateLimits'
+    %roles.Properties.Policies[*].PolicyDocument.Statement[*].Action[*] != 'bedrock-agentcore:DeleteGatewayRateLimit'
+}
+
+rule rate_limit_writes_are_scoped_to_the_one_gateway {
+    Resources.TaskRole.Properties.Policies[*].PolicyDocument.Statement[ Sid == 'OwnedGatewayRateLimits' ] {
+        Resource[*]."Fn::Sub" == /:gateway\/\$\{GatewayId\}(\/\*)?$/
+    }
+}
+
+rule stage_registry_reads_are_read_only_and_scoped {
+    # Only APPROVED records deploy; the task reads them (and the registries' aigp:stage tags) on the stage registries.
+    Resources.StageRegistryRecordsPolicy.Condition == 'HasStageRegistries'
+    Resources.StageRegistryRecordsPolicy.Properties.PolicyDocument.Statement[*].Action IN
+        ['agent-registry:GetRegistryRecord', 'agent-registry:ListTagsForResource', 'kms:Decrypt']
+    # GetRegistryRecord decrypts under the caller (FAS): the registries' key only through the Agent Registry, only
+    # under a stage registry's encryption context (kms-access-matrix np-gateway-key TaskRole registry row).
+    let registry_key = Resources.StageRegistryRecordsPolicy.Properties.PolicyDocument.Statement[ Action == 'kms:Decrypt' ]
+    %registry_key !empty
+    %registry_key.Resource.Ref == 'StageRegistryKeyArn'
+    %registry_key.Condition.StringEquals.'kms:ViaService'.'Fn::Sub' == /^agent-registry\./
+    %registry_key.Condition.ArnLike.'kms:EncryptionContext:aws:agent-registry:registry-arn'.Ref == 'StageRegistryArns'
+}

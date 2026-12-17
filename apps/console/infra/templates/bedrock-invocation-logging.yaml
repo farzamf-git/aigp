@@ -1,0 +1,71 @@
+AWSTemplateFormatVersion: "2010-09-09"
+Description: >-
+  AIGP np Bedrock model invocation logging destination (Track D, blueprints/execution/inference/LOGGING_ACCEPTANCE.md).
+  A CloudWatch log group on the platform key and the role Bedrock assumes to write to it. CloudFormation has no
+  resource for the account/Region setting itself: the owner applies the LoggingConfig output with
+  bedrock:PutModelInvocationLoggingConfiguration under the np.toml [[account_settings]] ledger row.
+Parameters:
+  PlatformEncryptionKeyArn:
+    Type: String
+    AllowedPattern: "^arn:aws[a-z-]*:kms:[a-z0-9-]+:[0-9]{12}:key/[a-f0-9-]{36}$"
+    Description: ConsoleKeyArn of stack aigp-np-console (the platform key, T9.9; its policy lets CloudWatch Logs encrypt the account's log groups).
+  PermissionsBoundaryArn:
+    Type: String
+    AllowedPattern: "^arn:aws[a-z-]*:iam::[0-9]{12}:policy/[A-Za-z0-9+=,.@_/-]{1,128}$"
+  LogRetentionDays:
+    Type: Number
+    Description: Edition switch (production/hardening.toml owns it; host.py passes it from the verified bundle).
+    AllowedValues: [7, 30]
+Resources:
+  InvocationLogGroup:
+    Type: AWS::Logs::LogGroup
+    DeletionPolicy: RetainExceptOnCreate
+    # The rename from /aws/bedrock/<stack>/model-invocations replaced the group; Retain keeps the old one and its
+    # events (tag-policy.json outside_stacks retained-invocation-log-group).
+    UpdateReplacePolicy: Retain
+    # No DataProtectionPolicy here: the Control masking route owns the live policy (T-obs-2, decision S5), so a stack
+    # deploy never undoes it. The gate (test_bedrock_invocation_logging.py) refuses the property.
+    Properties:
+      LogGroupName: /aigp/platform/bedrock/model-invocations
+      KmsKeyId: !Ref PlatformEncryptionKeyArn
+      RetentionInDays: !Ref LogRetentionDays
+      Tags:
+        - {Key: aigp:system, Value: aigp}
+        - {Key: aigp:component, Value: bedrock-invocation-logging}
+  InvocationLoggingRole:
+    Type: AWS::IAM::Role
+    Properties:
+      Description: Bedrock writes model invocation logs to the AIGP np log group.
+      PermissionsBoundary: !Ref PermissionsBoundaryArn
+      AssumeRolePolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Effect: Allow
+            Principal: {Service: bedrock.amazonaws.com}
+            Action: sts:AssumeRole
+            Condition:
+              StringEquals:
+                aws:SourceAccount: !Ref AWS::AccountId
+              ArnLike:
+                aws:SourceArn: !Sub "arn:${AWS::Partition}:bedrock:${AWS::Region}:${AWS::AccountId}:*"
+      Policies:
+        - PolicyName: invocation-log-delivery
+          PolicyDocument:
+            Version: "2012-10-17"
+            Statement:
+              - Sid: InvocationLogStream
+                Effect: Allow
+                Action: [logs:CreateLogStream, logs:PutLogEvents]
+                # Bedrock writes the one stream aws/bedrock/modelinvocations (model-invocation-logging.html).
+                Resource: !Sub "arn:${AWS::Partition}:logs:${AWS::Region}:${AWS::AccountId}:log-group:${InvocationLogGroup}:log-stream:aws/bedrock/modelinvocations"
+      Tags:
+        - {Key: aigp:system, Value: aigp}
+        - {Key: aigp:component, Value: bedrock-invocation-logging}
+Outputs:
+  LogGroupName:
+    Value: !Ref InvocationLogGroup
+  LoggingRoleArn:
+    Value: !GetAtt InvocationLoggingRole.Arn
+  # The --logging-config value of PutModelInvocationLoggingConfiguration: text and metadata only, no S3.
+  LoggingConfig:
+    Value: !Sub '{"cloudWatchConfig":{"logGroupName":"${InvocationLogGroup}","roleArn":"${InvocationLoggingRole.Arn}"},"textDataDeliveryEnabled":true,"imageDataDeliveryEnabled":false,"embeddingDataDeliveryEnabled":false,"videoDataDeliveryEnabled":false}'

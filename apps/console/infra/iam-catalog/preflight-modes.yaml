@@ -1,0 +1,64 @@
+# Deploy preflight check families (tools/deploy_preflight.py): block refuses the deploy, report only lists the
+# finding in the result's reports. A new family starts report. block needs a calibration receipt: a repo path (the
+# build path that pins the family) or a committed receipt digest (sha256:...); tests/test_deploy_preflight.py refuses
+# block without one, and deploy_preflight.modes() refuses to load one. A live calibration receipt (calibration/<family>.json,
+# live_runner.write_receipt) must verify and show 0 false positives over its evidence window (DR13).
+# block_when (edition parameter -> value) blocks a report row when the target edition matches; the receipt is
+# required only when the row blocks. Missing context (MissingContextValues) never blocks in a report family; in a
+# block family it follows the edition's IamAnalysis (hardening.toml iam_analysis): report in the demo profile, block in the production profile (R10).
+families:
+  rules: {mode: block, calibration: apps/console/api/tests/test_deploy_preflight.py}
+  requirements: {mode: block, calibration: apps/console/api/tests/test_deploy_preflight.py}
+  role: {mode: block, calibration: apps/console/api/tests/test_deploy_preflight.py}
+  simulate: {mode: block, calibration: apps/console/api/tests/test_deploy_preflight.py}
+  gateway_role: {mode: block, calibration: apps/console/api/tests/test_deploy_preflight.py}
+  quotas: {mode: block, calibration: apps/console/api/tests/test_deploy_preflight.py}
+  # T2.4: a quota row above 80% of its limit, or a Lambda environment whose known size fits but whose values only the
+  # deploy decides could pass the limit (never guessed into a refusal). Report-only by design: past the limit is quotas.
+  quota_warnings: {mode: report}
+  lambda_concurrency: {mode: block, calibration: apps/console/api/tests/test_deploy_preflight.py}
+  models: {mode: block, calibration: apps/console/api/tests/test_deploy_preflight.py}
+  references: {mode: block, calibration: apps/console/api/tests/test_deploy_preflight.py}
+  fixed_names: {mode: block, calibration: apps/console/api/tests/test_deploy_preflight.py}
+  role_drift: {mode: block, calibration: apps/console/api/tests/test_deploy_preflight.py}
+  # DR21 use_case_kit.py preflight: a [[use_cases]] record's data, checked offline against the catalogs and read-only
+  # live facts before it is accepted and inside hookup-request (blocks: a bad record never reaches a hook-up).
+  # Exempt from a live receipt (DR13): it judges record data against the catalogs, its test pins every rule, and no np
+  # deploy has run it yet; give it a calibration/ receipt after its first live hook-up.
+  # Refusal codes include runtime_envelope_headers_missing, target_envelope_headers_missing, lambda_tool_aigp_missing,
+  # the e2e observability mandate's (config/target-observability.yaml, check "observability"): runtime_log_delivery_missing,
+  # memory_log_delivery_missing (T-obs-4, a kit Memory's APPLICATION_LOGS), runtime_trace_delivery_missing, lambda_tracing_missing, lambda_log_group_missing, log_retention_missing,
+  # log_masking_missing, target_type_unmapped, target_observability_unreadable,
+  # and (check "hookup-preconditions", T2.2) hookup_reader_stale, hookup_reader_unknown: the deployed
+  # artifacts.hookup-task source_revision must contain the last commit to the kit format (format-readers.yaml
+  # formats.hookup-kit); hookup_precondition_unmet: the test call's stage stacks, the published docs, the stage registries.
+  # AWS Agent Registry: kit_registry_fields_missing (the kit check: owner, owner_contact, risk_tier, keywords,
+  # description, data_classification, a secret-looking description; a risk_tier outside low/medium/high/critical is
+  # kit_manifest_invalid); identity pins: kit_runtime_iss_unpinned (a role allowing GetWorkloadAccessTokenForJWT
+  # without an InboundJwtClaim/iss condition, or without a Deny of InvokeAgentRuntimeForUser), and (hookup-request
+  # and aigp promote only) kit_registry_artifacts_missing, registry_missing,
+  # registry_record_unapproved, registry_metadata_drift.
+  use_case_onboarding: {mode: block, calibration: apps/console/api/tests/test_use_case_preflight.py}
+  # DR13: 0 false positives over the np receipts of 11 to 13 Nov 2026.
+  runtime_roles: {mode: block, calibration: apps/console/infra/iam-catalog/calibration/runtime_roles.json}
+  companions: {mode: block, calibration: apps/console/infra/iam-catalog/calibration/companions.json}
+  # wiring_preflight.py stages: the mode routes their findings in the stack-step and up preflight and in the
+  # post-deploy verify (block: non-zero exit naming the hop); `host.py <stage>` alone fails on any finding.
+  control_delivery: {mode: block, calibration: apps/console/infra/iam-catalog/calibration/control_delivery.json}
+  # Report until a live calibration run. DR13 (13 Nov 2026) found 28 false positives, now fixed: documented-paths
+  # honours boundary_by_design (DeleteGroup added), interceptor-versions treats a pin that a pending step of the
+  # plan-deploy chain repins as not applicable yet. The runtime hops have still never run (no stage stack).
+  agentcore_wiring: {mode: report}
+  # DR25 wiring control-delivery 11-dead-letters: a record in the outbox dead-letter queue. Report by design: it needs
+  # the owner's `host.py rebuild-head`, and a refused deploy would not move the Gateway head.
+  outbox_dead_letters: {mode: report}
+  # #821 control-delivery 12-console-siblings: a stack running Console code (hookup-task, interceptors) that Console
+  # `up` did not roll. Reports in demo; blocks once the Console's HardeningMode is production.
+  console_siblings: {mode: report, block_when: {HardeningMode: production}, calibration: apps/console/api/tests/test_wiring_preflight.py}
+  # The ENFORCE gap (wiring policy-engine): targets and observed principal x action pairs with no ACTIVE, enforced
+  # permit, and a non-zero DenyDecisions{Mode=LOG_ONLY} or LogOnlyDecisionFlips. Report-only in every mode (owner,
+  # 14 Nov): a flag to read before switching, never a deploy gate. Blocking on the switch is a prod roadmap item.
+  enforce_readiness: {mode: report, calibration: apps/console/api/tests/test_wiring_preflight.py}
+  # Report until a live --calibrate run. DR13 (1 run) found 4 false positives, now fixed: a missing target role
+  # that a kit stage creates (host.budget_kit_roles) is not deployed yet (facts budget_backstop_skipped).
+  budget_backstop: {mode: report}

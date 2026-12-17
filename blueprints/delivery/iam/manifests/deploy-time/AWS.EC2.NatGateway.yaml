@@ -1,0 +1,12 @@
+# AWS::EC2::NatGateway: deploy-time permissions (registry handlers + overlay), IAM module (README.md).
+type: AWS::EC2::NatGateway
+doc: https://docs.aws.amazon.com/AWSCloudFormation/latest/TemplateReference/aws-resource-ec2-natgateway.html
+registry: {schema_sha256: 472c1601e868f01a56bfcfdac7d4f8fb493bb29e726ea77e6aa39364e2eb4618, time_created: '2022-03-16T19:58:31.854000+00:00',
+  fetched: '2026-11-11'}
+deploy:
+  create: ['ec2:CreateNatGateway', 'ec2:CreateTags', 'ec2:DescribeNatGateways']
+  read: ['ec2:DescribeNatGateways']
+  update: ['ec2:AssignPrivateNatGatewayAddress', 'ec2:AssociateNatGatewayAddress', 'ec2:CreateTags', 'ec2:DeleteTags', 'ec2:DescribeNatGateways',
+    'ec2:DisassociateNatGatewayAddress', 'ec2:UnassignPrivateNatGatewayAddress']
+  delete: ['ec2:DeleteNatGateway', 'ec2:DescribeNatGateways']
+  list: ['ec2:DescribeNatGateways']

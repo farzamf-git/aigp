@@ -1,0 +1,76 @@
+{
+  "schema_version": "1",
+  "capability": "prompts",
+  "owner": "aigp-agentic-harness",
+  "catalog_ref": "prompts",
+  "fingerprint_paths": [
+    "blueprints/shared/prompts/**",
+    "sdk/runtime/src/agentic_harness/shared/prompts/**"
+  ],
+  "probes": [
+    {
+      "probe_id": "shared.prompts.local",
+      "title": "Prompts deterministic local behavior",
+      "owner": "aigp-agentic-harness",
+      "phase": "local",
+      "runner_kind": "adapter",
+      "runner_ref": "blueprints.shared.prompts.certification.adapters:local"
+    },
+    {
+      "probe_id": "shared.prompts.architecture",
+      "title": "Prompts architecture boundaries",
+      "owner": "aigp-agentic-harness",
+      "phase": "architecture",
+      "dependencies": [
+        "shared.prompts.local"
+      ],
+      "runner_kind": "adapter",
+      "runner_ref": "blueprints.shared.prompts.certification.adapters:architecture"
+    },
+    {
+      "probe_id": "shared.prompts.contracts",
+      "title": "Prompts shared-foundation contract conformance",
+      "owner": "aigp-agentic-harness",
+      "phase": "contracts",
+      "dependencies": [
+        "shared.prompts.local",
+        "shared.contracts.contracts",
+        "shared.config.contracts",
+        "shared.context.contracts"
+      ],
+      "runner_kind": "adapter",
+      "runner_ref": "blueprints.shared.prompts.certification.adapters:contracts"
+    }
+  ],
+  "integration_edges": [
+    {
+      "edge_id": "shared.prompts.consumes-contracts",
+      "provider": "contracts",
+      "consumer": "prompts",
+      "contract": "agentic-contracts-prompt-boundaries-v1",
+      "probe_id": "shared.prompts.contracts"
+    },
+    {
+      "edge_id": "shared.prompts.consumes-config",
+      "provider": "config",
+      "consumer": "prompts",
+      "contract": "agentic-config-owner-local-settings-v1",
+      "probe_id": "shared.prompts.contracts"
+    },
+    {
+      "edge_id": "shared.prompts.consumes-context",
+      "provider": "context",
+      "consumer": "prompts",
+      "contract": "agentic-context-prompt-view-v1",
+      "probe_id": "shared.prompts.contracts"
+    }
+  ],
+  "provider_live_requirements": [
+    {
+      "requirement_id": "provider-live.prompts",
+      "evidence_contract": "agentic.testing.provider-live-evidence@v1",
+      "description": "The adopting workload must prove prompts behavior against its selected live provider through content-bound certification evidence.",
+      "required": true
+    }
+  ]
+}

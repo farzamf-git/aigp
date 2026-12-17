@@ -1,0 +1,143 @@
+# The stage service role as deployed for np hook-up attempt 5 (agentic-harness dccd9cd4), kept to prove the deploy coverage gate flags it.
+AWSTemplateFormatVersion: "2010-09-09"
+Description: >-
+  AIGP per-stage CloudFormation service role (plan EXE-1, BLD-1 v23). The hook-up flow passes only this
+  role to CloudFormation when it applies a signed kit; it can create only the use case's own resources
+  (names under ResourcePrefix), and every role it creates must carry the Control permissions boundary.
+  Control-owned: the kit's own deploy role is never used for the stage apply. Name it by its stack
+  (aigp-np-stage-<stage> in np): CloudFormation names the role <stack>-StageServiceRole-<suffix>.
+Parameters:
+  ResourcePrefix:
+    Type: String
+    AllowedPattern: "^[a-z][a-z0-9]{2,15}$"
+    Description: The kit's ResourcePrefix (probe for the probe kit); the role acts only on these names.
+  PermissionsBoundaryArn:
+    Type: String
+    AllowedPattern: "^arn:aws[a-z-]*:iam::[0-9]{12}:policy/[A-Za-z0-9+=,.@_/-]{1,128}$"
+    Description: The Control permissions boundary; this role and every role it creates carry it.
+  UseCaseKeyArn:
+    Type: String
+    AllowedPattern: "^arn:aws[a-z-]*:kms:[a-z0-9-]+:[0-9]{12}:key/[0-9a-f-]{36}$"
+    Description: The use case's one key (use-case-key.yaml); the stage uses it and never creates or deletes a key.
+  SourceRevision:
+    Type: String
+    AllowedPattern: "^[a-f0-9]{40}$"
+Resources:
+  StageServiceRole:
+    Type: AWS::IAM::Role
+    Properties:
+      Description: !Sub "AIGP stage service role for ${ResourcePrefix}-* kit resources"
+      PermissionsBoundary: !Ref PermissionsBoundaryArn
+      AssumeRolePolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Effect: Allow
+            Principal: {Service: cloudformation.amazonaws.com}
+            Action: sts:AssumeRole
+            Condition:
+              StringEquals:
+                aws:SourceAccount: !Ref AWS::AccountId
+      # The kit's CloudFormationServiceRole policy (use-case-dedicated-services.yaml), owned here by Control.
+      Policies:
+        - PolicyName: stage-apply
+          PolicyDocument:
+            Version: "2012-10-17"
+            Statement:
+              - Sid: RolesWithBoundary
+                Effect: Allow
+                Action: [iam:CreateRole, iam:PutRolePolicy, iam:AttachRolePolicy]
+                Resource: !Sub "arn:${AWS::Partition}:iam::${AWS::AccountId}:role/${ResourcePrefix}-*"
+                Condition:
+                  StringEquals:
+                    iam:PermissionsBoundary: !Ref PermissionsBoundaryArn
+              # Rollback deletes carry no boundary condition: a role whose create was cancelled has no boundary to
+              # match (np hook-up attempt 4: DeleteRolePolicy on probe-cfn was denied and the stack ROLLBACK_FAILED).
+              - Sid: RoleLifecycle
+                Effect: Allow
+                Action: [iam:GetRole, iam:GetRolePolicy, iam:UpdateRole, iam:DeleteRole, iam:DeleteRolePolicy, iam:DetachRolePolicy, iam:TagRole, iam:UntagRole, iam:UpdateAssumeRolePolicy]
+                Resource: !Sub "arn:${AWS::Partition}:iam::${AWS::AccountId}:role/${ResourcePrefix}-*"
+              - Sid: PassOwnRoles
+                Effect: Allow
+                Action: iam:PassRole
+                Resource: !Sub "arn:${AWS::Partition}:iam::${AWS::AccountId}:role/${ResourcePrefix}-*"
+                Condition:
+                  StringEquals:
+                    iam:PassedToService: [bedrock.amazonaws.com, bedrock-agentcore.amazonaws.com, lambda.amazonaws.com]
+              - Sid: OwnFunctions
+                Effect: Allow
+                Action:
+                  - lambda:CreateFunction
+                  - lambda:UpdateFunctionCode
+                  - lambda:UpdateFunctionConfiguration
+                  - lambda:DeleteFunction
+                  - lambda:GetFunction
+                  - lambda:GetFunctionCodeSigningConfig
+                  - lambda:GetFunctionRecursionConfig
+                  - lambda:GetRuntimeManagementConfig
+                  - lambda:GetFunctionScalingConfig
+                  - lambda:AddPermission
+                  - lambda:RemovePermission
+                  - lambda:GetPolicy
+                  - lambda:TagResource
+                  - lambda:UntagResource
+                  - lambda:ListTags
+                Resource: !Sub "arn:${AWS::Partition}:lambda:${AWS::Region}:${AWS::AccountId}:function:${ResourcePrefix}-*"
+              # The use case's one key, created once by its key stack: the stage's resources use it (Memory and
+              # Guardrail grants, vector bucket encryption); the stage never creates, administers or deletes a key.
+              - Sid: UseCaseKey
+                Effect: Allow
+                Action: [kms:DescribeKey, kms:CreateGrant, kms:Decrypt, kms:GenerateDataKey]
+                Resource: !Ref UseCaseKeyArn
+              - Sid: UseCaseResources
+                Effect: Allow
+                Action:
+                  - bedrock-agentcore:CreateAgentRuntime
+                  - bedrock-agentcore:UpdateAgentRuntime
+                  - bedrock-agentcore:DeleteAgentRuntime
+                  - bedrock-agentcore:GetAgentRuntime
+                  - bedrock-agentcore:CreateMemory
+                  - bedrock-agentcore:UpdateMemory
+                  - bedrock-agentcore:DeleteMemory
+                  - bedrock-agentcore:GetMemory
+                  - bedrock-agentcore:CreateGatewayTarget
+                  - bedrock-agentcore:UpdateGatewayTarget
+                  - bedrock-agentcore:DeleteGatewayTarget
+                  - bedrock-agentcore:GetGatewayTarget
+                  - bedrock-agentcore:TagResource
+                  - bedrock-agentcore:UntagResource
+                  - bedrock-agentcore:CreateWorkloadIdentity
+                  - bedrock-agentcore:DeleteWorkloadIdentity
+                  - bedrock:CreateKnowledgeBase
+                  - bedrock:UpdateKnowledgeBase
+                  - bedrock:DeleteKnowledgeBase
+                  - bedrock:GetKnowledgeBase
+                  - bedrock:CreateDataSource
+                  - bedrock:UpdateDataSource
+                  - bedrock:DeleteDataSource
+                  - bedrock:GetDataSource
+                  - bedrock:CreateGuardrail
+                  - bedrock:UpdateGuardrail
+                  - bedrock:DeleteGuardrail
+                  - bedrock:GetGuardrail
+                  - bedrock:TagResource
+                  - bedrock:UntagResource
+                  - s3vectors:CreateVectorBucket
+                  - s3vectors:DeleteVectorBucket
+                  - s3vectors:GetVectorBucket
+                  - s3vectors:CreateIndex
+                  - s3vectors:DeleteIndex
+                  - s3vectors:GetIndex
+                  - s3vectors:TagResource
+                  - s3vectors:UntagResource
+                Resource: "*"
+              - Sid: ParameterReads
+                Effect: Allow
+                Action: ssm:GetParameters
+                Resource: !Sub "arn:${AWS::Partition}:ssm:${AWS::Region}:${AWS::AccountId}:parameter/aigp/*"
+      Tags:
+        - {Key: aigp:system, Value: aigp}
+        - {Key: aigp:component, Value: stage-service-role}
+        - {Key: aigp:source-revision, Value: !Ref SourceRevision}
+Outputs:
+  StageServiceRoleArn:
+    Value: !GetAtt StageServiceRole.Arn

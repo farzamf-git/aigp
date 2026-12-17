@@ -1,0 +1,470 @@
+AWSTemplateFormatVersion: "2010-09-09"
+Description: AIGP shared governed Gateway foundation; workload clients and accounting remain application-isolated.
+Parameters:
+  UserPoolId:
+    Type: String
+    AllowedPattern: "^[a-z]{2}-[a-z]+-[0-9]_[A-Za-z0-9]+$"
+  PlatformEncryptionKeyArn:
+    Type: String
+    AllowedPattern: "^arn:aws:kms:[a-z0-9-]+:[0-9]{12}:key/[a-f0-9-]{36}$"
+  EnableGateway:
+    Type: String
+    Default: "false"
+    AllowedValues: ["false", "true"]
+  GatewayStage:
+    Type: String
+    Default: disabled
+    AllowedValues: [disabled, bootstrap, final]
+  # NONE: no protocol type, the general Gateway that also takes HTTP targets (AgentCore Runtime). A Runtime
+  # target "cannot be added to MCP protocol type gateways" (resource-requirements AWS.BedrockAgentCore.GatewayTarget
+  # compatibility). Updating ProtocolType is "No interruption" (AWS::BedrockAgentCore::Gateway): an in-place Modify.
+  GatewayProtocolType:
+    Type: String
+    Default: MCP
+    AllowedValues: [MCP, NONE]
+  GatewayName:
+    Type: String
+    Default: aigp-shared-gateway
+    MaxLength: 48
+    AllowedPattern: "^[a-z0-9]+(-[a-z0-9]+)*$"
+  BootstrapClientId:
+    Type: String
+    Default: ""
+    AllowedPattern: "^$|^[a-z0-9]{1,128}$"
+  BootstrapReceiptDigest:
+    Type: String
+    Default: ""
+    AllowedPattern: "^$|^sha256:[a-f0-9]{64}$"
+  PinnedGatewayArn:
+    Type: String
+    Default: ""
+    AllowedPattern: "^$|^arn:aws:bedrock-agentcore:[a-z0-9-]+:[0-9]{12}:gateway/[a-z0-9-]+$"
+  # T1.4: the interceptor alias ARNs (an alias name is never all digits), so a code roll leaves the Gateway as it is.
+  RequestInterceptorLambdaArn:
+    Type: String
+    Default: ""
+    AllowedPattern: "^$|^arn:aws:lambda:[a-z0-9-]+:[0-9]{12}:function:[A-Za-z0-9_-]+:[A-Za-z0-9_-]*[A-Za-z_-][A-Za-z0-9_-]*$"
+  ResponseInterceptorLambdaArn:
+    Type: String
+    Default: ""
+    AllowedPattern: "^$|^arn:aws:lambda:[a-z0-9-]+:[0-9]{12}:function:[A-Za-z0-9_-]+:[A-Za-z0-9_-]*[A-Za-z_-][A-Za-z0-9_-]*$"
+  GatewayExecutionRoleArn:
+    Type: String
+    Default: arn:aws:iam::000000000000:role/UNCONFIGURED
+    AllowedPattern: "^arn:aws:iam::[0-9]{12}:role/[A-Za-z0-9+=,.@_/-]+$"
+  # Second Gateways in the same account and pool (the AIGP demo Gateway aigp-np-gw, plan X-2) set
+  # these; the defaults keep the permanent aigp-shared-gateway unchanged.
+  PolicyEngineName:
+    Type: String
+    Default: aigp_shared_routes
+    AllowedPattern: "^[A-Za-z][A-Za-z0-9_]{0,47}$"
+  RoutingTableName:
+    Type: String
+    Default: aigp-shared-gateway-request-routing
+    AllowedPattern: "^[A-Za-z0-9_.-]{3,255}$"
+  # The account-wide ledger name belongs to the permanent aigp-shared-gateway; the AIGP demo Gateway sets its own.
+  SharedLedgerTableName:
+    Type: String
+    Default: aigp-shared-budget-ledger
+    AllowedPattern: "^[A-Za-z0-9_.-]{3,255}$"
+  CreateResourceServer:
+    Type: String
+    Default: "true"
+    AllowedValues: ["true", "false"]
+    Description: '"false" when the Gateway scope lives in a resource server another stack owns.'
+  GatewayScope:
+    Type: String
+    Default: aigp-gateway/invoke
+    AllowedPattern: "^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$"
+  # Never blind (plan X-2, G17): the AIGP demo Gateway sets "true" to deliver its application logs to
+  # CloudWatch Logs and its traces to X-Ray; the default keeps the permanent aigp-shared-gateway unchanged.
+  EnableObservability:
+    Type: String
+    Default: "false"
+    AllowedValues: ["true", "false"]
+  LogRetentionDays:
+    Type: Number
+    Default: 30
+    AllowedValues: [7, 30]
+  ConsoleScope:
+    Type: String
+    Default: ""
+    AllowedPattern: "^$|^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$"
+    Description: >-
+      Also accept the Console's own scope, so Try the agent can forward the signed-in Builder's access
+      token (AIGP demo Gateway only, owner decision 2026-11-05). Empty keeps the Gateway scope alone.
+  # Hardening parameters: defaults are production; host.py passes production/hardening.toml values.
+  PolicyEngineMode:
+    Type: String
+    Default: ENFORCE
+    AllowedValues: [ENFORCE, LOG_ONLY]
+    Description: hardening.toml [platform] policy_engine_mode (demo LOG_ONLY, production ENFORCE; v21).
+  # Shared across demos: every resource stays Retain with deletion protection.
+  PointInTimeRecovery:
+    Type: String
+    Default: "true"
+    AllowedValues: ["true", "false"]
+Conditions:
+  GatewayEnabled: !Equals [!Ref EnableGateway, "true"]
+  GatewayBootstrap: !Equals [!Ref GatewayStage, bootstrap]
+  GatewayFinal: !Equals [!Ref GatewayStage, final]
+  GatewayProtocolMcp: !Equals [!Ref GatewayProtocolType, MCP]
+  HasConsoleScope: !Not [!Equals [!Ref ConsoleScope, ""]]
+  OwnsResourceServer: !Equals [!Ref CreateResourceServer, "true"]
+  ObservabilityOn: !And [!Condition GatewayEnabled, !Equals [!Ref EnableObservability, "true"]]
+Rules:
+  RequireConsistentGatewayStage:
+    Assertions:
+      - Assert: !Or
+          - !And [!Equals [!Ref EnableGateway, "false"], !Equals [!Ref GatewayStage, disabled]]
+          - !And [!Equals [!Ref EnableGateway, "true"], !Not [!Equals [!Ref GatewayStage, disabled]]]
+        AssertDescription: Disabled means no Gateway; enabling requires an explicit bootstrap or final stage.
+  RequireReviewedExecutionRole:
+    RuleCondition: !Equals [!Ref EnableGateway, "true"]
+    Assertions:
+      - Assert: !Not [!Equals [!Ref GatewayExecutionRoleArn, "arn:aws:iam::000000000000:role/UNCONFIGURED"]]
+        AssertDescription: Gateway requires the reviewed dedicated execution role.
+  RequireClosedBootstrap:
+    RuleCondition: !Equals [!Ref GatewayStage, bootstrap]
+    Assertions:
+      - Assert: !Not [!Equals [!Ref BootstrapClientId, ""]]
+        AssertDescription: Bootstrap requires a reserved machine client, never a consumer client allowlist.
+      - Assert: !Not [!Equals [!Ref BootstrapReceiptDigest, ""]]
+        AssertDescription: Bootstrap requires a reviewed receipt proving zero targets, zero permits and no approved config.
+      - Assert: !Equals [!Ref PinnedGatewayArn, ""]
+        AssertDescription: Bootstrap cannot reuse an already pinned native Gateway.
+      - Assert: !And [!Equals [!Ref RequestInterceptorLambdaArn, ""], !Equals [!Ref ResponseInterceptorLambdaArn, ""]]
+        AssertDescription: Bootstrap has no interceptor invocations before exact ARN pinning.
+  RequireApprovedGatewayBindings:
+    RuleCondition: !Equals [!Ref GatewayStage, final]
+    Assertions:
+      - Assert: !Not [!Equals [!Ref PinnedGatewayArn, ""]]
+        AssertDescription: Final configuration requires the independently observed exact Gateway ARN.
+      - Assert: !Equals [!Ref BootstrapClientId, ""]
+        AssertDescription: The reserved bootstrap client must be removed before consumer admission.
+      - Assert: !Not [!Equals [!Ref RequestInterceptorLambdaArn, ""]]
+        AssertDescription: REQUEST interception requires a pinned Lambda version.
+      - Assert: !Not [!Equals [!Ref ResponseInterceptorLambdaArn, ""]]
+        AssertDescription: RESPONSE interception requires a pinned Lambda version.
+Resources:
+  GatewayResourceServer:
+    Type: AWS::Cognito::UserPoolResourceServer
+    Condition: OwnsResourceServer
+    DeletionPolicy: Retain
+    UpdateReplacePolicy: Retain
+    Properties:
+      UserPoolId: !Ref UserPoolId
+      # The token catalog's platform_scopes fill the server and its entry at plan time (iam_render, T4.2).
+      Identifier: {"Aigp::ScopeServer": aigp-gateway/invoke}
+      Name: AIGP governed workload Gateway
+      Scopes:
+        - {"Aigp::ScopeEntry": aigp-gateway/invoke}
+  RequestRouting:
+    Type: AWS::DynamoDB::Table
+    DeletionPolicy: RetainExceptOnCreate
+    UpdateReplacePolicy: Retain
+    Properties:
+      TableName: !Ref RoutingTableName
+      BillingMode: PAY_PER_REQUEST
+      AttributeDefinitions: [{AttributeName: request_id, AttributeType: S}]
+      KeySchema: [{AttributeName: request_id, KeyType: HASH}]
+      SSESpecification: {SSEEnabled: true, SSEType: KMS, KMSMasterKeyId: !Ref PlatformEncryptionKeyArn}
+      PointInTimeRecoverySpecification: {PointInTimeRecoveryEnabled: !Ref PointInTimeRecovery}
+      DeletionProtectionEnabled: true
+      TimeToLiveSpecification: {AttributeName: ttl, Enabled: false}
+      Tags:
+        - {Key: aigp:system, Value: aigp}
+        - {Key: aigp:component, Value: gateway-routing}
+        - {Key: aigp:asset-group, Value: shared}
+  SharedBudgetLedger:
+    # Account and LoB counters only, so those limits total across every client (CTL-7).
+    Type: AWS::DynamoDB::Table
+    DeletionPolicy: RetainExceptOnCreate
+    UpdateReplacePolicy: Retain
+    Properties:
+      TableName: !Ref SharedLedgerTableName
+      BillingMode: PAY_PER_REQUEST
+      AttributeDefinitions:
+        - {AttributeName: pk, AttributeType: S}
+        - {AttributeName: sk, AttributeType: S}
+      KeySchema:
+        - {AttributeName: pk, KeyType: HASH}
+        - {AttributeName: sk, KeyType: RANGE}
+      SSESpecification: {SSEEnabled: true, SSEType: KMS, KMSMasterKeyId: !Ref PlatformEncryptionKeyArn}
+      PointInTimeRecoverySpecification: {PointInTimeRecoveryEnabled: !Ref PointInTimeRecovery}
+      DeletionProtectionEnabled: true
+      TimeToLiveSpecification: {AttributeName: ttl, Enabled: false}
+      Tags:
+        - {Key: aigp:system, Value: aigp}
+        - {Key: aigp:component, Value: finops}
+        - {Key: aigp:asset-group, Value: shared}
+  GatewayPolicyEngine:
+    Type: AWS::BedrockAgentCore::PolicyEngine
+    DeletionPolicy: Retain
+    UpdateReplacePolicy: Retain
+    Properties:
+      Name: !Ref PolicyEngineName
+      Description: AIGP shared route authority; no implicit tool permits.
+      EncryptionKeyArn: !Ref PlatformEncryptionKeyArn
+      Tags:
+        - {Key: aigp:system, Value: aigp}
+        - {Key: aigp:component, Value: policy}
+        - {Key: aigp:asset-group, Value: governance}
+  Gateway:
+    Type: AWS::BedrockAgentCore::Gateway
+    Condition: GatewayEnabled
+    DeletionPolicy: Retain
+    UpdateReplacePolicy: Retain
+    Properties:
+      Name: !Ref GatewayName
+      Description: Shared AIGP governed workload entry point.
+      AuthorizerType: CUSTOM_JWT
+      AuthorizerConfiguration:
+        CustomJWTAuthorizer:
+          DiscoveryUrl: !Sub "https://cognito-idp.${AWS::Region}.amazonaws.com/${UserPoolId}/.well-known/openid-configuration"
+          # T10.9 (decision Z3): bootstrap admits only the reserved client; final admits by issuer, scope and
+          # token_use = access, with no client list, and Cedar (default deny) authorizes each client_id.
+          AllowedClients: !If [GatewayBootstrap, [!Ref BootstrapClientId], !Ref "AWS::NoValue"]
+          AllowedScopes: !If [HasConsoleScope, [!Ref GatewayScope, !Ref ConsoleScope], [!Ref GatewayScope]]
+          CustomClaims:
+            - InboundTokenClaimName: token_use
+              InboundTokenClaimValueType: STRING
+              AuthorizingClaimMatchValue:
+                ClaimMatchOperator: EQUALS
+                ClaimMatchValue: {MatchValueString: access}
+      RoleArn: !Ref GatewayExecutionRoleArn
+      ProtocolType: !If [GatewayProtocolMcp, MCP, !Ref "AWS::NoValue"]
+      # Set encryption at creation. The native service rejects changing this
+      # value on an existing Gateway even though its CF schema says otherwise.
+      KmsKeyArn: !Ref PlatformEncryptionKeyArn
+      PolicyEngineConfiguration:
+        Arn: !GetAtt GatewayPolicyEngine.PolicyEngineArn
+        Mode: !Ref PolicyEngineMode
+      InterceptorConfigurations: !If
+        - GatewayFinal
+        - - InterceptionPoints: [REQUEST]
+            Interceptor: {Lambda: {Arn: !Ref RequestInterceptorLambdaArn}}
+            InputConfiguration: {PassRequestHeaders: true}
+          - InterceptionPoints: [RESPONSE]
+            Interceptor: {Lambda: {Arn: !Ref ResponseInterceptorLambdaArn}}
+        - !Ref "AWS::NoValue"
+      Tags:
+        aigp:system: aigp
+        aigp:component: gateway
+        aigp:asset-group: shared
+        aigp:gateway-stage: !Ref GatewayStage
+        aigp:bootstrap-receipt: !Ref BootstrapReceiptDigest
+  # No rate limit here: the limit is per use case (np.toml [[use_cases]] gateway_requests_per_minute). host.py
+  # use_case_rate_limit adds UseCaseRateLimit at the final stage, one entry per use case that sets a value, none if
+  # no use case does. Throttling only: a rate limit fails open and authorizes nothing.
+  # EXE-2 Gateway control documents the interceptors read (override_reader.py): the head (the Console outbox
+  # advances it) and the overrides (the Executor's Pause deploys them, CON-5), each in its own environment so a
+  # kill switch never waits behind a head deployment. The overrides start as an empty document, deployed with a
+  # zero-bake strategy, so the interceptors read a current document from the first call.
+  GatewayControlApplication:
+    Type: AWS::AppConfig::Application
+    Condition: GatewayEnabled
+    Properties:
+      Name: !Sub "${GatewayName}-control"
+  GatewayHeadEnvironment:
+    Type: AWS::AppConfig::Environment
+    Condition: GatewayEnabled
+    Properties:
+      ApplicationId: !GetAtt GatewayControlApplication.ApplicationId
+      Name: gateway-head
+  GatewayHeadProfile:
+    Type: AWS::AppConfig::ConfigurationProfile
+    Condition: GatewayEnabled
+    Properties:
+      ApplicationId: !GetAtt GatewayControlApplication.ApplicationId
+      Name: gateway-head
+      LocationUri: hosted
+      Type: AWS.Freeform
+      Validators:
+        # T9.2: rendered at plan time from the reader's model (iam_render.render_schemas); AppConfig checks at StartDeployment.
+        - Type: JSON_SCHEMA
+          Content: {"Aigp::AppConfigSchema": "aigp_console_api.providers.aws.override_reader:GatewayHead"}
+  GatewayOverridesEnvironment:
+    Type: AWS::AppConfig::Environment
+    Condition: GatewayEnabled
+    Properties:
+      ApplicationId: !GetAtt GatewayControlApplication.ApplicationId
+      Name: gateway-overrides
+  GatewayOverridesProfile:
+    Type: AWS::AppConfig::ConfigurationProfile
+    Condition: GatewayEnabled
+    Properties:
+      ApplicationId: !GetAtt GatewayControlApplication.ApplicationId
+      Name: gateway-overrides
+      LocationUri: hosted
+      Type: AWS.Freeform
+      Validators:
+        # T9.2: rendered at plan time from the reader's model (iam_render.render_schemas); AppConfig checks at StartDeployment.
+        - Type: JSON_SCHEMA
+          Content: {"Aigp::AppConfigSchema": "aigp_console_api.providers.aws.override_reader:GatewayOverrides"}
+  # DR24 A1: the approved configuration pin (S3 key, version, SHA-256) the interceptors and the Console outbox read
+  # at run time; `host.py approved-configuration` is its only writer. No initial version: readers refuse until then.
+  GatewayApprovedConfigurationEnvironment:
+    Type: AWS::AppConfig::Environment
+    Condition: GatewayEnabled
+    Properties:
+      ApplicationId: !GetAtt GatewayControlApplication.ApplicationId
+      Name: approved-configuration
+  GatewayApprovedConfigurationProfile:
+    Type: AWS::AppConfig::ConfigurationProfile
+    Condition: GatewayEnabled
+    Properties:
+      ApplicationId: !GetAtt GatewayControlApplication.ApplicationId
+      Name: approved-configuration
+      LocationUri: hosted
+      Type: AWS.Freeform
+  GatewayControlStrategy:
+    Type: AWS::AppConfig::DeploymentStrategy
+    Condition: GatewayEnabled
+    Properties:
+      Name: !Sub "${GatewayName}-control-zero-bake"
+      DeploymentDurationInMinutes: 0
+      FinalBakeTimeInMinutes: 0
+      GrowthFactor: 100
+      GrowthType: LINEAR
+      ReplicateTo: NONE
+  GatewayOverridesInitial:
+    Type: AWS::AppConfig::HostedConfigurationVersion
+    Condition: GatewayEnabled
+    Properties:
+      ApplicationId: !GetAtt GatewayControlApplication.ApplicationId
+      ConfigurationProfileId: !GetAtt GatewayOverridesProfile.ConfigurationProfileId
+      ContentType: application/json
+      Content: '{"schema_version":"aigp.gateway-overrides.v1","overrides":[]}'
+  GatewayOverridesInitialDeployment:
+    Type: AWS::AppConfig::Deployment
+    Condition: GatewayEnabled
+    Properties:
+      ApplicationId: !GetAtt GatewayControlApplication.ApplicationId
+      EnvironmentId: !GetAtt GatewayOverridesEnvironment.EnvironmentId
+      ConfigurationProfileId: !GetAtt GatewayOverridesProfile.ConfigurationProfileId
+      ConfigurationVersion: !GetAtt GatewayOverridesInitial.VersionNumber
+      DeploymentStrategyId: !Ref GatewayControlStrategy
+  # Native Gateway log and trace delivery (AgentCore observability, CloudWatch Logs vended delivery).
+  GatewayLogGroup:
+    Type: AWS::Logs::LogGroup
+    Condition: ObservabilityOn
+    DeletionPolicy: RetainExceptOnCreate
+    UpdateReplacePolicy: Retain
+    Properties:
+      LogGroupName: !Sub "/aws/vendedlogs/bedrock-agentcore/gateway/APPLICATION_LOGS/${GatewayName}"
+      RetentionInDays: !Ref LogRetentionDays
+      KmsKeyId: !Ref PlatformEncryptionKeyArn
+      # Masks PII in prompts and tool arguments with managed identifiers; the audit finds, the deidentify masks.
+      DataProtectionPolicy:
+        Name: aigp-gateway-log-masking
+        Version: "2021-06-01"
+        Statement:
+          - Sid: audit
+            DataIdentifier:
+              - arn:aws:dataprotection::aws:data-identifier/EmailAddress
+              - arn:aws:dataprotection::aws:data-identifier/Name
+              - arn:aws:dataprotection::aws:data-identifier/Address
+            Operation: {Audit: {FindingsDestination: {}}}
+          - Sid: mask
+            DataIdentifier:
+              - arn:aws:dataprotection::aws:data-identifier/EmailAddress
+              - arn:aws:dataprotection::aws:data-identifier/Name
+              - arn:aws:dataprotection::aws:data-identifier/Address
+            Operation: {Deidentify: {MaskConfig: {}}}
+      Tags:
+        - {Key: aigp:system, Value: aigp}
+        - {Key: aigp:component, Value: observability}
+        - {Key: aigp:asset-group, Value: shared}
+  GatewayLogSource:
+    Type: AWS::Logs::DeliverySource
+    Condition: ObservabilityOn
+    Properties:
+      Name: !Sub "${GatewayName}-logs"
+      LogType: APPLICATION_LOGS
+      ResourceArn: !GetAtt Gateway.GatewayArn
+  GatewayTraceSource:
+    Type: AWS::Logs::DeliverySource
+    Condition: ObservabilityOn
+    Properties:
+      Name: !Sub "${GatewayName}-traces"
+      LogType: TRACES
+      ResourceArn: !GetAtt Gateway.GatewayArn
+  GatewayLogDestination:
+    Type: AWS::Logs::DeliveryDestination
+    Condition: ObservabilityOn
+    Properties:
+      Name: !Sub "${GatewayName}-logs"
+      DestinationResourceArn: !GetAtt GatewayLogGroup.Arn
+  GatewayTraceDestination:
+    Type: AWS::Logs::DeliveryDestination
+    Condition: ObservabilityOn
+    Properties:
+      Name: !Sub "${GatewayName}-traces"
+      DeliveryDestinationType: XRAY
+  GatewayLogDelivery:
+    Type: AWS::Logs::Delivery
+    Condition: ObservabilityOn
+    Properties:
+      DeliverySourceName: !Ref GatewayLogSource
+      DeliveryDestinationArn: !GetAtt GatewayLogDestination.Arn
+  GatewayTraceDelivery:
+    Type: AWS::Logs::Delivery
+    Condition: ObservabilityOn
+    Properties:
+      DeliverySourceName: !Ref GatewayTraceSource
+      DeliveryDestinationArn: !GetAtt GatewayTraceDestination.Arn
+Outputs:
+  GatewayStage:
+    Value: !Ref GatewayStage
+  BootstrapReceiptDigest:
+    Value: !Ref BootstrapReceiptDigest
+  ResourceServerIdentifier:
+    Value: !If [OwnsResourceServer, !Ref GatewayResourceServer, !Select [0, !Split ["/", !Ref GatewayScope]]]
+  RequestRoutingTableArn:
+    Value: !GetAtt RequestRouting.Arn
+  SharedBudgetLedgerTableArn:
+    Value: !GetAtt SharedBudgetLedger.Arn
+  PolicyEngineId:
+    Value: !GetAtt GatewayPolicyEngine.PolicyEngineId
+  PolicyEngineArn:
+    Value: !GetAtt GatewayPolicyEngine.PolicyEngineArn
+  # The engine's CMK, so a Console pass reads the engine and its key from this one stack (both or neither).
+  PlatformEncryptionKeyArn:
+    Value: !Ref PlatformEncryptionKeyArn
+  GatewayArn:
+    Condition: GatewayEnabled
+    Value: !GetAtt Gateway.GatewayArn
+  GatewayId:
+    Condition: GatewayEnabled
+    Value: !GetAtt Gateway.GatewayIdentifier
+  GatewayUrl:
+    Condition: GatewayEnabled
+    Value: !GetAtt Gateway.GatewayUrl
+  GatewayControlApplicationId:
+    Condition: GatewayEnabled
+    Value: !GetAtt GatewayControlApplication.ApplicationId
+  GatewayHeadEnvironmentId:
+    Condition: GatewayEnabled
+    Value: !GetAtt GatewayHeadEnvironment.EnvironmentId
+  GatewayHeadProfileId:
+    Condition: GatewayEnabled
+    Value: !GetAtt GatewayHeadProfile.ConfigurationProfileId
+  GatewayOverridesEnvironmentId:
+    Condition: GatewayEnabled
+    Value: !GetAtt GatewayOverridesEnvironment.EnvironmentId
+  GatewayOverridesProfileId:
+    Condition: GatewayEnabled
+    Value: !GetAtt GatewayOverridesProfile.ConfigurationProfileId
+  GatewayApprovedConfigurationEnvironmentId:
+    Condition: GatewayEnabled
+    Value: !GetAtt GatewayApprovedConfigurationEnvironment.EnvironmentId
+  GatewayApprovedConfigurationProfileId:
+    Condition: GatewayEnabled
+    Value: !GetAtt GatewayApprovedConfigurationProfile.ConfigurationProfileId
+  GatewayControlStrategyId:
+    Condition: GatewayEnabled
+    Value: !Ref GatewayControlStrategy
+  GatewayLogGroupName:
+    Condition: ObservabilityOn
+    Value: !Ref GatewayLogGroup

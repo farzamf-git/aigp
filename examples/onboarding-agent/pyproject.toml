@@ -1,0 +1,40 @@
+[project]
+name = "onboarding-agent"
+version = "0.1.0"
+description = "Onboarding agent, demo variant: a Build-owned reference agent on AIGP (plan BLD-5, spec 5.6)"
+readme = "README.md"
+requires-python = ">=3.12"
+dependencies = [
+  # The AIGP pre-release: dev and tests pin its source commit; the image installs its signed wheel (tools/build_image.py).
+  "aigp-agentic-harness[aws,gateway,agentcore]",
+]
+
+[dependency-groups]
+dev = [
+  "aigp-agentic-harness-delivery",
+  "cfn-lint==1.60.0",
+  "pytest==9.1.1",
+  "ruff>=0.17.1",
+]
+
+[tool.uv.sources]
+aigp-agentic-harness = { path = "../../sdk/runtime", editable = true }
+aigp-agentic-harness-delivery = { path = "../../sdk/delivery", editable = true }
+
+[tool.uv]
+package = false
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["src", "."]
+addopts = ["--import-mode=importlib"]
+
+[tool.ruff]
+line-length = 120
+target-version = "py312"
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "B", "UP"]
+
+[tool.ruff.lint.isort]
+known-first-party = ["onboarding_agent", "evals", "tests"]

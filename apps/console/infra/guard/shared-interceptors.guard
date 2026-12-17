@@ -1,0 +1,42 @@
+# Hardening values are parameters: the defaults must stay production and resources must reference them.
+let functions = Resources.*[ Type == 'AWS::Lambda::Function' ]
+let versions = Resources.*[ Type == 'AWS::Lambda::Version' ]
+let logs = Resources.*[ Type == 'AWS::Logs::LogGroup' ]
+let aliases = Resources.*[ Type == 'AWS::Lambda::Alias' ]
+
+rule pinned_native_functions {
+    %functions.Properties.Code.S3ObjectVersion.Ref == 'CodeObjectVersion'
+    # DR24 A1: the approved configuration pin is read at run time from its one AppConfig profile.
+    %functions.Properties.Environment.Variables.AIGP_CONSOLE_ONBOARDING_CONFIGURATION_PROFILE.Ref == 'ApprovedConfigurationProfileId'
+    %functions.Properties.ReservedConcurrentExecutions > 0
+    %functions.Properties.Tags[*].Key exists
+}
+
+rule immutable_function_versions {
+    %versions.Properties.CodeSha256.Ref == 'CodeSha256'
+    %versions.DeletionPolicy == 'Retain'
+    %versions.UpdateReplacePolicy == 'Retain'
+}
+
+# T1.4: one alias per function; callers name it, so a code roll moves only the alias.
+rule live_aliases_on_published_versions {
+    %aliases.Properties.Name == 'live'
+}
+
+rule private_retained_logs {
+    %logs.Properties.KmsKeyId.Ref == 'PlatformEncryptionKeyArn'
+    %logs.Properties.RetentionInDays.Ref == 'LogRetentionDays'
+    Parameters.LogRetentionDays.Default == 30
+    %logs.DeletionPolicy == 'RetainExceptOnCreate'
+    %logs.UpdateReplacePolicy == 'Retain'
+}
+
+rule exact_qualified_gateway_invocation {
+    Resources.RequestGatewayPermission.Properties.FunctionName.Ref == 'RequestAlias'
+    Resources.RequestGatewayPermission.Properties.Principal.Ref == 'GatewayExecutionRoleArn'
+    Resources.ResponseGatewayPermission.Properties.FunctionName.Ref == 'ResponseAlias'
+    Resources.ResponseGatewayPermission.Properties.Principal.Ref == 'GatewayExecutionRoleArn'
+    Resources.ReconciliationPermission.Properties.FunctionName.Ref == 'ReconcileAlias'
+    Resources.ReconciliationPermission.Properties.Principal == 'events.amazonaws.com'
+    Resources.ReconciliationPermission.Properties.SourceAccount.Ref == 'AWS::AccountId'
+}

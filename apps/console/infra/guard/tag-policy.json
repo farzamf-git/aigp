@@ -1,0 +1,284 @@
+{
+  "version": "1",
+  "what": "The one AIGP tag and ownership policy (owner, 2026-11-12; value-owners.yaml id tag-policy). Every resource AIGP creates carries the required tags so teardown knows what belongs to what. host.py plan_tags (the owner stacks too, T4.1), the hook-up flow (hookup_flow.stage_stack_tags), live_state.py stack-tags (only the first bootstrap in a new account) and probe_kit.py (the kit's tag parameters) apply it; tests/unit/test_tag_policy.py fails on any template resource that supports tags and lacks them; live_state.py refresh reports every live gap and every AIGP-owned thing outside a stack (outside_stacks).",
+  "required_tags": {
+    "aigp:project": {
+      "value": "AIGP"
+    },
+    "aigp:owner": {
+      "value": "AIGP",
+      "allowed": [
+        "AIGP",
+        "build"
+      ]
+    },
+    "aigp:managed-by": {
+      "value": "cloudformation"
+    },
+    "aigp:environment": {
+      "from": "environment"
+    },
+    "aigp:capability": {
+      "from": "capability"
+    }
+  },
+  "kit": {
+    "note": "A use-case kit's stage stack is created by the hook-up flow, which sets the required and kit tags as stack tags (hookup_flow.stage_stack_tags: aigp:environment from AigpEnvironment, the run's use case and stage); every taggable kit resource still carries all tags itself. probe_kit.py fills AigpEnvironment and AigpStage per stage; the kit may not name them.",
+    "capability": "use-case",
+    "parameters": {
+      "aigp:environment": "AigpEnvironment",
+      "aigp:stage": "AigpStage",
+      "aigp:use-case-ref": "UseCaseRef"
+    },
+    "required_tags": [
+      "aigp:use-case-ref",
+      "aigp:stage"
+    ]
+  },
+  "stack_tags_do_not_propagate": {
+    "note": "Resource types whose CloudFormation handler does not copy the stack-level tags (AWS: 'propagation varies by resource type'). Such a resource carries the required tags in its own Tags. live_state.py refresh names any type it finds inside a tagged stack without them: add it here.",
+    "types": []
+  },
+  "resource_rules": {
+    "note": "Tags a resource needs beyond required_tags, by ARN pattern. live_state.py evaluates them each time the register is read (tag_refusals), so a new rule refuses the next read with no refresh; the hook-up Lambda keys stage roles by the stage-service-role rule (hookup_lambda.stage_service_roles: the stage from the pattern's group, the use case and ResourcePrefix from the tags).",
+    "rules": [
+      {
+        "id": "stage-service-role",
+        "arn_pattern": "^arn:aws[a-z-]*:iam::[0-9]{12}:role/aigp-(?:np-)?stage-(?:[a-z0-9-]+-)?([a-z][a-z0-9]{0,31})-StageServiceRole-[A-Za-z0-9]{1,40}$",
+        "required_tags": [
+          "aigp:use-case-ref",
+          "aigp:resource-prefix"
+        ]
+      }
+    ]
+  },
+  "templates": {
+    "note": "How each committed template's stack gets its stack-level tags. host: host.py create_plan (np.toml stack steps and the Console stacks). The owner stacks are np.toml stack steps too (executor = \"owner\", T4.1). kit: the hook-up flow's stack tags (see kit). not-in-environment: no environment deploys it yet; it joins a path before its first deploy.",
+    "host": [
+      "apps/console/infra/templates/console.yaml",
+      "apps/console/infra/templates/shared-identity.yaml"
+    ],
+    "kit": [
+      "onboarding-agent:kit/aigp/use-case-dedicated-services.yaml",
+      "onboarding-agent:kit/search-docs.yaml",
+      "onboarding-agent:kit/runtime-target.yaml",
+      "apps/console/infra/templates/use-case-dedicated-services.yaml"
+    ],
+    "not-in-environment": [
+      "apps/console/infra/templates/application-layer.yaml",
+      "apps/console/infra/templates/application-service-binding.yaml",
+      "apps/console/infra/templates/audit-archive.yaml",
+      "apps/console/infra/templates/coordination-read-verifier.yaml",
+      "apps/console/infra/templates/ecr-signing-configuration.yaml",
+      "apps/console/infra/templates/guard-hook.yaml",
+      "apps/console/infra/templates/temporal-production.yaml",
+      "apps/console/infra/templates/temporal-validation.yaml"
+    ]
+  },
+  "live_check": {
+    "note": "live_state.py refresh (read-only). A gap blocks a live wave once the resource or its stack was created or updated at or after enforced_from; older gaps are report-only. CloudTrail write events by an owner role (np.toml kms_inventory.owner_role_prefixes) within lookback_hours name what AIGP created; ignore_events never create a taggable resource.",
+    "enforced_from": "2026-11-12T00:00:00Z",
+    "lookback_hours": 24,
+    "max_cloudtrail_pages": 60,
+    "ignore_events": [
+      "CreateLogStream",
+      "CreateGrant",
+      "CreateChangeSet",
+      "CreateMultipartUpload",
+      "CreateToken",
+      "CreateSession",
+      "CreateEvent",
+      "CreateServiceLinkedRole",
+      "CreatePolicyVersion",
+      "CreateBatchInferenceJob",
+      "CreateInvalidation",
+      "CreateWorkloadIdentity",
+      "CreateEvaluation",
+      "CreateLogGroup"
+    ],
+    "not_taggable_by_api": [
+      {
+        "arn_glob": "arn:aws:agent-registry:*:*:registry/*/record/*",
+        "reason": "Agent Registry records take no tags: CreateRegistryRecord has no tags member (botocore 1.44.4) and bedrock-agentcore-control TagResource/ListTagsForResource refuse the agent-registry ARN vendor (np, 17 Nov); the registry itself carries the stack tags"
+      }
+    ]
+  },
+  "outside_stacks": [
+    {
+      "id": "cognito-test-users",
+      "what": "The scripted Console test users (operator, preparer, controller) in the SHARED pool",
+      "owner": "AIGP",
+      "created_by": "owner script (AdminCreateUser), np live batch",
+      "discover": {
+        "kind": "cognito-users",
+        "email_glob": "*+{environment}-*@*"
+      },
+      "teardown": "remove",
+      "how": "AdminDeleteUser per user on the shared pool; no pool setting is read or changed",
+      "do_not_delete_kinds": [
+        "cognito-user"
+      ]
+    },
+    {
+      "id": "cognito-added-group",
+      "what": "The console-identity-admin group AIGP added to the SHARED pool, and its memberships",
+      "owner": "AIGP",
+      "created_by": "owner script (CreateGroup, AdminAddUserToGroup), 2026-11-10",
+      "discover": {
+        "kind": "cognito-group",
+        "group": "console-identity-admin"
+      },
+      "teardown": "remove",
+      "how": "AdminRemoveUserFromGroup per member, then DeleteGroup; no pool setting is read or changed",
+      "do_not_delete_kinds": [
+        "cognito-group",
+        "cognito-client-or-group"
+      ]
+    },
+    {
+      "id": "token-vault-secret",
+      "what": "The Token Vault OAuth2 provider's client secret",
+      "owner": "AIGP",
+      "created_by": "AgentCore Identity, when aigp-np-identity creates the OAuth2 credential provider",
+      "discover": {
+        "kind": "secrets",
+        "name_prefix": "bedrock-agentcore-identity!default/oauth2/aigp-{environment}-"
+      },
+      "teardown": "with-parent",
+      "how": "AgentCore deletes it with the credential provider (aigp-np-identity); the plan checks it is gone after that stack",
+      "do_not_delete_kinds": [
+        "secret"
+      ]
+    },
+    {
+      "id": "service-log-groups",
+      "what": "Log groups the services create for AIGP functions and Runtimes",
+      "owner": "AIGP",
+      "created_by": "Lambda, AgentCore Runtime and the Gateway's vended log delivery, on first log write",
+      "discover": {
+        "kind": "log-groups",
+        "prefixes": [
+          "/aws/lambda/aigp-{environment}-",
+          "/aws/lambda/{kit_prefix}-",
+          "/aws/bedrock-agentcore/runtimes/{kit_prefix}_",
+          "/aws/vendedlogs/bedrock-agentcore/gateway/APPLICATION_LOGS/aigp-{environment}-"
+        ]
+      },
+      "teardown": "remove",
+      "how": "DeleteLogGroup once the owning function or Runtime is gone (a log group a stack declares is that stack's and is not listed here); until then hardening.toml retention expires the events, and a group without retention keeps them",
+      "do_not_delete_kinds": [
+        "log-group"
+      ]
+    },
+    {
+      "id": "retained-invocation-log-group",
+      "what": "The old Bedrock model invocation log group, kept when T-obs-2 renamed it to /aigp/platform/bedrock/model-invocations",
+      "owner": "AIGP",
+      "created_by": "aigp-{environment}-bedrock-invocation-logging before T-obs-2 (UpdateReplacePolicy Retain)",
+      "discover": {
+        "kind": "log-groups",
+        "prefixes": [
+          "/aws/bedrock/aigp-{environment}-bedrock-invocation-logging/"
+        ],
+        "stack_tagged_too": true
+      },
+      "teardown": "retain",
+      "how": "Kept with its events (prompts, unmasked) until hardening.toml retention expires them; the owner then removes the empty group with DeleteLogGroup",
+      "do_not_delete_kinds": [
+        "log-group"
+      ]
+    },
+    {
+      "id": "ecr-images",
+      "what": "Runtime images dev-1..N in the AIGP image repository",
+      "owner": "build",
+      "created_by": "onboarding-agent tools/build_image.py push",
+      "discover": {
+        "kind": "register",
+        "collection": "images"
+      },
+      "teardown": "retain",
+      "how": "Kept with the repository (DeletionPolicy RetainExceptOnCreate): images are release evidence",
+      "do_not_delete_kinds": [
+        "ecr-image"
+      ]
+    },
+    {
+      "id": "bucket-objects",
+      "what": "Objects in the AIGP stacks' S3 buckets (evidence, artifacts, manifests, source kits)",
+      "owner": "AIGP",
+      "created_by": "host.py, probe_kit.py, the hook-up flow",
+      "discover": {
+        "kind": "stack-buckets"
+      },
+      "teardown": "retain",
+      "how": "Kept with a retained bucket (DeletionPolicy Retain or RetainExceptOnCreate: evidence and signed artifacts); a bucket its stack deletes must be emptied first (CloudFormation refuses a non-empty bucket)",
+      "do_not_delete_kinds": [
+        "s3-bucket"
+      ]
+    },
+    {
+      "id": "retained-shared-ledger",
+      "what": "The retained old aigp-shared-budget-ledger table",
+      "owner": "AIGP",
+      "created_by": "an earlier gateway foundation (Retain)",
+      "discover": {
+        "kind": "named",
+        "names": [
+          "aigp-shared-budget-ledger"
+        ]
+      },
+      "teardown": "retain",
+      "how": "Never touched: aigp-shared-* (owner rule); the owner decides its removal",
+      "do_not_delete_kinds": [
+        "dynamodb-table"
+      ]
+    },
+    {
+      "id": "pending-deletion-keys",
+      "what": "AIGP KMS keys in PendingDeletion",
+      "owner": "AIGP",
+      "created_by": "deleted AIGP stacks",
+      "discover": {
+        "kind": "register",
+        "collection": "kms_keys",
+        "key_states": [
+          "PendingDeletion",
+          "PendingReplicaDeletion"
+        ]
+      },
+      "teardown": "expires",
+      "how": "KMS deletes each key when its waiting period ends; nothing to do",
+      "do_not_delete_kinds": [
+        "kms-key"
+      ]
+    },
+    {
+      "id": "hookup-stage-stacks",
+      "what": "The hook-up flow's stage stacks (aigp-hookup-*), one per use case and CD stage",
+      "owner": "AIGP",
+      "created_by": "the hook-up flow (Step Functions, the stage service role)",
+      "discover": {
+        "kind": "stage-stacks"
+      },
+      "teardown": "remove",
+      "how": "host.py down --use-case <ref> (stage stacks, then the use-case key stack)",
+      "do_not_delete_kinds": [
+        "cloudformation-stack"
+      ]
+    },
+    {
+      "id": "appconfig-deployments",
+      "what": "AppConfig deployments of the AIGP applications",
+      "owner": "AIGP",
+      "created_by": "host.py and the Console (StartDeployment)",
+      "discover": {
+        "kind": "with-stack"
+      },
+      "teardown": "with-parent",
+      "how": "Deleted with their AppConfig environment (the stack that owns it)",
+      "do_not_delete_kinds": []
+    }
+  ],
+  "outside_stacks_note": "Each class: who owns it, what creates it, how refresh finds it (discover), and what teardown does: remove (host.py teardown-plan lists the exact calls; the owner runs those outside CloudFormation, the live-check role never writes), retain or expires (kept, with why), with-parent (goes with the named parent). do_not_delete_kinds: the shared-identity-do-not-delete.json item kinds a ref is checked against; a match blocks its removal."
+}

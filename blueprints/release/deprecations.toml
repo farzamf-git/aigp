@@ -1,0 +1,127 @@
+schema_version = "1"
+current_major = "0.2"
+
+[[retired]]
+name = "runtime-provider-root-reexports"
+removed_in = "0.2.0"
+path = "agentic_harness.execution.runtime"
+replacement = "agentic_harness.execution.runtime.agentcore"
+
+[[retired]]
+name = "identity-flat-telemetry-wrappers"
+removed_in = "0.2.0"
+path = "agentic_harness.shared.identity.observability"
+symbols = ["identity_log_fields", "identity_span_attributes"]
+replacement = "agentic_harness.shared.identity.IdentityEvidenceProvider"
+
+[[retired]]
+name = "ci-managed-job-forwarder"
+removed_in = "0.2.0"
+path = "agentic_harness_delivery.ci.jobs"
+replacement = "agentic_harness.governance.evaluation"
+
+[[retired]]
+name = "unused-compatibility-facades"
+removed_in = "1.0.0"
+paths = [
+  "agentic_harness_delivery.cd.compatibility.evidence",
+  "agentic_harness_delivery.cd.errors",
+  "agentic_harness_delivery.cd.state_machine",
+  "agentic_harness_delivery.ci.conformance",
+  "agentic_harness_delivery.ci.gate",
+  "agentic_harness_delivery.ci.reports",
+  "agentic_harness_delivery.iam.observability",
+  "agentic_harness_delivery.iam.roles",
+  "agentic_harness.control_plane.gateway.identity",
+  "agentic_harness.control_plane.routing.circuit_breaker",
+  "agentic_harness.control_plane.routing.degradation",
+  "agentic_harness.control_plane.routing.interceptor",
+  "agentic_harness.control_plane.routing.retry",
+  "agentic_harness.core.catalog",
+  "agentic_harness.core.models",
+  "agentic_harness.execution.memory.agentcore",
+  "agentic_harness.execution.memory.ledger",
+  "agentic_harness.execution.memory.local",
+  "agentic_harness.execution.memory.models",
+  "agentic_harness.execution.memory.namespaces",
+  "agentic_harness.execution.memory.policies",
+  "agentic_harness.execution.memory.protocols",
+  "agentic_harness.execution.memory.publication",
+  "agentic_harness.execution.memory.resources",
+  "agentic_harness.execution.orchestration.executor",
+  "agentic_harness.execution.orchestration.models",
+  "agentic_harness.execution.orchestration.parallel",
+  "agentic_harness.execution.orchestration.ports",
+  "agentic_harness.governance.evaluation.agentcore",
+  "agentic_harness.governance.evaluation.failover",
+  "agentic_harness.governance.evaluation.judge",
+  "agentic_harness.governance.evaluation.local",
+  "agentic_harness.governance.evaluation.native",
+  "agentic_harness.governance.evaluation.protocols",
+  "agentic_harness.governance.evaluation.reports",
+  "agentic_harness.governance.evaluation.suite",
+  "agentic_harness.governance.finops.dynamodb",
+  "agentic_harness.governance.finops.ledger",
+  "agentic_harness.governance.finops.models",
+  "agentic_harness.governance.finops.protocols",
+  "agentic_harness.governance.finops.service",
+  "agentic_harness.governance.finops.sinks",
+  "agentic_harness.governance.guardrails.config",
+  "agentic_harness.governance.guardrails.engines",
+  "agentic_harness.governance.guardrails.evidence",
+  "agentic_harness.governance.guardrails.inputs",
+  "agentic_harness.governance.guardrails.llm",
+  "agentic_harness.governance.guardrails.patterns",
+]
+replacement = "the owning package each facade re-exported"
+
+# Never registered in build_aws_cleanup_registry, never called or tested (DR29/DR19 dead-code scan).
+[[retired]]
+name = "unregistered-resource-sweepers"
+removed_in = "1.0.0"
+path = "agentic_harness_delivery.deployment.teardown"
+symbols = [
+  "ResourceSweeper.sweep_runtime",
+  "ResourceSweeper.capture_runtime_ownership",
+  "ResourceSweeper.sweep_capacity_provider",
+  "ResourceSweeper.capture_capacity_provider_ownership",
+  "ResourceSweeper.sweep_elasticache_replication_group",
+]
+replacement = "none in the SDK; hosts register their own cleaner on the CleanerRegistry returned by build_aws_cleanup_registry"
+
+[[compatibility]]
+name = "ci-flat-module-facades"
+paths = [
+  "agentic_harness_delivery.ci.changed_files",
+  "agentic_harness_delivery.ci.config",
+]
+owner = "delivery-ci"
+review_in = "0.3.0"
+
+[[compatibility]]
+name = "cd-public-facades"
+paths = ["agentic_harness_delivery.cd.compatibility"]
+owner = "delivery-cd"
+review_in = "0.3.0"
+
+[[compatibility]]
+name = "iam-procedural-facade"
+paths = ["agentic_harness_delivery.iam.compatibility"]
+owner = "delivery-iam"
+review_in = "0.3.0"
+
+[[compatibility]]
+name = "testing-legacy-plan-projection"
+paths = ["agentic_harness_testing.compatibility"]
+owner = "testing"
+review_in = "0.3.0"
+
+# Deprecated, not yet retired: still read so old signed catalogs keep validating, never written or used.
+[[deprecated]]
+name = "client-side-model-route-switching"
+deprecated_in = "1.0.0"
+path = "agentic_harness.core.control_catalog"
+symbols = ["ModelRoute.switch_on", "ModelRoute.max_switches", "RouteTrigger"]
+also = ["agentic_harness.control_plane.gateway.errors.GatewayError.status_code"]
+replacement = "ModelRoute.gateway_fallback (the native Gateway fallback, owner decision A; rule R4)"
+review_in = "1.1.0"

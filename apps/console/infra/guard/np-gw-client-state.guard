@@ -1,0 +1,20 @@
+# The np Console client's Gateway state: three retained, encrypted, protected tables and nothing else.
+let tables = Resources.*[ Type == 'AWS::DynamoDB::Table' ]
+
+rule only_the_three_client_tables {
+    Resources.*[ Type != 'AWS::DynamoDB::Table' ] empty
+    Resources.BudgetLedger exists
+    Resources.GatewayCorrelation exists
+    Resources.ObservationProjection exists
+}
+
+rule retained_encrypted_protected_tables when %tables !empty {
+    %tables.Properties.SSESpecification.SSEEnabled == true
+    %tables.Properties.SSESpecification.SSEType == 'KMS'
+    %tables.Properties.SSESpecification.KMSMasterKeyId.Ref == 'PlatformEncryptionKeyArn'
+    %tables.Properties.PointInTimeRecoverySpecification.PointInTimeRecoveryEnabled == true
+    %tables.Properties.DeletionProtectionEnabled == true
+    %tables.Properties.TableName !exists
+    %tables.DeletionPolicy == 'Retain'
+    %tables.UpdateReplacePolicy == 'Retain'
+}

@@ -1,0 +1,117 @@
+AWSTemplateFormatVersion: "2010-09-09"
+Description: >-
+  AIGP use-case binding (T8.12, Control-owned): every resource the platform must reach for one use case, in one
+  stack aigp-np-uc-<id>. Composed, not copied: each Aigp::Include is an existing template, rendered with its own IAM
+  catalog grants and KMS matrix rows (tools/iam_render.py compose), so each resource keeps one owner. The key (one per
+  use case, the use-case-key.yaml policy), three named stage roles with the boundary, the ECR repository, the tagged
+  application inference profiles, the agent machine client and its Token Vault provider (add-only on the shared pool),
+  the client-state tables and the use case's own budget and Budgets action (decisions Z2, Z4, R8). No new KMS key
+  beyond the use-case key. Every parameter has a pattern and comes from the record, the kit manifest or a platform
+  output (tools/use_case_binding.py parameters), never from a request. Kept outside templates/ because it is only
+  planned rendered; check_cfn.py lints the rendered form.
+Parameters:
+  UseCaseId: {Type: String, AllowedPattern: "^[a-z][a-z0-9-]{0,31}$"}
+  UseCaseRef: {Type: String, AllowedPattern: "^use-case:[a-z][a-z0-9-]{0,31}$"}
+  ApplicationRef: {Type: String, AllowedPattern: "^application:[a-z][a-z0-9-]{0,31}$"}
+  EnvironmentRef: {Type: String, AllowedPattern: "^environment:[a-z][a-z0-9-]{0,31}$"}
+  AuthorityScopeRef: {Type: String, AllowedPattern: "^application-environment:[a-z][a-z0-9-]{0,63}$"}
+  DevResourcePrefix: {Type: String, AllowedPattern: "^[a-z][a-z0-9]{2,15}$"}
+  TestResourcePrefix: {Type: String, AllowedPattern: "^[a-z][a-z0-9]{2,15}$"}
+  ProdResourcePrefix: {Type: String, AllowedPattern: "^[a-z][a-z0-9]{2,15}$"}
+  DevStageRoleName: {Type: String, AllowedPattern: "^aigp-np-stage-[a-z][a-z0-9-]{0,31}-dev$"}
+  TestStageRoleName: {Type: String, AllowedPattern: "^aigp-np-stage-[a-z][a-z0-9-]{0,31}-test$"}
+  ProdStageRoleName: {Type: String, AllowedPattern: "^aigp-np-stage-[a-z][a-z0-9-]{0,31}-prod$"}
+  RepositoryName: {Type: String, AllowedPattern: "^aigp-np-[a-z0-9]+(-[a-z0-9]+)*$"}
+  PrimaryModelId: {Type: String, AllowedPattern: "^us\\.[a-z0-9.-]+$"}
+  FallbackModelId: {Type: String, AllowedPattern: "^us\\.[a-z0-9.-]+$"}
+  PermissionsBoundaryArn: {Type: String, AllowedPattern: "^arn:aws[a-z-]*:iam::[0-9]{12}:policy/[A-Za-z0-9+=,.@_/-]{1,128}$"}
+  NpGatewayKeyArn: {Type: String, AllowedPattern: "^arn:aws[a-z-]*:kms:[a-z0-9-]+:[0-9]{12}:key/[0-9a-f-]{36}$"}
+  ConsoleKeyArn: {Type: String, AllowedPattern: "^arn:aws:kms:[a-z0-9-]+:[0-9]{12}:key/[a-f0-9-]{36}$"}
+  UserPoolId: {Type: String, AllowedPattern: "^[a-z]{2}-[a-z]+-[0-9]_[A-Za-z0-9]+$"}
+  ResourceServerIdentifier: {Type: String, AllowedPattern: "^[a-z0-9-]+$"}
+  BudgetName: {Type: String, AllowedPattern: "^aigp-np-[a-z][a-z0-9-]{0,31}$"}
+  MonthlyLimitUsd: {Type: Number, MinValue: 1}
+  ActionThresholdPercent: {Type: Number, MinValue: 1, MaxValue: 1000}
+  ApproverEmail: {Type: String, AllowedPattern: "^[^@\\s]+@[^@\\s]+\\.[^@\\s]+$"}
+  BudgetTargetRoleNames:
+    Type: CommaDelimitedList
+    AllowedPattern: "^[A-Za-z0-9+=.@_-]{1,64}$"
+    Description: The use case's kit Runtime and Knowledge Base role names, every stage (kit manifest).
+Resources:
+  Key:
+    Aigp::Include:
+      Template: use-case-key.yaml
+      Parameters:
+        UseCaseRef: !Ref UseCaseRef
+        DevResourcePrefix: !Ref DevResourcePrefix
+        TestResourcePrefix: !Ref TestResourcePrefix
+        ProdResourcePrefix: !Ref ProdResourcePrefix
+  Dev:
+    Aigp::Include:
+      Template: stage-service-role.yaml
+      Parameters: &stage
+        ResourcePrefix: !Ref DevResourcePrefix
+        UseCaseRef: !Ref UseCaseRef
+        PermissionsBoundaryArn: !Ref PermissionsBoundaryArn
+        UseCaseKeyArn: !GetAtt KeyUseCaseKey.Arn
+        NpGatewayKeyArn: !Ref NpGatewayKeyArn
+      # Named for the T8.11 patterns (role/aigp-np-stage-*); the per-stage stacks keep their generated names.
+      Properties: {StageServiceRole: {RoleName: !Ref DevStageRoleName}}
+  Test:
+    Aigp::Include:
+      Template: stage-service-role.yaml
+      Parameters:
+        <<: *stage
+        ResourcePrefix: !Ref TestResourcePrefix
+      Properties: {StageServiceRole: {RoleName: !Ref TestStageRoleName}}
+  Prod:
+    Aigp::Include:
+      Template: stage-service-role.yaml
+      Parameters:
+        <<: *stage
+        ResourcePrefix: !Ref ProdResourcePrefix
+      Properties: {StageServiceRole: {RoleName: !Ref ProdStageRoleName}}
+  Image:
+    Aigp::Include:
+      Template: ecr-repository.yaml
+      Parameters: {RepositoryName: !Ref RepositoryName}
+  Models:
+    Aigp::Include:
+      Template: np-inference-profiles.yaml
+      Parameters: {PrimaryModelId: !Ref PrimaryModelId, FallbackModelId: !Ref FallbackModelId, UseCaseTag: !Ref UseCaseId}
+  Agent:
+    Aigp::Include:
+      Template: shared-identity.yaml
+      # Only the agent's machine client and its provider; the pool's resource server stays in aigp-np-identity.
+      Resources: [AgentMachineClient, AgentGatewayCredentialProvider]
+      Parameters: {UserPoolId: !Ref UserPoolId, ResourceServerIdentifier: !Ref ResourceServerIdentifier, GatewayInvokeScope: "true"}
+  Client:
+    Aigp::Include:
+      Template: np-gw-client-state.yaml
+      Parameters:
+        PlatformEncryptionKeyArn: !Ref ConsoleKeyArn
+        ApplicationRef: !Ref ApplicationRef
+        EnvironmentRef: !Ref EnvironmentRef
+        AuthorityScopeRef: !Ref AuthorityScopeRef
+  Budget:
+    Aigp::Include:
+      Template: budget-action-backstop.yaml
+      Parameters:
+        BudgetName: !Ref BudgetName
+        MonthlyLimitUsd: !Ref MonthlyLimitUsd
+        ActionThresholdPercent: !Ref ActionThresholdPercent
+        ApproverEmail: !Ref ApproverEmail
+        TargetRoleNames: !Ref BudgetTargetRoleNames
+        PermissionsBoundaryArn: !Ref PermissionsBoundaryArn
+Outputs:
+  UseCaseKeyArn: {Value: !GetAtt KeyUseCaseKey.Arn}
+  DevStageServiceRoleArn: {Value: !GetAtt DevStageServiceRole.Arn}
+  TestStageServiceRoleArn: {Value: !GetAtt TestStageServiceRole.Arn}
+  ProdStageServiceRoleArn: {Value: !GetAtt ProdStageServiceRole.Arn}
+  RepositoryUri: {Value: !GetAtt ImageRepository.RepositoryUri}
+  PrimaryProfileArn: {Value: !GetAtt ModelsPrimaryProfile.InferenceProfileArn}
+  FallbackProfileArn: {Value: !GetAtt ModelsFallbackProfile.InferenceProfileArn}
+  AgentClientId: {Value: !Ref AgentAgentMachineClient}
+  AgentCredentialProviderName: {Value: !Sub "${AWS::StackName}-agent-gateway"}
+  BudgetLedgerTableArn: {Value: !GetAtt ClientBudgetLedger.Arn}
+  BudgetActionId: {Value: !GetAtt BudgetBudgetAction.ActionId}

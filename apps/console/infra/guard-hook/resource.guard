@@ -1,0 +1,29 @@
+# X-5 server-side Guard hook, RESOURCE target (UPDATE only). Input: one resource with resolved
+# properties under `Resources` and its current properties under `Previous`. Each rule refuses an
+# update that lowers a data protection the resource already has (host.py PROTECTED_HARDENING, server side).
+# Booleans may arrive resolved as strings, so both forms count.
+
+let tables_protected = Previous.*[ Type == 'AWS::DynamoDB::Table' Properties.DeletionProtectionEnabled in [true, 'true'] ]
+rule table_keeps_deletion_protection when %tables_protected !empty {
+    Resources.*[ Type == 'AWS::DynamoDB::Table' ].Properties.DeletionProtectionEnabled in [true, 'true']
+}
+
+let tables_recoverable = Previous.*[ Type == 'AWS::DynamoDB::Table' Properties.PointInTimeRecoverySpecification.PointInTimeRecoveryEnabled in [true, 'true'] ]
+rule table_keeps_point_in_time_recovery when %tables_recoverable !empty {
+    Resources.*[ Type == 'AWS::DynamoDB::Table' ].Properties.PointInTimeRecoverySpecification.PointInTimeRecoveryEnabled in [true, 'true']
+}
+
+let buckets_versioned = Previous.*[ Type == 'AWS::S3::Bucket' Properties.VersioningConfiguration.Status == 'Enabled' ]
+rule bucket_keeps_versioning when %buckets_versioned !empty {
+    Resources.*[ Type == 'AWS::S3::Bucket' ].Properties.VersioningConfiguration.Status == 'Enabled'
+}
+
+let pools_protected = Previous.*[ Type == 'AWS::Cognito::UserPool' Properties.DeletionProtection == 'ACTIVE' ]
+rule user_pool_keeps_deletion_protection when %pools_protected !empty {
+    Resources.*[ Type == 'AWS::Cognito::UserPool' ].Properties.DeletionProtection == 'ACTIVE'
+}
+
+let databases_protected = Previous.*[ Type in ['AWS::RDS::DBInstance', 'AWS::RDS::DBCluster'] Properties.DeletionProtection in [true, 'true'] ]
+rule database_keeps_deletion_protection when %databases_protected !empty {
+    Resources.*[ Type in ['AWS::RDS::DBInstance', 'AWS::RDS::DBCluster'] ].Properties.DeletionProtection in [true, 'true']
+}

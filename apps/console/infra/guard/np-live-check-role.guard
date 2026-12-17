@@ -1,0 +1,63 @@
+# The environment bootstrap (plan X-2, G16; names from the AigpEnvironmentName parameter): the boundary carries the complete deny list, every role but the
+# CloudFormation identity service role carries the boundary, and the stateful resources are retained.
+let boundary = Resources.NpBoundary
+let bounded_roles = Resources.*[ Type == 'AWS::IAM::Role' Properties.RoleName.'Fn::Sub' != 'aigp-${AigpEnvironmentName}-identity-cfn' ]
+let retained = Resources.*[ Type in ['AWS::IAM::Role', 'AWS::IAM::ManagedPolicy', 'AWS::DynamoDB::Table', 'AWS::KMS::Key', 'AWS::S3::Bucket'] ]
+
+rule boundary_holds_the_complete_deny_list {
+    %boundary.Properties.ManagedPolicyName.'Fn::Sub' == 'aigp-${AigpEnvironmentName}-boundary'
+    some %boundary.Properties.PolicyDocument.Statement[*].Sid == 'DenySharedPoolWrites'
+    some %boundary.Properties.PolicyDocument.Statement[*].Sid == 'DenySharedClaimsLambdaWrites'
+    some %boundary.Properties.PolicyDocument.Statement[*].Sid == 'DenyProtectedRoleWrites'
+    some %boundary.Properties.PolicyDocument.Statement[*].Sid == 'DenyProtectedStackChanges'
+    some %boundary.Properties.PolicyDocument.Statement[*].Sid == 'DenySharedGateway'
+    some %boundary.Properties.PolicyDocument.Statement[*].Sid == 'DenyGatewayUpdateOutsideFoundation'
+    some %boundary.Properties.PolicyDocument.Statement[*].Sid == 'DenySharedGatewayKey'
+    some %boundary.Properties.PolicyDocument.Statement[*].Sid == 'DenyBoundaryChanges'
+    some %boundary.Properties.PolicyDocument.Statement[*].Sid == 'DenyRoleWithoutBoundary'
+    some %boundary.Properties.PolicyDocument.Statement[*].Sid == 'DenyEvidenceLoss'
+    some %boundary.Properties.PolicyDocument.Statement[*].Sid == 'DenyNpKeyLoss'
+    some %boundary.Properties.PolicyDocument.Statement[*].Sid == 'DenyKmsOutsideNp'
+    some %boundary.Properties.PolicyDocument.Statement[*].Sid == 'DenyReleaseKeyBeyondSigning'
+    some %boundary.Properties.PolicyDocument.Statement[*].Sid == 'DenyUntaggedKeyCreation'
+}
+
+# Exact actions only (IAM-2): no NotAction allow and no kms:* anywhere; the work policies hold no kms action.
+rule live_check_kms_is_scoped_to_np_keys {
+    let identity = Resources.LiveCheckRole.Properties.Policies[0].PolicyDocument.Statement
+    let work = Resources.*[ Type == 'AWS::IAM::ManagedPolicy' Properties.ManagedPolicyName is_string ]  # the boundary's is a Sub
+    %identity[ NotAction exists ] empty
+    %identity[ Action == 'kms:*' ] empty
+    %work.Properties.PolicyDocument.Statement[ NotAction exists ] empty
+    %work.Properties.PolicyDocument.Statement[*].Action[*] != /^(kms|iam|sts):/
+    %identity[ Sid == 'ReleaseSigningKeySignOnly' ].Action == ['kms:Sign', 'kms:Verify', 'kms:GetPublicKey']
+}
+
+rule every_np_role_carries_the_boundary {
+    %bounded_roles.Properties.PermissionsBoundary.Ref == 'NpBoundary'
+}
+
+rule live_check_role_is_assumed_directly_for_four_hours {
+    Resources.LiveCheckRole.Properties.RoleName.'Fn::Sub' == 'aigp-${AigpEnvironmentName}-live-check'
+    Resources.LiveCheckRole.Properties.MaxSessionDuration == 14400
+    Resources.LiveCheckRole.Properties.AssumeRolePolicyDocument.Statement[0].Principal.AWS.Ref == 'OperatorPrincipalArn'
+}
+
+rule identity_service_role_trusts_only_cloudformation {
+    Resources.IdentityServiceRole.Properties.AssumeRolePolicyDocument.Statement[0].Principal.Service == 'cloudformation.amazonaws.com'
+    some Resources.IdentityServiceRole.Properties.Policies[0].PolicyDocument.Statement[*].Sid == 'DenyPoolLevelActions'
+}
+
+rule stateful_resources_are_retained {
+    %retained.DeletionPolicy in ['Retain', 'RetainExceptOnCreate']
+    %retained.UpdateReplacePolicy == 'Retain'
+}
+
+rule evidence_is_encrypted_versioned_and_private {
+    Resources.EvidenceBucket.Properties.VersioningConfiguration.Status == 'Enabled'
+    Resources.EvidenceBucket.Properties.BucketEncryption.ServerSideEncryptionConfiguration[0].ServerSideEncryptionByDefault.SSEAlgorithm == 'aws:kms'
+    Resources.EvidenceBucket.Properties.PublicAccessBlockConfiguration.RestrictPublicBuckets == true
+    Resources.LiveLeaseTable.Properties.DeletionProtectionEnabled == true
+    Resources.EvidenceBucket.Properties.BucketEncryption.ServerSideEncryptionConfiguration[0].ServerSideEncryptionByDefault.KMSMasterKeyID.Ref == 'NpGatewayKeyArn'
+    Resources.LiveLeaseTable.Properties.SSESpecification.KMSMasterKeyId.Ref == 'NpGatewayKeyArn'
+}

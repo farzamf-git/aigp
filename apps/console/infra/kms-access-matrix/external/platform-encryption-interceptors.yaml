@@ -1,0 +1,53 @@
+# KMS access matrix (plan F1.1): the Gateway interceptors' identity-policy rows on the passed-in platform key
+# (shared-interceptors.yaml PlatformEncryptionKeyArn, the np Gateway key). Same key as platform-encryption.yaml,
+# kept apart because that file mirrors only the Gateway execution role (test_shared_gateway_kms.py).
+key: PlatformEncryptionKey
+template: apps/console/infra/templates/shared-interceptors.yaml
+parameter: PlatformEncryptionKeyArn
+rows:
+  # The Gateway interceptors' observation queue (shared-interceptors.yaml ObservationQueue) is SSE-KMS under this
+  # key: the response interceptor's SendMessage makes SQS generate a data key as that role, and the observation
+  # consumer's ReceiveMessage makes SQS decrypt it. SQS reuses a data key for 5 minutes, so the events are sparse.
+  - principal: ResponseRole
+    path_kind: iam-policy ResponseRole ObservationEnqueue (shared-interceptors.yaml, kms:ViaService sqs)
+    operations: [kms:GenerateDataKey, kms:Decrypt]
+    conditions:
+      StringEquals: {"kms:ViaService": {"Fn::Sub": "sqs.${AWS::Region}.amazonaws.com"}}
+    encryption_context_keys: [aws:sqs:arn]
+    evidence: "https://docs.aws.amazon.com/AWSSimpleQueueService/latest/SQSDeveloperGuide/sqs-key-management.html; CloudTrail np acceptance run-1 (12 GenerateDataKey 2026-11-12T13:28:10Z to 2026-11-13T06:17:42Z by aigp-np-gw-interceptors-ResponseRole, invokedBy sqs.amazonaws.com, aws:sqs:arn aigp-np-gw-interceptors-ObservationQueue-*, e.g. 0a08ca31-fbb9-4a7a-a835-52036a97004f)"
+  - principal: ObservationRole
+    path_kind: iam-policy ObservationRole ObservationConsume (shared-interceptors.yaml, kms:ViaService sqs)
+    operations: [kms:Decrypt]
+    conditions:
+      StringEquals: {"kms:ViaService": {"Fn::Sub": "sqs.${AWS::Region}.amazonaws.com"}}
+    encryption_context_keys: [aws:sqs:arn]
+    evidence: "https://docs.aws.amazon.com/AWSSimpleQueueService/latest/SQSDeveloperGuide/sqs-key-management.html (live check pending: no Decrypt by the observation role in CloudTrail 2026-11-12T06:21Z to 2026-11-13T06:22Z)"
+  # T8.11: the routing and shared ledger tables are encrypted with this key (shared-services.yaml).
+  - principal: RequestRole
+    role_sid: GatewayTableKey
+    path_kind: iam-policy RequestRole ApprovedSharedGatewayAuthority (shared-interceptors.yaml PlatformEncryptionKeyArn, kms:ViaService dynamodb)
+    operations: [kms:Decrypt]
+    conditions:
+      StringEquals: {"kms:ViaService": {"Fn::Sub": "dynamodb.${AWS::Region}.amazonaws.com"}}
+    evidence: "np 2026-11-12: every admission failed kms:Decrypt on PutItem without it (shared_gateway_permissions); moved to the catalog in T8.11"
+  - principal: ResponseRole
+    role_sid: GatewayTableKey
+    path_kind: iam-policy ResponseRole ApprovedSharedGatewayAuthority (shared-interceptors.yaml PlatformEncryptionKeyArn, kms:ViaService dynamodb)
+    operations: [kms:Decrypt]
+    conditions:
+      StringEquals: {"kms:ViaService": {"Fn::Sub": "dynamodb.${AWS::Region}.amazonaws.com"}}
+    evidence: "np 2026-11-12: every admission failed kms:Decrypt on PutItem without it (shared_gateway_permissions); moved to the catalog in T8.11"
+  - principal: ReconcileRole
+    role_sid: GatewayTableKey
+    path_kind: iam-policy ReconcileRole ApprovedSharedGatewayAuthority (shared-interceptors.yaml PlatformEncryptionKeyArn, kms:ViaService dynamodb)
+    operations: [kms:Decrypt]
+    conditions:
+      StringEquals: {"kms:ViaService": {"Fn::Sub": "dynamodb.${AWS::Region}.amazonaws.com"}}
+    evidence: "np 2026-11-12: every admission failed kms:Decrypt on PutItem without it (shared_gateway_permissions); moved to the catalog in T8.11"
+  - principal: ObservationRole
+    role_sid: GatewayTableKey
+    path_kind: iam-policy ObservationRole ApprovedSharedGatewayAuthority (shared-interceptors.yaml PlatformEncryptionKeyArn, kms:ViaService dynamodb)
+    operations: [kms:Decrypt]
+    conditions:
+      StringEquals: {"kms:ViaService": {"Fn::Sub": "dynamodb.${AWS::Region}.amazonaws.com"}}
+    evidence: "np 2026-11-12: every admission failed kms:Decrypt on PutItem without it (shared_gateway_permissions); moved to the catalog in T8.11"

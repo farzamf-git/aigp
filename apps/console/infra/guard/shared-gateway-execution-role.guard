@@ -1,0 +1,115 @@
+let roles = Resources.*[ Type == 'AWS::IAM::Role' ]
+rule exact_gateway_execution_owner {
+    %roles.Properties.AssumeRolePolicyDocument.Statement[0].Principal.Service == 'bedrock-agentcore.amazonaws.com'
+    %roles.Properties.AssumeRolePolicyDocument.Statement[0].Action == 'sts:AssumeRole'
+    %roles.Properties.AssumeRolePolicyDocument.Statement[0].Condition."Fn::If"[0] == 'Bootstrap'
+    %roles.Properties.AssumeRolePolicyDocument.Statement[0].Condition."Fn::If"[1].DateLessThan."aws:CurrentTime".Ref == 'BootstrapExpiresAt'
+    %roles.Properties.AssumeRolePolicyDocument.Statement[0].Condition."Fn::If"[2].ArnEquals."aws:SourceArn".Ref == 'ExactGatewayArn'
+    %roles.Properties.MaxSessionDuration == 3600
+    %roles.DeletionPolicy == 'Retain'
+    %roles.UpdateReplacePolicy == 'Retain'
+}
+rule explicit_bootstrap_pin_final {
+    Parameters.Stage.AllowedValues == ['bootstrap', 'pinned', 'final']
+    Parameters.Stage.Default == 'pinned'
+    Rules.ClosedBootstrap exists
+    Rules.ExactPinRequired exists
+    Rules.NoInvocationBeforeFinal exists
+    Rules.QualifiedFinalInterceptors exists
+    %roles.Properties.Policies[*].PolicyDocument.Statement[ "Fn::If"[1].Sid == 'BootstrapCannotInvokeEffects' ]."Fn::If"[0] == 'Bootstrap'
+    %roles.Properties.Policies[*].PolicyDocument.Statement[ "Fn::If"[1].Sid == 'BootstrapCannotInvokeEffects' ]."Fn::If"[1].Effect == 'Deny'
+    %roles.Properties.Policies[*].PolicyDocument.Statement[ "Fn::If"[1].Sid == 'OnlyQualifiedInterceptors' ]."Fn::If"[0] == 'Final'
+    %roles.Properties.Policies[*].PolicyDocument.Statement[ "Fn::If"[1].Sid == 'OnlyQualifiedInterceptors' ]."Fn::If"[1].Action == ['lambda:InvokeFunction']
+    %roles.Properties.Policies[*].PolicyDocument.Statement[ "Fn::If"[1].Sid == 'OnlyQualifiedInterceptors' ]."Fn::If"[1].Resource[0]."Fn::Sub" == '${RequestInterceptorLambdaArn}:*'
+    %roles.Properties.Policies[*].PolicyDocument.Statement[ "Fn::If"[1].Sid == 'OnlyQualifiedInterceptors' ]."Fn::If"[1].Resource[1]."Fn::Sub" == '${ResponseInterceptorLambdaArn}:*'
+    %roles.Properties.Policies[*].PolicyDocument.Statement[ "Fn::If"[1].Sid == 'ExactGatewayConstrainedGrant' ]."Fn::If"[1].Condition."Null"."kms:GrantOperations" == 'false'
+}
+rule exact_encrypted_policy_engine_read {
+    %roles.Properties.Policies[*].PolicyDocument.Statement[ Sid == 'ReadExactPolicyEngineEncryptionContext' ].Sid == 'ReadExactPolicyEngineEncryptionContext'
+    %roles.Properties.Policies[*].PolicyDocument.Statement[ Sid == 'ReadExactPolicyEngineEncryptionContext' ].Effect == 'Allow'
+    %roles.Properties.Policies[*].PolicyDocument.Statement[ Sid == 'ReadExactPolicyEngineEncryptionContext' ].Action == ['kms:Decrypt']
+    %roles.Properties.Policies[*].PolicyDocument.Statement[ Sid == 'ReadExactPolicyEngineEncryptionContext' ].Resource.Ref == 'PlatformEncryptionKeyArn'
+    %roles.Properties.Policies[*].PolicyDocument.Statement[ Sid == 'ReadExactPolicyEngineEncryptionContext' ].Condition.StringEquals."kms:EncryptionContext:aws:bedrock-agentcore-policy:policy-engine-arn".Ref == 'PolicyEngineArn'
+}
+rule short_lived_create_time_gateway_key {
+    %roles.Properties.Policies[*].PolicyDocument.Statement[ "Fn::If"[1].Sid == 'BootstrapDescribeExactGatewayKey' ]."Fn::If"[0] == 'Bootstrap'
+    %roles.Properties.Policies[*].PolicyDocument.Statement[ "Fn::If"[1].Sid == 'BootstrapDescribeExactGatewayKey' ]."Fn::If"[1].Action == ['kms:DescribeKey']
+    %roles.Properties.Policies[*].PolicyDocument.Statement[ "Fn::If"[1].Sid == 'BootstrapDescribeExactGatewayKey' ]."Fn::If"[1].Resource.Ref == 'PlatformEncryptionKeyArn'
+    %roles.Properties.Policies[*].PolicyDocument.Statement[ "Fn::If"[1].Sid == 'BootstrapDescribeExactGatewayKey' ]."Fn::If"[1].Condition.DateLessThan."aws:CurrentTime".Ref == 'BootstrapExpiresAt'
+    %roles.Properties.Policies[*].PolicyDocument.Statement[ "Fn::If"[1].Sid == 'BootstrapDescribeExactGatewayKey' ]."Fn::If"[1].Condition.StringEquals."kms:ViaService"."Fn::Sub" == 'bedrock-agentcore.${AWS::Region}.amazonaws.com'
+    %roles.Properties.Policies[*].PolicyDocument.Statement[ "Fn::If"[1].Sid == 'BootstrapGatewayEncryptionContext' ]."Fn::If"[0] == 'Bootstrap'
+    %roles.Properties.Policies[*].PolicyDocument.Statement[ "Fn::If"[1].Sid == 'BootstrapGatewayEncryptionContext' ]."Fn::If"[1].Action == ['kms:Decrypt', 'kms:GenerateDataKey']
+    %roles.Properties.Policies[*].PolicyDocument.Statement[ "Fn::If"[1].Sid == 'BootstrapGatewayEncryptionContext' ]."Fn::If"[1].Resource.Ref == 'PlatformEncryptionKeyArn'
+    %roles.Properties.Policies[*].PolicyDocument.Statement[ "Fn::If"[1].Sid == 'BootstrapGatewayEncryptionContext' ]."Fn::If"[1].Condition.DateLessThan."aws:CurrentTime".Ref == 'BootstrapExpiresAt'
+    %roles.Properties.Policies[*].PolicyDocument.Statement[ "Fn::If"[1].Sid == 'BootstrapGatewayEncryptionContext' ]."Fn::If"[1].Condition.StringEquals."kms:ViaService"."Fn::Sub" == 'bedrock-agentcore.${AWS::Region}.amazonaws.com'
+    %roles.Properties.Policies[*].PolicyDocument.Statement[ "Fn::If"[1].Sid == 'BootstrapGatewayEncryptionContext' ]."Fn::If"[1].Condition.StringLike."kms:EncryptionContext:aws:bedrock-agentcore-gateway:arn"."Fn::Sub" == 'arn:${AWS::Partition}:bedrock-agentcore:${AWS::Region}:${AWS::AccountId}:gateway/${GatewayName}-*'
+    %roles.Properties.Policies[*].PolicyDocument.Statement[ "Fn::If"[1].Sid == 'BootstrapGatewayConstrainedGrant' ]."Fn::If"[0] == 'Bootstrap'
+    %roles.Properties.Policies[*].PolicyDocument.Statement[ "Fn::If"[1].Sid == 'BootstrapGatewayConstrainedGrant' ]."Fn::If"[1].Action == ['kms:CreateGrant']
+    %roles.Properties.Policies[*].PolicyDocument.Statement[ "Fn::If"[1].Sid == 'BootstrapGatewayConstrainedGrant' ]."Fn::If"[1].Resource.Ref == 'PlatformEncryptionKeyArn'
+    %roles.Properties.Policies[*].PolicyDocument.Statement[ "Fn::If"[1].Sid == 'BootstrapGatewayConstrainedGrant' ]."Fn::If"[1].Condition.DateLessThan."aws:CurrentTime".Ref == 'BootstrapExpiresAt'
+    %roles.Properties.Policies[*].PolicyDocument.Statement[ "Fn::If"[1].Sid == 'BootstrapGatewayConstrainedGrant' ]."Fn::If"[1].Condition.StringEquals."kms:ViaService"."Fn::Sub" == 'bedrock-agentcore.${AWS::Region}.amazonaws.com'
+    %roles.Properties.Policies[*].PolicyDocument.Statement[ "Fn::If"[1].Sid == 'BootstrapGatewayConstrainedGrant' ]."Fn::If"[1].Condition.StringEquals."kms:GrantConstraintType" == 'EncryptionContextSubset'
+    %roles.Properties.Policies[*].PolicyDocument.Statement[ "Fn::If"[1].Sid == 'BootstrapGatewayConstrainedGrant' ]."Fn::If"[1].Condition.StringLike."kms:EncryptionContext:aws:bedrock-agentcore-gateway:arn"."Fn::Sub" == 'arn:${AWS::Partition}:bedrock-agentcore:${AWS::Region}:${AWS::AccountId}:gateway/${GatewayName}-*'
+    %roles.Properties.Policies[*].PolicyDocument.Statement[ "Fn::If"[1].Sid == 'BootstrapGatewayConstrainedGrant' ]."Fn::If"[1].Condition."ForAllValues:StringEquals"."kms:GrantOperations" == ['Decrypt', 'GenerateDataKey']
+    %roles.Properties.Policies[*].PolicyDocument.Statement[ "Fn::If"[1].Sid == 'BootstrapGatewayConstrainedGrant' ]."Fn::If"[1].Condition."Null"."kms:GrantOperations" == 'false'
+}
+rule exact_observed_gateway_data_context {
+    %roles.Properties.Policies[*].PolicyDocument.Statement[ "Fn::If"[1].Sid == 'BootstrapObservedGatewayEncryptionContext' ]."Fn::If"[0] == 'Bootstrap'
+    %roles.Properties.Policies[*].PolicyDocument.Statement[ "Fn::If"[1].Sid == 'BootstrapObservedGatewayEncryptionContext' ]."Fn::If"[1].Sid == 'BootstrapObservedGatewayEncryptionContext'
+    %roles.Properties.Policies[*].PolicyDocument.Statement[ "Fn::If"[1].Sid == 'BootstrapObservedGatewayEncryptionContext' ]."Fn::If"[1].Effect == 'Allow'
+    %roles.Properties.Policies[*].PolicyDocument.Statement[ "Fn::If"[1].Sid == 'BootstrapObservedGatewayEncryptionContext' ]."Fn::If"[1].Action == ['kms:Decrypt', 'kms:GenerateDataKey']
+    %roles.Properties.Policies[*].PolicyDocument.Statement[ "Fn::If"[1].Sid == 'BootstrapObservedGatewayEncryptionContext' ]."Fn::If"[1].Resource.Ref == 'PlatformEncryptionKeyArn'
+    %roles.Properties.Policies[*].PolicyDocument.Statement[ "Fn::If"[1].Sid == 'BootstrapObservedGatewayEncryptionContext' ]."Fn::If"[1].Condition.DateLessThan."aws:CurrentTime".Ref == 'BootstrapExpiresAt'
+    %roles.Properties.Policies[*].PolicyDocument.Statement[ "Fn::If"[1].Sid == 'BootstrapObservedGatewayEncryptionContext' ]."Fn::If"[1].Condition.StringEquals."aws:PrincipalAccount".Ref == 'AWS::AccountId'
+    %roles.Properties.Policies[*].PolicyDocument.Statement[ "Fn::If"[1].Sid == 'BootstrapObservedGatewayEncryptionContext' ]."Fn::If"[1].Condition.StringEquals."kms:EncryptionContext:accountId".Ref == 'AWS::AccountId'
+    %roles.Properties.Policies[*].PolicyDocument.Statement[ "Fn::If"[1].Sid == 'BootstrapObservedGatewayEncryptionContext' ]."Fn::If"[1].Condition.StringLike."aws:userid" == '*:GenesisMCPTargetTargetEncryption'
+    %roles.Properties.Policies[*].PolicyDocument.Statement[ "Fn::If"[1].Sid == 'BootstrapObservedGatewayEncryptionContext' ]."Fn::If"[1].Condition.StringLike."kms:EncryptionContext:gatewayId"."Fn::Sub" == '${GatewayName}-*'
+    %roles.Properties.Policies[*].PolicyDocument.Statement[ "Fn::If"[1].Sid == 'ExactObservedGatewayEncryptionContext' ]."Fn::If"[0] == 'Pinned'
+    %roles.Properties.Policies[*].PolicyDocument.Statement[ "Fn::If"[1].Sid == 'ExactObservedGatewayEncryptionContext' ]."Fn::If"[1].Sid == 'ExactObservedGatewayEncryptionContext'
+    %roles.Properties.Policies[*].PolicyDocument.Statement[ "Fn::If"[1].Sid == 'ExactObservedGatewayEncryptionContext' ]."Fn::If"[1].Effect == 'Allow'
+    %roles.Properties.Policies[*].PolicyDocument.Statement[ "Fn::If"[1].Sid == 'ExactObservedGatewayEncryptionContext' ]."Fn::If"[1].Action == ['kms:Decrypt', 'kms:GenerateDataKey']
+    %roles.Properties.Policies[*].PolicyDocument.Statement[ "Fn::If"[1].Sid == 'ExactObservedGatewayEncryptionContext' ]."Fn::If"[1].Resource.Ref == 'PlatformEncryptionKeyArn'
+    %roles.Properties.Policies[*].PolicyDocument.Statement[ "Fn::If"[1].Sid == 'ExactObservedGatewayEncryptionContext' ]."Fn::If"[1].Condition.StringEquals."aws:PrincipalAccount".Ref == 'AWS::AccountId'
+    %roles.Properties.Policies[*].PolicyDocument.Statement[ "Fn::If"[1].Sid == 'ExactObservedGatewayEncryptionContext' ]."Fn::If"[1].Condition.StringEquals."kms:EncryptionContext:accountId".Ref == 'AWS::AccountId'
+    %roles.Properties.Policies[*].PolicyDocument.Statement[ "Fn::If"[1].Sid == 'ExactObservedGatewayEncryptionContext' ]."Fn::If"[1].Condition.StringEquals."kms:EncryptionContext:gatewayId"."Fn::Select"[0] == 1
+    %roles.Properties.Policies[*].PolicyDocument.Statement[ "Fn::If"[1].Sid == 'ExactObservedGatewayEncryptionContext' ]."Fn::If"[1].Condition.StringEquals."kms:EncryptionContext:gatewayId"."Fn::Select"[1]."Fn::Split"[0] == '/'
+    %roles.Properties.Policies[*].PolicyDocument.Statement[ "Fn::If"[1].Sid == 'ExactObservedGatewayEncryptionContext' ]."Fn::If"[1].Condition.StringEquals."kms:EncryptionContext:gatewayId"."Fn::Select"[1]."Fn::Split"[1].Ref == 'ExactGatewayArn'
+}
+rule exact_observed_target_data_context {
+    %roles.Properties.Policies[*].PolicyDocument.Statement[ "Fn::If"[1].Sid == 'ExactObservedTargetEncryptionContext' ]."Fn::If"[0] == 'Pinned'
+    %roles.Properties.Policies[*].PolicyDocument.Statement[ "Fn::If"[1].Sid == 'ExactObservedTargetEncryptionContext' ]."Fn::If"[1].Sid == 'ExactObservedTargetEncryptionContext'
+    %roles.Properties.Policies[*].PolicyDocument.Statement[ "Fn::If"[1].Sid == 'ExactObservedTargetEncryptionContext' ]."Fn::If"[1].Effect == 'Allow'
+    %roles.Properties.Policies[*].PolicyDocument.Statement[ "Fn::If"[1].Sid == 'ExactObservedTargetEncryptionContext' ]."Fn::If"[1].Action == ['kms:Decrypt', 'kms:GenerateDataKey']
+    %roles.Properties.Policies[*].PolicyDocument.Statement[ "Fn::If"[1].Sid == 'ExactObservedTargetEncryptionContext' ]."Fn::If"[1].Resource.Ref == 'PlatformEncryptionKeyArn'
+    %roles.Properties.Policies[*].PolicyDocument.Statement[ "Fn::If"[1].Sid == 'ExactObservedTargetEncryptionContext' ]."Fn::If"[1].Condition.StringEquals."aws:PrincipalAccount".Ref == 'AWS::AccountId'
+    %roles.Properties.Policies[*].PolicyDocument.Statement[ "Fn::If"[1].Sid == 'ExactObservedTargetEncryptionContext' ]."Fn::If"[1].Condition.StringEquals."kms:EncryptionContext:aws:bedrock-agentcore-gateway:arn".Ref == 'ExactGatewayArn'
+    %roles.Properties.Policies[*].PolicyDocument.Statement[ "Fn::If"[1].Sid == 'ExactObservedTargetEncryptionContext' ]."Fn::If"[1].Condition.StringLike !exists
+    %roles.Properties.Policies[*].PolicyDocument.Statement[ "Fn::If"[1].Sid == 'ExactObservedTargetEncryptionContext' ]."Fn::If"[1].Condition.StringEquals."kms:ViaService" !exists
+}
+rule only_catalog_models_in_final {
+    %roles.Properties.Policies[*].PolicyDocument.Statement[ "Fn::If"[1].Sid == 'OnlyCatalogProfiles' ]."Fn::If"[0] == 'Final'
+    %roles.Properties.Policies[*].PolicyDocument.Statement[ "Fn::If"[1].Sid == 'OnlyCatalogProfiles' ]."Fn::If"[1].Sid == 'OnlyCatalogProfiles'
+    %roles.Properties.Policies[*].PolicyDocument.Statement[ "Fn::If"[1].Sid == 'OnlyCatalogProfiles' ]."Fn::If"[1].Effect == 'Allow'
+    %roles.Properties.Policies[*].PolicyDocument.Statement[ "Fn::If"[1].Sid == 'OnlyCatalogProfiles' ]."Fn::If"[1].Action == ['bedrock:InvokeModel', 'bedrock:InvokeModelWithResponseStream']
+    %roles.Properties.Policies[*].PolicyDocument.Statement[ "Fn::If"[1].Sid == 'OnlyCatalogProfiles' ]."Fn::If"[1].Resource."Fn::Sub" == 'arn:${AWS::Partition}:bedrock:${AWS::Region}:${AWS::AccountId}:application-inference-profile/*'
+    %roles.Properties.Policies[*].PolicyDocument.Statement[ "Fn::If"[1].Sid == 'OnlyCatalogProfiles' ]."Fn::If"[1].Condition.StringEquals."aws:ResourceTag/aigp:component" == 'model-route'
+    %roles.Properties.Policies[*].PolicyDocument.Statement[ "Fn::If"[1].Sid == 'CatalogDestinationsThroughProfiles' ]."Fn::If"[0] == 'Final'
+    %roles.Properties.Policies[*].PolicyDocument.Statement[ "Fn::If"[1].Sid == 'CatalogDestinationsThroughProfiles' ]."Fn::If"[1].Sid == 'CatalogDestinationsThroughProfiles'
+    %roles.Properties.Policies[*].PolicyDocument.Statement[ "Fn::If"[1].Sid == 'CatalogDestinationsThroughProfiles' ]."Fn::If"[1].Action == ['bedrock:InvokeModel', 'bedrock:InvokeModelWithResponseStream']
+    %roles.Properties.Policies[*].PolicyDocument.Statement[ "Fn::If"[1].Sid == 'CatalogDestinationsThroughProfiles' ]."Fn::If"[1].Condition.ArnLike."bedrock:InferenceProfileArn"."Fn::Sub" == 'arn:${AWS::Partition}:bedrock:${AWS::Region}:${AWS::AccountId}:application-inference-profile/*'
+    %roles.Properties.Policies[*].PolicyDocument.Statement[ "Fn::If"[1].Sid == 'InferenceTargetModelDiscovery' ]."Fn::If"[0] == 'Final'
+    %roles.Properties.Policies[*].PolicyDocument.Statement[ "Fn::If"[1].Sid == 'InferenceTargetModelDiscovery' ]."Fn::If"[1].Sid == 'InferenceTargetModelDiscovery'
+    %roles.Properties.Policies[*].PolicyDocument.Statement[ "Fn::If"[1].Sid == 'InferenceTargetModelDiscovery' ]."Fn::If"[1].Action[*] in ['bedrock:ListFoundationModels', 'bedrock:ListInferenceProfiles', 'bedrock:ListProvisionedModelThroughputs', 'bedrock:ListCustomModelDeployments', 'bedrock:ListImportedModels', 'bedrock:ListMarketplaceModelEndpoints', 'bedrock:ListPromptRouters']
+}
+rule only_approved_tool_functions_in_final {
+    %roles.Properties.Policies[*].PolicyDocument.Statement[ "Fn::If"[1].Sid == 'OnlyApprovedToolFunctions' ]."Fn::If"[0] == 'Final'
+    %roles.Properties.Policies[*].PolicyDocument.Statement[ "Fn::If"[1].Sid == 'OnlyApprovedToolFunctions' ]."Fn::If"[1].Sid == 'OnlyApprovedToolFunctions'
+    %roles.Properties.Policies[*].PolicyDocument.Statement[ "Fn::If"[1].Sid == 'OnlyApprovedToolFunctions' ]."Fn::If"[1].Effect == 'Allow'
+    %roles.Properties.Policies[*].PolicyDocument.Statement[ "Fn::If"[1].Sid == 'OnlyApprovedToolFunctions' ]."Fn::If"[1].Action == ['lambda:InvokeFunction']
+    %roles.Properties.Policies[*].PolicyDocument.Statement[ "Fn::If"[1].Sid == 'OnlyApprovedToolFunctions' ]."Fn::If"[1].Resource."Fn::Sub" == 'arn:${AWS::Partition}:lambda:${AWS::Region}:${AWS::AccountId}:function:*'
+    %roles.Properties.Policies[*].PolicyDocument.Statement[ "Fn::If"[1].Sid == 'OnlyApprovedToolFunctions' ]."Fn::If"[1].Condition.StringEquals."aws:ResourceTag/aigp:component" == 'tool'
+    %roles.Properties.Policies[*].PolicyDocument.Statement[ "Fn::If"[1].Sid == 'IamOutboundExactGateway' ]."Fn::If"[0] == 'Final'
+    %roles.Properties.Policies[*].PolicyDocument.Statement[ "Fn::If"[1].Sid == 'IamOutboundExactGateway' ]."Fn::If"[1].Sid == 'IamOutboundExactGateway'
+    %roles.Properties.Policies[*].PolicyDocument.Statement[ "Fn::If"[1].Sid == 'IamOutboundExactGateway' ]."Fn::If"[1].Action == ['bedrock-agentcore:InvokeGateway']
+    %roles.Properties.Policies[*].PolicyDocument.Statement[ "Fn::If"[1].Sid == 'IamOutboundExactGateway' ]."Fn::If"[1].Resource.Ref == 'ExactGatewayArn'
+}

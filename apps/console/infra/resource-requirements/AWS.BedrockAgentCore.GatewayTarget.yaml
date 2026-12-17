@@ -1,0 +1,45 @@
+# AWS::BedrockAgentCore::GatewayTarget: resource requirements, non-IAM facts only (tools/resource_requirements.py, README.md).
+type: AWS::BedrockAgentCore::GatewayTarget
+async_states:
+- states:
+  - CREATING
+  refuses:
+  - delete
+  wait_seconds: 1800
+  evidence: CloudTrail, np hook-up attempt 5 (probe stack, dev stage service role aigp-np-stage-dev-StageServiceRole-*) 2026-11-11T02:58:10Z
+    DeleteGatewayTarget ValidationException on a target still CREATING during rollback; gone by 03:20:55Z (GetGatewayTarget
+    ResourceNotFoundException)
+key_property: GatewayIdentifier (the Gateway's KmsKeyArn)
+compatibility:
+- when: TargetConfiguration.Http
+  reference: GatewayIdentifier
+  referenced_type: AWS::BedrockAgentCore::Gateway
+  forbids:
+    ProtocolType: MCP
+  evidence: 'https://docs.aws.amazon.com/bedrock-agentcore/latest/devguide/gateway-target-http-runtime.html "AgentCore Runtime
+    targets can be added to gateways that don''t have a protocol type set. They cannot be added to MCP protocol type gateways."
+    (interceptors on these targets run in buffered mode only). np hook-up attempt 6 (2026-11-11): CreateGatewayTarget "HTTP
+    target configuration is not supported for gateways with MCP protocol type" on the kit RuntimeTarget; the hook-up Diagnose
+    step reported stack_failures 0 for that attempt because it read the deleted stack by name (the cleanup receipt dropped
+    the stack ID); it now keeps the stack ID.'
+- when: TargetConfiguration.Http.AgentcoreRuntime
+  reference: TargetConfiguration.Http.AgentcoreRuntime.Arn
+  referenced_type: AWS::BedrockAgentCore::Runtime
+  requires:
+  - AuthorizerConfiguration.CustomJWTAuthorizer.AllowedWorkloadConfiguration
+  evidence: 'https://docs.aws.amazon.com/bedrock-agentcore/latest/devguide/gateway-target-http-runtime.html "Enforcing traffic
+    through the gateway": an OAuth (JWT) Runtime sets allowedWorkloadConfiguration on its customJWTAuthorizer to the Gateway
+    (https://docs.aws.amazon.com/bedrock-agentcore/latest/devguide/runtime-oauth.html), so no caller bypasses the Gateway.
+    An IAM (SigV4) Runtime uses a resource-based policy instead; AIGP Runtimes are JWT.'
+- when: TargetConfiguration.Http.AgentcoreRuntime
+  reference: TargetConfiguration.Http.AgentcoreRuntime.Arn
+  referenced_type: AWS::BedrockAgentCore::Runtime
+  when_referenced: AuthorizerConfiguration.CustomJWTAuthorizer.AllowedWorkloadConfiguration
+  own_forbids:
+    CredentialProviderConfigurations.0.CredentialProviderType: JWT_PASSTHROUGH
+  evidence: 'np 2026-11-12 19:10: the probe kit Runtime target with JWT_PASSTHROUGH on a Runtime whose customJWTAuthorizer
+    allowedWorkloadConfiguration.hostingEnvironments is the Gateway answered 401 "Transaction token required": passthrough
+    forwards the caller''s token and never calls AgentCore Identity, so the request carries no workload identity chain
+    that includes the Gateway (https://docs.aws.amazon.com/bedrock-agentcore/latest/devguide/runtime-oauth.html
+    allowedWorkloadConfiguration). Use OAUTH CLIENT_CREDENTIALS, which Runtime targets support (token exchange they do
+    not: https://docs.aws.amazon.com/bedrock-agentcore/latest/devguide/gateway-outbound-auth.html).'

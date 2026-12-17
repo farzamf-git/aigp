@@ -1,0 +1,367 @@
+AWSTemplateFormatVersion: "2010-09-09"
+Description: >-
+  AIGP Control Gateway operator flow (T10.13). One Step Functions Standard workflow per change of a Gateway's
+  interceptors or its policy engine (attachment and mode, LOG_ONLY or ENFORCE): refuse a request naming any other
+  field, park its digest for two approvals (the preparer cannot approve), send GetGateway's current values with only
+  those fields changed, read the Gateway back, and restore the previous values if any other field differs. Its
+  execution role aigp-np-gateway-operator is the one role besides the deploy role the np boundary lets call
+  UpdateGateway, and only this state machine can assume it. An EventBridge rule on the CloudTrail UpdateGateway event
+  raises an alarm and a Control finding when any other principal calls it.
+Parameters:
+  AigpEnvironmentName:
+    Type: String
+    AllowedPattern: "^[a-z][a-z0-9]{1,7}$"
+    Description: The environment name (its data file name); every aigp-<environment>-* name and the aigp:environment tag here derive from it. host.py fills it when it plans the template.
+  CodeBucket:
+    Type: String
+    AllowedPattern: "^[a-z0-9][a-z0-9.-]{1,61}[a-z0-9]$"
+  CodeKey:
+    Type: String
+    # The hookup-task component artifact (build_bundle COMPONENT_ARTIFACTS: the Control flow tasks).
+    AllowedPattern: "^lambda/[a-f0-9]{64}\\.zip$"
+  CodeObjectVersion:
+    Type: String
+    AllowedPattern: "^(?!null$)[A-Za-z0-9._~+/=-]{1,1024}$"
+  PermissionsBoundaryArn:
+    Type: String
+    AllowedPattern: "^arn:aws[a-z-]*:iam::[0-9]{12}:policy/[A-Za-z0-9+=,.@_/-]{1,128}$"
+  GatewayExecutionRoleArn:
+    Type: String
+    AllowedPattern: "^arn:aws[a-z-]*:iam::[0-9]{12}:role/[A-Za-z0-9+=,.@_/-]{1,128}$"
+    Description: The Gateway's own role, which UpdateGateway sends back unchanged (RoleArn) and so passes.
+  ConsoleKeyArn:
+    Type: String
+    AllowedPattern: "^arn:aws:kms:[a-z0-9-]+:[0-9]{12}:key/[a-f0-9-]{36}$"
+  ConsoleStateTableName:
+    Type: String
+    AllowedPattern: "^[A-Za-z0-9_.-]{3,255}$"
+    Description: The Console state table (kinds gateway_operations and gateway_receipts written).
+  PlatformEncryptionKeyArn:
+    Type: String
+    AllowedPattern: "^arn:aws[a-z-]*:kms:[a-z0-9-]+:[0-9]{12}:key/[a-f0-9-]{36}$"
+    Description: The log groups' key (the platform key console.ConsoleKey, as provisioning-flow.yaml).
+  LogRetentionDays:
+    Type: Number
+    AllowedValues: [7, 30]
+  DataDeletionPolicy:
+    Type: String
+    AllowedValues: [Retain, Delete]
+Resources:
+  FlowLog:
+    Type: AWS::Logs::LogGroup
+    DeletionPolicy: !Ref DataDeletionPolicy
+    UpdateReplacePolicy: !Ref DataDeletionPolicy
+    Properties:
+      RetentionInDays: !Ref LogRetentionDays
+      KmsKeyId: !Ref PlatformEncryptionKeyArn
+      Tags:
+        - {Key: aigp:project, Value: AIGP}
+        - {Key: aigp:capability, Value: gateway-operator}
+        - {Key: aigp:managed-by, Value: cloudformation}
+  TaskLog:
+    Type: AWS::Logs::LogGroup
+    DeletionPolicy: !Ref DataDeletionPolicy
+    UpdateReplacePolicy: !Ref DataDeletionPolicy
+    Properties:
+      RetentionInDays: !Ref LogRetentionDays
+      KmsKeyId: !Ref PlatformEncryptionKeyArn
+      Tags:
+        - {Key: aigp:project, Value: AIGP}
+        - {Key: aigp:capability, Value: gateway-operator}
+        - {Key: aigp:managed-by, Value: cloudformation}
+  GatewayOperatorTaskRole:
+    Type: AWS::IAM::Role
+    Properties:
+      AssumeRolePolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Effect: Allow
+            Principal: {Service: lambda.amazonaws.com}
+            Action: sts:AssumeRole
+            Condition:
+              StringEquals:
+                aws:SourceAccount: !Ref AWS::AccountId
+      PermissionsBoundary: !Ref PermissionsBoundaryArn
+      Policies:
+        - PolicyName: GatewayOperatorTask
+      Tags:
+        - {Key: aigp:project, Value: AIGP}
+        - {Key: aigp:capability, Value: gateway-operator}
+        - {Key: aigp:managed-by, Value: cloudformation}
+  GatewayOperatorTaskFunction:
+    Type: AWS::Lambda::Function
+    Properties:
+      Runtime: python3.12
+      Architectures: [arm64]
+      Handler: aigp_console_api.onboarding.gateway_operator.handler
+      Role: !GetAtt GatewayOperatorTaskRole.Arn
+      Timeout: 30
+      MemorySize: 256
+      ReservedConcurrentExecutions: 2
+      TracingConfig: {Mode: Active}
+      Code:
+        S3Bucket: !Ref CodeBucket
+        S3Key: !Ref CodeKey
+        S3ObjectVersion: !Ref CodeObjectVersion
+      Environment:
+        Variables:
+          AIGP_CONSOLE_AUTH_MODE: oidc  # S4: every function packaging aigp_console_api (check_cfn A1)
+          AIGP_GATEWAY_OPERATOR_CONSOLE_STATE_TABLE: !Ref ConsoleStateTableName
+      LoggingConfig:
+        LogGroup: !Ref TaskLog
+        LogFormat: JSON
+        ApplicationLogLevel: WARN
+        SystemLogLevel: WARN
+      Tags:
+        - {Key: aigp:project, Value: AIGP}
+        - {Key: aigp:capability, Value: gateway-operator}
+        - {Key: aigp:managed-by, Value: cloudformation}
+  # The Gateway operator role: the state machine's execution role, so the state machine (and nothing else) calls
+  # GetGateway and UpdateGateway. The trust names this one state machine by ARN (aws:SourceArn); the np boundary's
+  # DenyGatewayUpdateOutsideFoundation names this role and the deploy role and denies UpdateGateway to every other.
+  GatewayOperatorRole:
+    Type: AWS::IAM::Role
+    Properties:
+      RoleName: !Sub "aigp-${AigpEnvironmentName}-gateway-operator"
+      AssumeRolePolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Effect: Allow
+            Principal: {Service: states.amazonaws.com}
+            Action: sts:AssumeRole
+            Condition:
+              StringEquals:
+                aws:SourceAccount: !Ref AWS::AccountId
+              ArnEquals:
+                aws:SourceArn: !Sub "arn:${AWS::Partition}:states:${AWS::Region}:${AWS::AccountId}:stateMachine:aigp-${AigpEnvironmentName}-gateway-operator"
+      PermissionsBoundary: !Ref PermissionsBoundaryArn
+      Policies:
+        - PolicyName: GatewayOperatorFlow
+      Tags:
+        - {Key: aigp:project, Value: AIGP}
+        - {Key: aigp:capability, Value: gateway-operator}
+        - {Key: aigp:managed-by, Value: cloudformation}
+  GatewayOperatorFlow:
+    Type: AWS::StepFunctions::StateMachine
+    Properties:
+      StateMachineName: !Sub "aigp-${AigpEnvironmentName}-gateway-operator"
+      StateMachineType: STANDARD
+      RoleArn: !GetAtt GatewayOperatorRole.Arn
+      TracingConfiguration: {Enabled: true}
+      LoggingConfiguration:
+        Level: ERROR
+        IncludeExecutionData: false
+        Destinations:
+          - CloudWatchLogsLogGroup: {LogGroupArn: !GetAtt FlowLog.Arn}
+      DefinitionSubstitutions:
+        TaskFunctionArn: !GetAtt GatewayOperatorTaskFunction.Arn
+      # DefinitionString, as provisioning-flow.yaml ("ResultPath": null is a null CloudFormation rejects). Notes:
+      # - The execution input is the request: {gateway_id, fields, prepared_by} (the Console route that starts it).
+      # - Approve waits on a task token for up to 7 days; the Controllers' approvals of the parked digest resume it.
+      # - Step Functions SDK calls take and return PascalCase members; UpdateGateway takes the Build step's whole
+      #   request whole, so every current field goes back. An aws-sdk Task needs Parameters (JSONPath), which cannot
+      #   pass a whole object, so UpdateGateway and SendPrevious are JSONata states with "Arguments" set to the request.
+      # - The read-back polls cap at 360 (one hour), under the 25,000 history-event limit.
+      DefinitionString: |
+        {
+          "Comment": "AIGP Control Gateway operator flow (T10.13): interceptors and policy engine through two approvals.",
+          "QueryLanguage": "JSONPath",
+          "TimeoutSeconds": 604800,
+          "StartAt": "Prepare",
+          "States": {
+            "Prepare": {
+              "Type": "Task",
+              "Resource": "arn:aws:states:::lambda:invoke",
+              "Parameters": {"FunctionName": "${TaskFunctionArn}", "Payload": {"step": "prepare", "input.$": "$"}},
+              "ResultSelector": {"request.$": "$.Payload.request", "digest.$": "$.Payload.digest"},
+              "ResultPath": "$.prepared",
+              "Catch": [{"ErrorEquals": ["States.ALL"], "ResultPath": "$.failure", "Next": "Failed"}],
+              "Next": "Approve"
+            },
+            "Approve": {
+              "Type": "Task",
+              "Resource": "arn:aws:states:::lambda:invoke.waitForTaskToken",
+              "Parameters": {
+                "FunctionName": "${TaskFunctionArn}",
+                "Payload": {"step": "park", "request.$": "$.prepared.request", "digest.$": "$.prepared.digest",
+                            "task_token.$": "$$.Task.Token"}
+              },
+              "TimeoutSeconds": 604800,
+              "ResultPath": "$.approval",
+              "Catch": [{"ErrorEquals": ["States.ALL"], "ResultPath": "$.failure", "Next": "Failed"}],
+              "Next": "CheckApprovals"
+            },
+            "CheckApprovals": {
+              "Type": "Task",
+              "Resource": "arn:aws:states:::lambda:invoke",
+              "Parameters": {"FunctionName": "${TaskFunctionArn}",
+                             "Payload": {"step": "approve", "request.$": "$.prepared.request", "approval.$": "$.approval"}},
+              "ResultSelector": {"approvers.$": "$.Payload.approvers"},
+              "ResultPath": "$.approved",
+              "Catch": [{"ErrorEquals": ["States.ALL"], "ResultPath": "$.failure", "Next": "Failed"}],
+              "Next": "GetCurrent"
+            },
+            "GetCurrent": {
+              "Type": "Task",
+              "Resource": "arn:aws:states:::aws-sdk:bedrockagentcorecontrol:getGateway",
+              "Parameters": {"GatewayIdentifier.$": "$.prepared.request.gateway_id"},
+              "ResultPath": "$.before",
+              "Catch": [{"ErrorEquals": ["States.ALL"], "ResultPath": "$.failure", "Next": "Failed"}],
+              "Next": "Build"
+            },
+            "Build": {
+              "Type": "Task",
+              "Resource": "arn:aws:states:::lambda:invoke",
+              "Parameters": {"FunctionName": "${TaskFunctionArn}",
+                             "Payload": {"step": "build", "request.$": "$.prepared.request", "current.$": "$.before"}},
+              "ResultSelector": {"update.$": "$.Payload.update"},
+              "ResultPath": "$.build",
+              "Catch": [{"ErrorEquals": ["States.ALL"], "ResultPath": "$.failure", "Next": "Failed"}],
+              "Next": "UpdateGateway"
+            },
+            "UpdateGateway": {
+              "Type": "Task",
+              "Resource": "arn:aws:states:::aws-sdk:bedrockagentcorecontrol:updateGateway",
+              "QueryLanguage": "JSONata",
+              "Arguments": "{% $states.input.build.update %}",
+              "Output": "{% $states.input %}",
+              "Catch": [{"ErrorEquals": ["States.ALL"], "Output": "{% $merge([$states.input, {'failure': $states.errorOutput}]) %}", "Next": "Failed"}],
+              "Next": "InitPolls"
+            },
+            "InitPolls": {"Type": "Pass", "Result": {"value": 0}, "ResultPath": "$.polls", "Next": "WaitUpdate"},
+            "WaitUpdate": {"Type": "Wait", "Seconds": 10, "Next": "ReadBack"},
+            "ReadBack": {
+              "Type": "Task",
+              "Resource": "arn:aws:states:::aws-sdk:bedrockagentcorecontrol:getGateway",
+              "Parameters": {"GatewayIdentifier.$": "$.prepared.request.gateway_id"},
+              "ResultPath": "$.after",
+              "Retry": [{"ErrorEquals": ["BedrockAgentCoreControl.ThrottlingException"], "IntervalSeconds": 5, "MaxAttempts": 3, "BackoffRate": 2}],
+              "Catch": [{"ErrorEquals": ["States.ALL"], "ResultPath": "$.failure", "Next": "Restore"}],
+              "Next": "CountPoll"
+            },
+            "CountPoll": {
+              "Type": "Pass",
+              "Parameters": {"value.$": "States.MathAdd($.polls.value, 1)"},
+              "ResultPath": "$.polls",
+              "Next": "UpdateSettled"
+            },
+            "UpdateSettled": {
+              "Type": "Choice",
+              "Choices": [
+                {"Variable": "$.polls.value", "NumericGreaterThan": 360, "Next": "Restore"},
+                {"Variable": "$.after.Status", "StringEquals": "UPDATING", "Next": "WaitUpdate"}
+              ],
+              "Default": "Verify"
+            },
+            "Verify": {
+              "Type": "Task",
+              "Resource": "arn:aws:states:::lambda:invoke",
+              "Parameters": {"FunctionName": "${TaskFunctionArn}",
+                             "Payload": {"step": "verify", "request.$": "$.prepared.request", "before.$": "$.before",
+                                         "after.$": "$.after", "approvers.$": "$.approved.approvers"}},
+              "ResultSelector": {"result.$": "$.Payload"},
+              "ResultPath": "$.verify",
+              "Catch": [{"ErrorEquals": ["States.ALL"], "ResultPath": "$.failure", "Next": "Restore"}],
+              "Next": "Clean"
+            },
+            "Clean": {
+              "Type": "Choice",
+              "Choices": [{"Variable": "$.verify.result.status", "StringEquals": "CLEAN", "Next": "Changed"}],
+              "Default": "Restore"
+            },
+            "Changed": {"Type": "Succeed"},
+            "Restore": {
+              "Type": "Task",
+              "Resource": "arn:aws:states:::lambda:invoke",
+              "Parameters": {"FunctionName": "${TaskFunctionArn}",
+                             "Payload": {"step": "build", "request.$": "$.prepared.request", "current.$": "$.before",
+                                         "restore": true}},
+              "ResultSelector": {"update.$": "$.Payload.update"},
+              "ResultPath": "$.restore",
+              "Catch": [{"ErrorEquals": ["States.ALL"], "ResultPath": "$.failure", "Next": "RestoreFailed"}],
+              "Next": "SendPrevious"
+            },
+            "SendPrevious": {
+              "Type": "Task",
+              "Resource": "arn:aws:states:::aws-sdk:bedrockagentcorecontrol:updateGateway",
+              "QueryLanguage": "JSONata",
+              "Arguments": "{% $states.input.restore.update %}",
+              "Output": "{% $states.input %}",
+              "Retry": [{"ErrorEquals": ["BedrockAgentCoreControl.ThrottlingException", "BedrockAgentCoreControl.ConflictException"],
+                         "IntervalSeconds": 10, "MaxAttempts": 6, "BackoffRate": 2}],
+              "Catch": [{"ErrorEquals": ["States.ALL"], "Output": "{% $merge([$states.input, {'failure': $states.errorOutput}]) %}", "Next": "RestoreFailed"}],
+              "Next": "Restored"
+            },
+            "Restored": {
+              "Type": "Pass",
+              "Parameters": {"Error": "OtherFieldChanged", "Cause": "the read-back differed from the request; the previous values were sent back"},
+              "ResultPath": "$.failure",
+              "Next": "Failed"
+            },
+            "RestoreFailed": {
+              "Type": "Pass",
+              "Parameters": {"Error": "RestoreFailed", "Cause": "the previous values could not be sent back: restore by hand from $.before"},
+              "ResultPath": "$.failure",
+              "Next": "Failed"
+            },
+            "Failed": {"Type": "Fail", "ErrorPath": "$.failure.Error", "CausePath": "$.failure.Cause"}
+          }
+        }
+  # Any UpdateGateway by a principal other than the operator role or the deploy role (aigp-np-live-check, which
+  # deploys aigp-np-gw-foundation): a Control finding (the task's finding step logs it) and the alarm below.
+  # Needs a CloudTrail trail with management events (EventBridge gets "AWS API Call via CloudTrail" events from it).
+  OtherPrincipalUpdateRule:
+    Type: AWS::Events::Rule
+    Properties:
+      Name: !Sub "aigp-${AigpEnvironmentName}-gateway-update-by-other-principal"
+      Description: UpdateGateway called by a principal other than the Gateway operator flow or the deploy role (T10.13).
+      State: ENABLED
+      EventPattern:
+        source: [aws.bedrock-agentcore]
+        detail-type: [AWS API Call via CloudTrail]
+        detail:
+          eventSource: [bedrock-agentcore.amazonaws.com]
+          eventName: [UpdateGateway]
+          $or:
+            - userIdentity:
+                sessionContext:
+                  sessionIssuer:
+                    arn:
+                      - anything-but:
+                          - !Sub "arn:${AWS::Partition}:iam::${AWS::AccountId}:role/aigp-${AigpEnvironmentName}-gateway-operator"
+                          - !Sub "arn:${AWS::Partition}:iam::${AWS::AccountId}:role/aigp-${AigpEnvironmentName}-live-check"
+            - userIdentity:
+                type: [{anything-but: [AssumedRole]}]
+      Targets:
+        - Arn: !GetAtt GatewayOperatorTaskFunction.Arn
+          Id: Finding
+          InputTransformer:
+            InputPathsMap: {detail: "$.detail"}
+            InputTemplate: '{"step": "finding", "event": {"detail": <detail>}}'
+  FindingInvokePermission:
+    Type: AWS::Lambda::Permission
+    Properties:
+      Action: lambda:InvokeFunction
+      FunctionName: !Ref GatewayOperatorTaskFunction
+      Principal: events.amazonaws.com
+      SourceAccount: !Ref AWS::AccountId
+      SourceArn: !GetAtt OtherPrincipalUpdateRule.Arn
+  OtherPrincipalUpdateAlarm:
+    Type: AWS::CloudWatch::Alarm
+    Properties:
+      AlarmDescription: UpdateGateway was called by a principal other than the Gateway operator flow or the deploy role.
+      Namespace: AWS/Events
+      MetricName: MatchedEvents
+      Dimensions: [{Name: RuleName, Value: !Sub "aigp-${AigpEnvironmentName}-gateway-update-by-other-principal"}]
+      Statistic: Sum
+      Period: 300
+      EvaluationPeriods: 1
+      DatapointsToAlarm: 1
+      Threshold: 1
+      ComparisonOperator: GreaterThanOrEqualToThreshold
+      TreatMissingData: notBreaching
+Outputs:
+  GatewayOperatorFlowArn:
+    Value: !Ref GatewayOperatorFlow
+  GatewayOperatorRoleArn:
+    Value: !GetAtt GatewayOperatorRole.Arn

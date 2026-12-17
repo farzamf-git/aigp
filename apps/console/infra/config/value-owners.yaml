@@ -1,0 +1,833 @@
+# Single-owner registry (owner rule, plan section 24.5, audit of 2026-11-11, build log 11 Nov 15:37): every policy
+# or live value has exactly ONE owner; every other place derives it or is pinned equal to it by a gate test.
+# Loader and scanner: apps/console/infra/tools/value_owners.py. Gate: tests/unit/test_value_owners.py.
+# Known copies are pinned in value-owners-baseline.yaml (ratchet: a new copy fails; a fixed copy fails until its
+# baseline line is removed). This file holds no values: the gate reads them from the owner (or, while the owner is
+# pending, from the `values` sources, which are then copies themselves).
+#
+# Per entry: id; category (the rule table below picks the one plane that may own it); plane; owner (path + key, or
+# `pending: true` for an owner-to-be that does not hold the value yet); values (where the gate reads the literal
+# when that is not the owner); scope (where to look; default both repositories); allowed (each other place that
+# may hold the value, with `derived` and the code that derives it, or `equality-test` and the test that pins it).
+# Paths: repository-relative; `onboarding-agent:` is the sibling checkout; `live-state:` is a live-state register
+# record (apps/console/infra/tools/live_state.py, never committed). Prose (*.md, *.html, docs/) is not scanned.
+version: "1"
+
+# The plane tenets (owner, 2026-11-11). A plane may own values only at these locations. The hub catalog is one
+# versioned owner (np-hub-v*.json, each version an immutable signed record): the highest version is active.
+planes:
+  Control:
+    owners: ["apps/console/infra/config/np-hub-v*.json", "production/hardening.toml", "apps/console/infra/guard/*",
+             "apps/console/infra/config/model-limits.yaml"]
+  Build:
+    owners: ["onboarding-agent:kit/*"]
+  Execution:
+    owners: ["apps/console/api/src/aigp_console_api/onboarding/*.py",
+             "sdk/runtime/src/agentic_harness/shared/identity/delegation/propagation.py"]
+  Console:
+    owners: ["apps/console/infra/config/roles.json"]
+  IAM-module:
+    owners: ["blueprints/delivery/iam/*"]
+  KMS-module:
+    owners: ["apps/console/infra/kms-access-matrix/*"]
+  live-state-register:
+    owners: ["live-state:*"]
+  # AWS Agent Registry (owner decision): one registry per CD stage; a record's status is the artifact's approval.
+  agent-registry:
+    owners: ["agent-registry:*"]
+  environment:
+    owners: ["apps/console/infra/config/np.toml"]
+  # Derived values have no own copy: the owner is the code that derives them.
+  derived:
+    owners: ["apps/console/infra/tools/*.py", "apps/console/api/src/*.py"]
+
+# Value category -> the one plane that owns it. The gate fails an entry whose plane differs.
+categories:
+  policy: Control             # budgets, model request shape and maxima, model IDs, fallback, stages, Guardrail, retention, denied actions, guard rules
+  edition-switch: Control     # the former hardening.toml values: key_mode, log retention, IAM analysis, hook-up window, deletion policy
+  kit-resource-name: Build
+  code-derived-name: Execution
+  persona-map: Console
+  permission-requirement: IAM-module
+  key-action: KMS-module
+  live-id: live-state-register  # every live ID, external ones too (Cognito pool ID, the do-not-delete set)
+  environment: environment      # account, Region, Gateway name, scopes: one np.toml key each
+  derived-route: derived
+  approval: agent-registry      # whether a release or artifact is approved: the registry record status, nowhere else
+
+entries:
+  # (1) Urgent: the approved request shape differs from what the agent sends (blocks Try the agent).
+  - id: model-request-shape
+    category: policy
+    plane: Control
+    what: The model request shape and its maxima (anthropic_version, max_tokens bound) the Gateway admits.
+    owner: {path: "apps/console/infra/config/np-hub-v*.json", versioned: true, key: model_request.max_tokens}
+    # The approved configuration and the agent derive these from the active Control bundle (#318); the owner's
+    # value is scanned for literal copies elsewhere.
+    values:
+      # Not min_max_tokens: that is the model's floor (model-answer-floor below), a different value.
+      - {path: "apps/console/infra/config/np-hub-v*.json", versioned: true, key: model_request.max_tokens, contexts: ['(?i)(?<!min_)max_?tokens\W{1,40}?(?:maximum\W{1,4})?{value}\b']}
+    allowed:
+      # The redacted register (live_state.py snapshot) records each signed bundle's model_request: a recording.
+      - {path: apps/console/api/tests/fixtures/np-register-snapshot.json, mechanism: derived, by: apps/console/infra/tools/live_state.py}
+
+  # DR32: each model's least max_tokens for the agent's JSON answer (thinking counts toward max_tokens). A model
+  # property, not hub policy: probe_kit.require_model_limits refuses a hub whose model_request.max_tokens is below it.
+  - id: model-answer-floor
+    category: policy
+    plane: Control
+    what: The per-model-family floor of model_request.max_tokens (np evidence, #409).
+    owner: {path: "apps/console/infra/config/model-limits.yaml", key: "models.*.min_max_tokens"}
+    values:
+      - {path: "apps/console/infra/config/model-limits.yaml", key: "models.*.min_max_tokens", contexts: ['(?i)min_max_tokens\W{1,40}?{value}\b']}
+
+  # The one tag and ownership policy (owner, 2026-11-12): required tags per resource class, the live check and the
+  # outside-stack teardown classes. host.py plan_tags, live_state.py (required_tags, stack-tags, refresh) and
+  # probe_kit.py derive from it; tests/unit/test_tag_policy.py pins the templates and the kit's tag values to it.
+  - id: tag-policy
+    category: policy
+    plane: Control
+    what: The required aigp:* tags per resource class, the live tag check and the teardown inventory classes.
+    owner: {path: apps/console/infra/guard/tag-policy.json}
+    scan: file
+
+  # (2) Urgent, security: the kit repository keeps its own, older and weaker, copy of AIGP's guard.
+  - id: guard-rules
+    category: policy
+    plane: Control
+    what: The Guard rules the hook-up preflight checks a use-case kit with.
+    owner: {path: apps/console/infra/guard/use-case-dedicated-services.guard}
+    scan: file
+
+  # (3) Urgent: routes are approved for dev only, so promotion breaks. Derived from kit names + the Control alias.
+  - id: approved-model-routes
+    category: derived-route
+    plane: derived
+    what: The Gateway model route names and targets per stage. host.py approved_configuration derives them from the
+      kit stages (ResourcePrefix) and the active hub's model_alias_pattern; no file holds them (PRs 318, 324).
+    owner: {path: apps/console/infra/tools/host.py}
+
+  - id: model-ids
+    category: policy
+    plane: Control
+    what: The catalog model IDs (primary, fallback); the embedding model is still the kit's copy.
+    scope: ["apps/*", "tests/*", "production/*", "onboarding-agent:*"]
+    owner: {path: "apps/console/infra/config/np-hub-v*.json", versioned: true, key: models.primary}
+    values:
+      - {path: "apps/console/infra/config/np-hub-v*.json", versioned: true, key: "models.*"}
+      - path: onboarding-agent:kit/manifest.yaml
+        key: stages.*.parameters.EmbeddingModelId
+    allowed:
+      # The kit holds only its own EmbeddingModelId (a value above); probe_kit.with_hub_models fills PrimaryModelId and
+      # SecondaryModelId from the published hub catalog and refuses a kit that names either.
+      - {path: "onboarding-agent:kit/manifest.yaml", mechanism: derived, by: apps/console/infra/tools/use_case_kit.py}
+      # The redacted register (live_state.py snapshot), rehearsal input only: a recording, not a choice.
+      - {path: apps/console/api/tests/fixtures/np-register-snapshot.json, mechanism: derived, by: apps/console/infra/tools/live_state.py}
+
+  # (5) Landed as agentic-harness #312 and onboarding-agent #15: the native Gateway fallback rule, from the hub.
+  - id: fallback-chain
+    category: policy
+    plane: Control
+    what: The Gateway model fallback (its trigger status codes and errors, first-byte timeout, circuit breaker).
+    owner: {path: "apps/console/infra/config/np-hub-v*.json", versioned: true, key: model_fallback.errors}
+    values:
+      - path: "apps/console/infra/config/np-hub-v*.json"
+        versioned: true
+        key: model_fallback.errors
+        contexts: ['{sequence}']
+      - path: "apps/console/infra/config/np-hub-v*.json"
+        versioned: true
+        key: model_fallback.status_codes
+        contexts: ['{sequence}']
+
+  # (6) Urgent: the np hook-up ran on template defaults; hardening.toml values must drive the stack-step parameters.
+  - id: hardening-stack-params
+    category: edition-switch
+    plane: Control
+    what: The edition's CloudFormation parameters (deletion policy, PITR, versioning, log retention, deletion protection).
+    owner: {path: production/hardening.toml, key: profiles.*.infra.*}
+    values:
+      - path: production/hardening.toml
+        key: profiles.*.infra.*
+        contexts:
+          - '\b{key}["'']?\s*[:=]\s*["'']?{value}["'']?(?![\w-])'
+          - '\b{key}:[ \t]*\n(?:[ \t]+[A-Za-z].*\n){0,4}?[ \t]+Default:[ \t]*["'']?{value}["'']?[ \t]*$'
+    allowed:
+      # The redacted register (live_state.py snapshot), rehearsal input only: a recording, not a choice.
+      - {path: apps/console/api/tests/fixtures/np-register-snapshot.json, mechanism: derived, by: apps/console/infra/tools/live_state.py}
+      # #821: console_siblings blocks when the Console runs the production profile's HardeningMode.
+      - {path: apps/console/infra/iam-catalog/preflight-modes.yaml, mechanism: equality-test, by: apps/console/api/tests/test_wiring_preflight.py}
+
+  - id: budget-caps
+    category: policy
+    plane: Control
+    what: Budget caps (the AWS Budgets backstop limit and threshold, the Gateway request and daily limits).
+    owner: {path: "apps/console/infra/config/np-hub-v*.json", versioned: true, key: aws_budgets_backstop.monthly_limit_usd}
+    values:
+      - {path: "apps/console/infra/config/np-hub-v*.json", versioned: true, key: aws_budgets_backstop.monthly_limit_usd,
+         contexts: ['MonthlyLimitUsd\W{1,8}{value}\b']}
+      - {path: "apps/console/infra/config/np-hub-v*.json", versioned: true, key: aws_budgets_backstop.action_threshold_percent,
+         contexts: ['ActionThreshold\w*\W{1,8}{value}\b']}
+      - {path: "apps/console/infra/config/np-hub-v*.json", versioned: true, key: gateway_budget.single_request_limit_usd,
+         contexts: ['single_request_limit\w*\W{1,8}{value}\b']}
+    allowed:
+      # The redacted register (live_state.py snapshot), rehearsal input only: a recording, not a choice.
+      - {path: apps/console/api/tests/fixtures/np-register-snapshot.json, mechanism: derived, by: apps/console/infra/tools/live_state.py}
+
+  - id: cognito-pool-id
+    category: live-id
+    plane: live-state-register
+    what: The shared AIGP Cognito user pool ID (external; live_state.py discover-pool records it, host.py derives
+      every pool parameter from the register, PR 323).
+    owner: {path: live-state:shared_identity.pool}
+    values:
+      # The X-11 drift snapshot still records the pool ID: the literal the gate looks for (a copy itself).
+      - path: apps/console/infra/config/shared-identity-snapshot.json
+        key: pool_id
+    allowed:
+      # The redacted register (live_state.py snapshot), rehearsal input only: a recording, not a choice.
+      - {path: apps/console/api/tests/fixtures/np-register-snapshot.json, mechanism: derived, by: apps/console/infra/tools/live_state.py}
+
+  - id: do-not-delete
+    category: live-id
+    plane: live-state-register
+    what: The do-not-delete set every teardown subtracts. One list since PR 323 (the X-11 file, host.py teardown_plan
+      reads it); the register does not hold it yet.
+    owner: {path: live-state:do_not_delete, pending: true}
+    values:
+      - path: apps/console/infra/config/shared-identity-do-not-delete.json
+        key: items.*.match
+        # Items templated on the register's pool ({pool_id}) are matched up to the placeholder.
+        extract: '([^{]*)(?:\{.*)?'
+        min_length: 24
+    allowed:
+      # A read-only capture of the deployed boundary and key policies (policy_snapshot.py refresh), not a choice.
+      - {path: apps/console/infra/config/np-policy-snapshot.json, mechanism: derived, by: apps/console/infra/tools/policy_snapshot.py}
+      # The redacted register (live_state.py snapshot), rehearsal input only: a recording, not a choice.
+      - {path: apps/console/api/tests/fixtures/np-register-snapshot.json, mechanism: derived, by: apps/console/infra/tools/live_state.py}
+
+  # np 2026-11-12 (hook-up attempt 9): the inputs file kept test call :2 after the producer stack published :3.
+  - id: test-call-function-version
+    category: live-id
+    plane: live-state-register
+    what: The test-call alias ARN (live, T1.4) the hook-up flow invokes; aigp-np-test-call's output is the one value.
+      host.py stack-inputs derives the np-hookup input from it, stack-step refuses a file value that differs, and
+      the deploy preflight refuses a Lambda version that no longer exists (naming this output).
+    # The stack-inputs file (build/live/batch-1/stack-inputs.json, never committed) holds a derived copy only.
+    owner: {path: live-state:stacks.aigp-np-test-call.outputs.TestCallFunctionArn}
+
+  - id: policy-engine-ref
+    category: live-id
+    plane: live-state-register
+    what: The Gateway's AgentCore policy engine ARN (aigp_np_gw_routes2 since the 15 Nov switch). The foundation stack's
+      output is the one value; role-final (PolicyEngineArn), the Console (GatewayPolicyEngineArn, AIGP_POLICY_ENGINE)
+      and the bootstrap receipt take it through from_outputs or rotate-receipt-engine, and the register records it.
+    owner: {path: live-state:stacks.aigp-np-gw-foundation.outputs.PolicyEngineArn}
+
+  - id: stage-registry-ref
+    category: live-id
+    plane: live-state-register
+    what: Each CD stage's AWS Agent Registry ARN (aigp-np-dev, -test, -prod). The agent-registry stack's outputs are the
+      one value; the Console and np-hookup (StageRegistryArns) take them through from_outputs, and the register maps
+      each to its stage by the aigp:stage tag (registries.*.stage).
+    owner: {path: live-state:stacks.aigp-np-agent-registry.outputs}
+
+  - id: stage-lists
+    category: policy
+    plane: Control
+    what: The CD stages of the hub (dev, test, prod) and their order.
+    scope: ["apps/*", "tests/*", "production/*", "onboarding-agent:*"]
+    owner: {path: "apps/console/infra/config/np-hub-v*.json", versioned: true, key: ci_cd.cd_stages}
+    values:
+      - path: "apps/console/infra/config/np-hub-v*.json"
+        versioned: true
+        key: ci_cd.cd_stages
+        contexts: ['{sequence}']
+    allowed:
+      - path: apps/console/infra/kms-access-matrix/use-case-key.UseCaseKey.yaml
+        mechanism: equality-test
+        by: tests/unit/test_kms_access_matrix.py
+      # One AWS Agent Registry per CD stage (Track A): its three registries are held equal to the hub's stages.
+      - path: apps/console/infra/templates/agent-registry.yaml
+        mechanism: equality-test
+        by: tests/unit/test_agent_registry_stack.py
+
+  - id: guardrail-definition
+    category: policy
+    plane: Control
+    what: The universal Guardrail settings (the prompt-attack filter strength; control-guardrail.yaml deploys them,
+      T10.2) and, until the kit hook-up moves, the kit Guardrail's (the blocked messages are still the template's).
+    owner: {path: "apps/console/infra/config/np-hub-v*.json", versioned: true, key: guardrail.prompt_attack_input_strength}
+    values:
+      - {path: "apps/console/infra/config/np-hub-v*.json", versioned: true, key: guardrail.prompt_attack_input_strength,
+         contexts: ['PROMPT_ATTACK[^\n]{0,40}InputStrength\W{1,4}{value}\b',
+                    'GuardrailPromptAttackStrength:[ \t]*\n(?:[ \t]+[A-Za-z].*\n){0,4}?[ \t]+Default:[ \t]*{value}\b']}
+      - path: apps/console/infra/templates/use-case-dedicated-services.yaml
+        key: Resources.Guardrail.Properties.BlockedInputMessaging
+      - path: apps/console/infra/templates/use-case-dedicated-services.yaml
+        key: Resources.Guardrail.Properties.BlockedOutputsMessaging
+
+  - id: persona-group-map
+    category: persona-map
+    plane: Console
+    what: Which Cognito group is which Console persona (already conflicting on "admin").
+    owner: {path: apps/console/infra/config/roles.json, key: role_actions.@keys}
+    values:
+      - path: apps/console/infra/config/roles.json
+        key: role_actions.@keys
+        contexts:
+          - 'console_groups:\s*\[[^\]\n]*\b{value}\b'
+          - '["'']{value}["'']\s*:\s*["''][a-z-]+["'']'
+
+  - id: retention-days
+    category: policy
+    plane: Control
+    what: Memory and data retention in days.
+    owner: {path: "apps/console/infra/config/np-hub-v*.json", versioned: true, key: retention_days}
+    values:
+      - path: "apps/console/infra/config/np-hub-v*.json"
+        versioned: true
+        key: retention_days
+        contexts:
+          - '(?i)\b(?:retention_days|eventExpiryDuration|MemoryExpiryDays)["'']?\s*[:=]\s*["'']?{value}\b'
+          - '\bMemoryExpiryDays:[ \t]*\n(?:[ \t]+[A-Za-z].*\n){0,4}?[ \t]+Default:[ \t]*{value}\b'
+
+  - id: denied-iam-actions
+    category: policy
+    plane: Control
+    what: IAM actions no use-case kit may hold (also the permissions boundary's deny list).
+    owner: {path: "apps/console/infra/config/np-hub-v*.json", versioned: true, key: denied_iam_actions}
+    values:
+      - path: "apps/console/infra/config/np-hub-v*.json"
+        versioned: true
+        key: denied_iam_actions
+        contexts: ['(?is)(?:deny|denied|NotAction)[^\n]*(?:\n[^\n]*){0,20}?["''\s\[,-]{value}["''\s\],]']
+    allowed:
+      # A read-only capture of the deployed boundary and key policies (policy_snapshot.py refresh), not a choice.
+      - {path: apps/console/infra/config/np-policy-snapshot.json, mechanism: derived, by: apps/console/infra/tools/policy_snapshot.py}
+
+  - id: probe-runtime-name
+    category: kit-resource-name
+    plane: Build
+    what: The probe kit's Runtime target and role name (probe-runtime = the kit's ResourcePrefix + "-runtime").
+    owner: {path: onboarding-agent:kit/runtime-target.yaml}
+    values:
+      - path: apps/console/infra/config/np-approved-configuration.json
+        key: client.tools.*[route_kind=a2a].target_id
+    allowed:
+      # The redacted register (live_state.py snapshot), rehearsal input only: a recording, not a choice.
+      - {path: apps/console/api/tests/fixtures/np-register-snapshot.json, mechanism: derived, by: apps/console/infra/tools/live_state.py}
+
+  - id: stage-stack-names
+    category: code-derived-name
+    plane: Execution
+    what: The hook-up stage stack names (aigp-hookup-<use case>-<stage>); host.py and np_acceptance derive them
+      through live_state.stage_stacks from the flow's rule and the hub's CD stages; no file holds them (PR 327).
+    owner: {path: apps/console/api/src/aigp_console_api/onboarding/hookup_lambda.py}
+
+  - id: key-mode
+    category: edition-switch
+    plane: Control
+    what: The key mode (one key per use case; rotation per edition).
+    owner: {path: production/hardening.toml, key: profiles.*.platform.key_mode}
+    allowed:
+      # The type that names the allowed modes, and the contracts generated from it; not a choice of mode.
+      - {path: sdk/runtime/src/agentic_harness/core/control_bundle.py, mechanism: derived, by: production/hardening.toml}
+      - {path: apps/console/api/openapi.json, mechanism: derived, by: apps/console/api/src/aigp_console_api/openapi.py}
+      - {path: apps/console/docs/wire-inventory.json, mechanism: derived, by: apps/console/api/src/aigp_console_api/wire_contract.py}
+      - {path: apps/console/web/src/contracts.generated.ts, mechanism: derived, by: apps/console/api/src/aigp_console_api/wire_contract.py}
+    values:
+      - path: production/hardening.toml
+        key: profiles.*.platform.key_mode
+        contexts: ['["'']{value}["'']']
+
+  - id: gateway-name-scopes
+    category: environment
+    plane: environment
+    what: The np Gateway name. The np OAuth scopes have one owner each, no np.toml copy (PRs 590 to 593). The scope
+      names are the token catalog's platform_scopes (token-catalog/aigp-tokens.yaml, T4.2), the resource server is
+      np.toml identity_stack.ResourceServerIdentifier. Readers derive them, iam_render.py in the templates and
+      host.py platform_scope for the Gateway foundation's GatewayScope and ConsoleScope and the approved configuration.
+    owner: {path: apps/console/infra/config/np.toml, key: gateway.name}
+    values:
+      - path: apps/console/infra/config/np.toml
+        key: gateway.name
+        contexts: ['["''=:\s]{value}["''\s,]']
+    allowed:
+      # A read-only capture of the deployed boundary and key policies (policy_snapshot.py refresh), not a choice.
+      - {path: apps/console/infra/config/np-policy-snapshot.json, mechanism: derived, by: apps/console/infra/tools/policy_snapshot.py}
+      # The redacted register (live_state.py snapshot), rehearsal input only: a recording, not a choice.
+      - {path: apps/console/api/tests/fixtures/np-register-snapshot.json, mechanism: derived, by: apps/console/infra/tools/live_state.py}
+
+  - id: iam-permission-actions
+    category: permission-requirement
+    plane: IAM-module
+    what: Role IAM action lists outside the IAM module (templates are pinned to it by the IAM catalog gate).
+    owner: {path: blueprints/delivery/iam/manifests/harness-permissions.yaml, key: requirements.*.actions}
+    scope: ["apps/console/infra/config/np.toml", "apps/console/infra/config/live-batches/*",
+            "apps/console/infra/tools/*", "onboarding-agent:kit/*"]
+    allowed:
+      - path: apps/console/infra/templates/*
+        mechanism: equality-test
+        by: tests/unit/test_aigp_iam_catalog.py
+      - path: apps/console/infra/iam-catalog/*
+        mechanism: equality-test
+        by: tests/unit/test_aigp_iam_catalog.py
+
+  - id: deploy-time-permission-actions
+    category: permission-requirement
+    plane: IAM-module
+    what: The deploy-time IAM actions per CloudFormation resource type (registry handlers; #326 moved them here).
+    owner: {path: "blueprints/delivery/iam/manifests/deploy-time/AWS.*.yaml", key: deploy.*}
+    # resource-requirements keeps only non-IAM facts; tools/permissions.py reads the lists from the owner.
+    scope: ["apps/console/infra/resource-requirements/*"]
+
+  - id: resource-type-key-actions
+    category: key-action
+    plane: KMS-module
+    what: The key actions per CloudFormation resource type (registry kms actions; #326 moved them here).
+    owner: {path: apps/console/infra/kms-access-matrix/references/resource-type-key-actions.yaml, key: types.*.registry.*}
+    scope: ["apps/console/infra/resource-requirements/*", "blueprints/delivery/iam/manifests/deploy-time/AWS.*"]
+
+  - id: kms-key-actions
+    category: key-action
+    plane: KMS-module
+    what: Key action lists outside the KMS access matrix (key policies are pinned to it by the KMS matrix gate).
+    owner: {path: "apps/console/infra/kms-access-matrix/*.yaml", key: rows.*.operations}
+    scope: ["apps/console/infra/config/np.toml", "apps/console/infra/config/live-batches/*",
+            "apps/console/infra/tools/*", "onboarding-agent:kit/*"]
+    allowed:
+      - path: apps/console/infra/templates/*
+        mechanism: equality-test
+        by: tests/unit/test_kms_access_matrix.py
+
+  - id: account-region
+    category: environment
+    plane: environment
+    what: The np account and Region (the live batches pass them as literals).
+    owner: {path: apps/console/infra/config/np.toml, key: account}
+    values:
+      - path: apps/console/infra/config/np.toml
+        key: account
+      - path: apps/console/infra/config/np.toml
+        key: region
+        # DR22: a CLI --region default and a region_name literal are copies too (tools read np.toml's region).
+        contexts: ['--region["'']?\s*[,=]?\s*["'']?{value}\b', '\b(?:default|region_name)\s*=\s*["'']{value}["'']']
+    allowed:
+      # A read-only capture of the deployed boundary and key policies (policy_snapshot.py refresh), not a choice.
+      - {path: apps/console/infra/config/np-policy-snapshot.json, mechanism: derived, by: apps/console/infra/tools/policy_snapshot.py}
+      # The redacted register (live_state.py snapshot), rehearsal input only: a recording, not a choice.
+      - {path: apps/console/api/tests/fixtures/np-register-snapshot.json, mechanism: derived, by: apps/console/infra/tools/live_state.py}
+
+  # T9.8 (DR22): any 12-digit account ID, bare or in an ARN, is a copy outside its owners: np.toml, the live-state
+  # register (never committed) and the evidence below. The all-zero placeholder is not an account.
+  - id: account-literals
+    category: environment
+    plane: environment
+    what: Any account ID or account-qualified ARN literal (np or any other account); code reads np.toml or the register.
+    owner: {path: apps/console/infra/config/np.toml, key: account}
+    scan: shape
+    pattern: '(?<![\w.-])(?!0{12})\d{12}(?![\w-])'
+    allowed:
+      - {path: apps/console/infra/config/np-policy-snapshot.json, mechanism: derived, by: apps/console/infra/tools/policy_snapshot.py}
+      - {path: apps/console/api/tests/fixtures/np-register-snapshot.json, mechanism: derived, by: apps/console/infra/tools/live_state.py}
+      # Calibration receipts: the denials one live calibration run recorded (evidence, not a choice).
+      - {path: "apps/console/infra/iam-catalog/calibration/*.json", mechanism: derived, by: apps/console/infra/tools/deploy_preflight.py}
+      # The do-not-delete set (entry do-not-delete): a live-state value whose register owner is pending.
+      - {path: apps/console/infra/config/shared-identity-do-not-delete.json, mechanism: derived, by: apps/console/infra/tools/host.py}
+      # The public export's placeholder account (the live one is read from np.toml by find_from).
+      - {path: tools/public-export.toml, mechanism: derived, by: tools/export_public.py}
+      # The new-environment template's placeholder account (111122223333), never a live one; environments.py reads its keys.
+      - {path: apps/console/infra/config/example.toml, mechanism: derived, by: apps/console/infra/tools/environments.py}
+
+  # DR22: the np live-check role name and the np stack names a CLI names. np.toml owns both; the live batches
+  # write {stacks.<key>} (live_runner.batch_argument), probe_kit and permissions read [live_runner].
+  - id: np-live-check-role
+    category: environment
+    plane: environment
+    what: The np live-check role (and its profile) name, held in code as a constant.
+    owner: {path: apps/console/infra/config/np.toml, key: live_runner.live_check_role}
+    scope: ["apps/*", "sdk/*", "tools/*", "onboarding-agent:*"]
+    values:
+      - path: apps/console/infra/config/np.toml
+        key: live_runner.live_check_role
+        contexts: ['^\s*[A-Z][A-Z0-9_]*\s*(?::\s*\w+\s*)?=\s*["'']{value}["'']']
+
+  - id: np-stack-names
+    category: environment
+    plane: environment
+    what: The np stack names a command passes as --stack (np.toml [stacks]).
+    owner: {path: apps/console/infra/config/np.toml, key: stacks.*}
+    values:
+      - path: apps/console/infra/config/np.toml
+        key: stacks.*
+        contexts: ['--stack["'']?\s*[,=]?\s*["'']?{value}\b']
+
+  # 2026-11-14 owner audit: the kit commit pin, the current hub version and the policy engine mode had copies.
+  - id: kit-commit-pin
+    category: live-id  # the record in the Console state DB, as the register reads it
+    plane: live-state-register
+    what: The use-case kit commit (T8.5c). The approved use_cases record's kit.commit in the Console state DB owns it;
+      live_state.local_pins reads the record, and readers with no AWS (tools/land.sh, value_owners.roots,
+      use_case_kit.reference_kit) read the register snapshot's record (live_state.snapshot_kit_commit). A new pin is a
+      record version, then live_state.py refresh and snapshot; np.toml [[use_cases]] kit.commit is only the bootstrap
+      seed (use_case_kit.py seed-use-cases) and no reader takes it.
+    owner: {path: "live-state:use_cases.*.kit_commit"}
+    values:
+      # The redacted register (live_state.py snapshot): the record as refresh read it, the no-AWS readers' source.
+      - path: apps/console/api/tests/fixtures/np-register-snapshot.json
+        key: use_cases.*.kit_commit
+    allowed:
+      # The redacted register (live_state.py snapshot) also records the pin under kit_pins: a recording, not a choice.
+      - {path: apps/console/api/tests/fixtures/np-register-snapshot.json, mechanism: derived, by: apps/console/infra/tools/live_state.py}
+      # The bootstrap seed the first record version is written from (seed-use-cases), not a reader's source.
+      - {path: apps/console/infra/config/np.toml, mechanism: derived, by: apps/console/infra/tools/use_case_kit.py}
+
+  - id: hub-head-version
+    category: environment
+    plane: environment
+    what: Which hub version's rules are current (np.toml [np_acceptance] hub_file, PR 468). The published head may be a
+      later version with the same rules (an edition flip re-publishes them); live_state.py versions row hub-file
+      checks the two rules digests. A test that needs the number reads it from that file, never a literal.
+    owner: {path: apps/console/infra/config/np.toml, key: np_acceptance.hub_file}
+    # Not the kit: its control_bundle_ref is its own content pin (use_case_kit.require_kit_bundle_content), which
+    # stays while the head moves with the same rules.
+    scope: ["apps/*", "tests/*", "sdk/*", "production/*", "tools/*", "blueprints/*"]
+    values:
+      - path: apps/console/infra/config/np.toml
+        key: np_acceptance.hub_file
+        extract: '.*np-hub-v(\d+)\.json'
+        contexts: ['hub:np@{value}\b', 'np-hub-v{value}\.json']
+    allowed:
+      # The redacted register (live_state.py snapshot), rehearsal input only: a recording, not a choice.
+      - {path: apps/console/api/tests/fixtures/np-register-snapshot.json, mechanism: derived, by: apps/console/infra/tools/live_state.py}
+
+  - id: policy-engine-mode
+    category: edition-switch
+    plane: Control
+    what: The Gateway policy engine mode (LOG_ONLY or ENFORCE) of each edition; hardening.toml seeds it and the
+      signed bundle's edition owns it from hub-publish on.
+    owner: {path: production/hardening.toml, key: profiles.*.platform.policy_engine_mode}
+    values:
+      - path: production/hardening.toml
+        key: profiles.*.platform.policy_engine_mode
+        contexts: ['PolicyEngineMode["'']?\s*[:=]\s*["'']?{value}\b']
+    allowed:
+      # The environment's declared override, applied into the signed edition by use_case_kit.edition_with_overrides.
+      - {path: apps/console/infra/config/np.toml, mechanism: derived, by: apps/console/infra/tools/use_case_kit.py}
+      # The redacted register (live_state.py snapshot), rehearsal input only: a recording, not a choice.
+      - {path: apps/console/api/tests/fixtures/np-register-snapshot.json, mechanism: derived, by: apps/console/infra/tools/live_state.py}
+
+  - id: use-case-approvers
+    category: edition-switch
+    plane: Control
+    what: How many distinct Admins approve a use-case registry version (T8.5); owner 2026-12-07 "one admin is enough"
+      sets 1 in demo (the preparer may approve, recorded "single-approver (demo)") and 2 in production. The Console
+      reads it by name (use_case_registry.required_approvers); an unreadable value means 2.
+    owner: {path: production/hardening.toml, key: profiles.*.platform.use_case_approvers}
+    values:
+      - path: production/hardening.toml
+        key: profiles.*.platform.use_case_approvers
+        contexts: ['use_case_approvers["'']?\s*[:=]\s*["'']?{value}\b']
+
+  - id: envelope-headers
+    category: code-derived-name
+    plane: Execution
+    what: The request envelope every Runtime allowlist and Gateway target forwards (policy session, user, client
+      and job IDs, traceparent, baggage); the kit templates and DR21 preflight import ENVELOPE_HEADERS.
+    owner: {path: sdk/runtime/src/agentic_harness/shared/identity/delegation/propagation.py, key: ENVELOPE_HEADERS}
+    values:
+      - path: sdk/runtime/src/agentic_harness/shared/identity/delegation/propagation.py
+        key: ENVELOPE_HEADERS
+        # The four AIGP custom headers; the W3C names (traceparent, baggage) alone are too common to mean a copy.
+        min_length: 12
+    allowed:
+      # CloudFormation cannot import the constant; the kit preflight (use_case_kit.envelope_gaps) refuses a template
+      # whose Runtime allowlist or Gateway target lacks any ENVELOPE_HEADERS entry.
+      - {path: apps/console/infra/templates/use-case-dedicated-services.yaml, mechanism: equality-test, by: apps/console/infra/tools/use_case_kit.py}
+      - {path: tests/fixtures/kit-names/runtime-target.yaml, mechanism: equality-test, by: apps/console/infra/tools/use_case_kit.py}
+      # "*:" is any use case kit checkout (onboarding-agent, sample2, ...): each holds the same templates.
+      - {path: "*:kit/aigp/use-case-dedicated-services.yaml", mechanism: equality-test, by: apps/console/infra/tools/use_case_kit.py}
+      - {path: "*:kit/runtime-target.yaml", mechanism: equality-test, by: apps/console/infra/tools/use_case_kit.py}
+
+  - id: registry-approval
+    category: approval
+    plane: agent-registry
+    what: Whether a release or artifact (agent, MCP tool, skill, AIGP agent) is approved. The Control approver moves the
+      Build-submitted record to APPROVED (qualification.py AgentRegistryReleases.decide), through a release or directly
+      (POST /v1/control/registry/records/approve|reject, no release needed); AIGP's DynamoDB release record keeps the
+      evidence (digests, approvers, reasons) and the registry record ids, never an approval of its own. The direct
+      path's audit is the record's statusReason (approver and reason) and CloudTrail.
+    owner: {path: "agent-registry:<stage registry>/records/*.status"}
+    allowed:
+      # The release stage "approved" is written only after the registry approval call returned, as evidence of it.
+      - {path: apps/console/api/src/aigp_console_api/qualification.py, mechanism: derived, by: apps/console/api/src/aigp_console_api/qualification.py}
+      # aigp promote reads the source record's status (APPROVED) before it copies the record to the next stage.
+      - {path: apps/console/infra/tools/use_case_kit.py, mechanism: derived, by: apps/console/infra/tools/use_case_kit.py}
+
+  # T8.7: the hub content a kit pin does not cover (edition, model request limits, Guardrail pin, budgets, caps);
+  # the Gateway enforces each from the head per client. Code-owned: no literal to scan.
+  - id: kit-pin-exclusions
+    category: derived-route
+    plane: derived
+    what: NOT_PINNED, the bundle fields kit_content_digests drops before a kit pin is compared. Readers
+      use_case_kit.require_kit_bundle_content and use-case-bundle (through kit_content_digests); live_state.py
+      versions row kit-hub compares model_request, the one excluded field whose image copy can go stale.
+    owner: {path: apps/console/infra/tools/use_case_kit.py}  # the NOT_PINNED constant (a dict of field names)
+  - id: use-case-key-approval
+    category: live-id
+    plane: live-state-register
+    what: Which KMS key a use case's kit may use (decision 14, no hub publish per use case). The key stack output
+      (stacks.<key stack>.outputs.UseCaseKeyArn) and the key's own aigp:use-case-ref tag own it. Readers the hook-up
+      key rule (hookup_lambda.use_case_key_check, ListResourceTags, fail closed), use_case_kit.with_use_case_key
+      (stage parameters) and the Console catalog lookups (RecordReader.key_arns). The hub's keys_storage.kms_key_arns
+      holds only the platform key (use_case_kit.py hub publish).
+    owner: {path: live-state:stacks}
+
+  - id: use-case-key-tag
+    category: key-action
+    plane: KMS-module
+    what: The use-case key's aigp:component tag value, which the tag-bound key grants (TaskRole DoctorMemoryKey,
+      ConsoleApiRole UseCaseCatalogKeyLookups) match. The matrix file holds it once (tags, YAML anchor); its rows alias
+      it, use-case-key.yaml renders it (the Aigp::KeyTag marker, iam_render.py) and
+      test_kms_access_matrix.py reads it from the file.
+    owner: {path: apps/console/infra/kms-access-matrix/use-case-key.UseCaseKey.yaml, key: "tags.aigp:component"}
+    values:
+      - path: apps/console/infra/kms-access-matrix/use-case-key.UseCaseKey.yaml
+        key: "tags.aigp:component"
+        contexts: ['aigp:component[^\w\n]{1,6}{value}(?![\w-])']
+    allowed:
+      - {path: apps/console/infra/config/np-policy-snapshot.json, mechanism: derived, by: apps/console/infra/tools/policy_snapshot.py}
+      - {path: apps/console/api/tests/fixtures/np-register-snapshot.json, mechanism: derived, by: apps/console/infra/tools/live_state.py}
+
+# T2.6: every registry declares its lifecycle here, one row each (the Registries table of the structural-fixes
+# proposal): how its rows, records or files are created, updated, deleted and pruned, and how old one may get.
+# value_owners.py loads the rows (a row without a lifecycle field fails the gate); live_state.py versions, and so
+# aigp doctor, reports each tracked `files` match older than max_age as EXPIRED with its refresh and prune text.
+# Nothing deletes automatically. Retention periods are owned by evidence-retention.yaml: a prune that names
+# `evidence-retention:<kind>` follows that rule (the gate checks the kind exists), never a copy of its days.
+# max_age: <n>h, <n>d or never; age is the file's last commit. versioned: the highest version is active, never expired.
+registries:
+  - id: use-cases
+    plane: Control
+    what: The use-case registry, ConsoleStateTable kinds use_cases (approved heads) and use-case-versions (every version, T8.5).
+      Writer use_case_registry.py (Console API); readers the Console routes (try-agent, catalog lookups, wiring
+      preflight), use_case_kit.py and live_state.py refresh (use_case_snapshot into register use_cases).
+    create: once from np.toml [[use_cases]] by use_case_kit.py seed-use-cases; then an Admin prepares in the Console (POST /v1/admin/use-cases).
+    update: a second Admin approves a pending version (the preparer cannot); the approval writes the head, the version and its scopes in one transaction.
+    delete: never; a retired use case keeps its versions.
+    prune: evidence-retention:approvals-and-drafts
+    max_age: never  # live DynamoDB: every reader reads the record on each call
+  - id: binding-receipts
+    plane: Control
+    what: The binding read-back receipts (T8.13b), ConsoleStateTable kind binding_receipts keyed <use-case>@<version>.
+      Writer provisioning_lambda.py read_back (the Control provisioning flow); a PROVISIONED receipt marks that record
+      version's binding provisioned.
+    create: one per provisioning run, when its stack reaches CREATE_COMPLETE or UPDATE_COMPLETE.
+    update: a rerun of the same record version rewrites it with its own read-back.
+    delete: never; a retired use case keeps its receipts.
+    prune: evidence-retention:receipts
+    max_age: never  # live DynamoDB evidence, read per record version
+  - id: ci-impact
+    plane: Shared
+    what: The ci-impact map (build/ci-impact-map.json.gz) that narrows the gate to the tests a change affects.
+    create: tools/ci_trace.py build on a clean tree (land.sh map); build/ is gitignored, each clone builds its own.
+    update: rebuilt per main commit; tools/ci-impact.toml rules and the test durations are edited by hand.
+    delete: a deleted test drops out of the durations (ci_impact.py).
+    prune: the next build replaces the map; a map whose commit is not an ancestor of HEAD is ignored.
+    max_age: never  # validity is commit ancestry (ci_impact.py), not age
+  - id: register
+    plane: Shared
+    what: The live-state register, build/live/<environment>/live-state.json (live_state.py).
+    create: live_state.py refresh --environment <env>, read-only AWS calls as the live-check role.
+    update: host.py refreshes it before each live-check step, before up and after deploys; tools add records with a version check
+      (host.py web and web-rollback write web.console, T1.7). A round's planning pass reuses a refresh up to np.toml
+      live_runner.register_reuse_minutes old, never past preflight_reuse_minutes (host.register_reuse_window).
+    delete: by hand (the file is local state); the next refresh rebuilds it.
+    prune: evidence-retention:register-history
+    max_age: 12h  # Register.require raises Stale past it (live_state.DEFAULT_MAX_AGE, pinned equal by test_value_owners.py)
+  - id: stage-registries
+    plane: Control
+    what: The AWS Agent Registry stage registries (aigp-np-dev, -test, -prod) and their records.
+    create: registries by step np-agent-registry (manual approval); records by use_case_kit.py hookup-request and register-aigp-agents.
+    update: a record is updated only when its content changes; publish_kit_records skips an APPROVED record whose content
+      is unchanged, so it keeps its approval. Control approves or rejects; aigp promote submits approved records to the next stage.
+    delete: a retired release moves its records to DEPRECATED (qualification.py); the registries are retained with their stack.
+    prune: evidence-retention:approvals-and-drafts
+    max_age: never  # live AWS: the gate, approval and promotion read the records on every call
+  - id: iam
+    plane: Control
+    what: The IAM catalog (iam-catalog/aigp-iam.yaml) and its generated service reference.
+    create: by hand; service-reference.json by resource_types.py --refresh, deploy-time manifests by permissions.py refresh --write.
+    update: by PR; the service reference when it passes max_age.
+    delete: a baseline line goes once its finding closes; a stale exception row fails its test.
+    prune: a row goes in the PR that removes the last call needing it.
+    max_age: 30d
+    files: apps/console/infra/iam-catalog/service-reference.json
+    refresh: uv run --no-sync python apps/console/infra/tools/resource_types.py --refresh
+  - id: kms
+    plane: Control
+    what: The KMS access matrix (kms-access-matrix/*.yaml), one file per key.
+    create: a PR adds a row before the live check when a new caller or resource needs a key.
+    update: by PR, the row with its role-side statement and key policy; the matrix test fails until they match.
+    delete: the row and its template statement go in one PR; a key file with no template key fails.
+    prune: a row goes in the PR that removes its caller.
+    max_age: never
+  - id: tags
+    plane: Control
+    what: The tag policy (guard/tag-policy.json).
+    create: by hand; a new template fails test_tag_policy.py until it is listed.
+    update: by PR.
+    delete: a resource class goes in the PR that removes its last resource.
+    prune: one file, no rows age.
+    max_age: never
+  - id: reqs
+    plane: Control
+    what: The resource requirements, one file per resource type, with async-hops.yaml and create-time-only.yaml.
+    create: by hand; a gate test asks for the file when a new type appears.
+    update: by PR.
+    delete: a type file goes with its last template use; a listed async hop that no longer exists fails check_cfn.py.
+    prune: an orphan type file is removed by hand.
+    max_age: never
+  - id: owners
+    plane: Shared
+    what: This file (value entries and these registry rows) and value-owners-baseline.yaml.
+    create: by hand; the gate reads every entry and row.
+    update: by PR; the baseline only shrinks.
+    delete: a baseline line must go once its copy is fixed (test_value_owners.py); a row goes with its registry.
+    prune: the ratchet removes fixed copies; nothing else ages.
+    max_age: never
+  - id: readers
+    plane: Shared
+    what: format-readers.yaml, each data format's writer and its deployed readers.
+    create: by hand, before the writer ships the format.
+    update: by PR.
+    delete: a format goes when its last reader and writer go.
+    prune: none; the versions report compares each writer with its running readers.
+    max_age: never
+  - id: tokens
+    plane: Control  # decision 11
+    what: The token catalog (token-catalog/aigp-tokens.yaml) and its platform_scopes (T4.2), which iam_render.py fills
+      into console.yaml, shared-identity.yaml and shared-services.yaml at plan time. Use-case scopes are the use-case
+      record's (T8.5).
+    create: by hand; the catalog test scans for tokens it does not list.
+    update: by PR.
+    delete: a token row goes with the code that mints or forwards it; baseline lines only shrink.
+    prune: none.
+    max_age: never
+  - id: evidence
+    plane: Control  # decision 11
+    what: evidence-sources.yaml, the producer of each np acceptance check's evidence.
+    create: by hand, with the acceptance check; its keys must equal the checks.
+    update: by PR.
+    delete: a row goes with its acceptance check (test_evidence_sources.py).
+    prune: none.
+    max_age: never
+  - id: digests
+    plane: Shared
+    what: approved-digests.json, the change sets the owner approved, per wave under build/live/<wave>/ (not committed),
+      keyed by step name (#595). Readers host.py up and stack-step, np_acceptance.py, live_state.local_pins.
+    create: host.py approve <step> <digest> (#603), which refuses a digest other than the step's latest plan.
+    update: two writers, host.py approve (refuses replacing an unapplied approval without --replace) and the owner by hand.
+    delete: by hand, with its wave folder.
+    prune: evidence-retention:local-build-copies
+    max_age: never  # a digest approves one exact change set; a new change set asks again
+  - id: hub
+    plane: Control
+    what: The hub catalog files (np-hub-v*.json) and the AppConfig gateway-head they publish.
+    create: write np-hub-v<N>.json, then use_case_kit.py hub-publish (head plus 1).
+    update: never in place; a change is the next version. The Console outbox writes gateway-head.
+    delete: never; the signed head stays in S3 and the audit archive.
+    prune: never; every version is an immutable signed record, the active one is the highest (evidence-retention hub-heads).
+    max_age: never
+    files: "apps/console/infra/config/np-hub-v*.json"
+    versioned: true
+  - id: policies
+    plane: Control
+    what: The policy register (gateway-policy-sets in DynamoDB) behind POST /v1/control/policies.
+    create: the publish route (policy_routes.py); use_case_kit publish_policies calls it.
+    update: the publish route; the set is committed on converge.
+    delete: not allowed; publish refuses a removal and asks for LOG_ONLY, a restore sets a past expiry.
+    prune: none; policies are switched to LOG_ONLY or expired.
+    max_age: never
+  - id: policy-snapshot
+    plane: Control
+    what: The committed np permissions boundary version and KMS key policies (np-policy-snapshot.json).
+    create: policy_snapshot.py refresh.
+    update: on demand, by running the refresh and committing.
+    delete: with its environment.
+    prune: the refresh replaces it.
+    max_age: 30d
+    files: apps/console/infra/config/np-policy-snapshot.json
+    refresh: uv run --no-sync python apps/console/infra/tools/policy_snapshot.py refresh --environment np
+  - id: identity-snapshot
+    plane: Shared
+    what: The committed digests of the shared Cognito pool AIGP must not change (shared-identity-snapshot.json).
+    create: identity_snapshot.py snapshot --account <id> --full-output <dir outside the repository> (owner step).
+    update: on demand, by the owner.
+    delete: never while the shared pool exists.
+    prune: the next snapshot replaces it.
+    max_age: 30d
+    files: apps/console/infra/config/shared-identity-snapshot.json
+    refresh: uv run --no-sync python apps/console/infra/tools/identity_snapshot.py snapshot --account <np account> --full-output <dir> (owner step)
+  - id: roles
+    plane: Control
+    what: roles.json, the persona map (Cognito group to Console actions).
+    create: by hand.
+    update: by PR; the equality tests pin its copies.
+    delete: an action goes with its route.
+    prune: none.
+    max_age: never
+  - id: tiers
+    plane: Control  # decision 11
+    what: stack-tiers.toml, the lifecycle tier of every Console template.
+    create: by hand; a template with no tier fails closed (stack_protection.py).
+    update: by PR.
+    delete: a removed template forces its row out (test_guard_hook.py).
+    prune: none.
+    max_age: never
+  - id: small-rules
+    plane: Control
+    what: target-observability.yaml and model-limits.yaml.
+    create: by hand.
+    update: by PR.
+    delete: a row goes with its target type or model family.
+    prune: none.
+    max_age: never
+  - id: executions
+    plane: Shared
+    what: The execution ledger build/live/<environment>/executions.jsonl (T5.5), one line per round, plan, preflight,
+      deploy and verify. Writer live_runner.record_execution (host.py); reader aigp.py status (repeat counter).
+    create: the first record_execution of an environment.
+    update: append only, one line per execution.
+    delete: by hand (local state, not committed).
+    prune: evidence-retention:local-build-copies
+    max_age: never  # history: aigp status reads the latest rounds, never refuses on age
+  - id: preflight-reuse
+    plane: Shared
+    what: Passed preflights (build/live/preflight-reuse/<fingerprint>.json, live_runner.store_reusable) and one round's
+      shared simulations and quota limits (preflight-reuse/round-cache/<account>-<region>, deploy_preflight.RoundCache).
+    create: a passed step preflight (host.py deploy_preflight); the round cache on a first lookup in a round.
+    update: never in place; a new fingerprint or cache key is a new file.
+    delete: by hand (local state, not committed).
+    prune: evidence-retention:local-build-copies
+    max_age: never  # validity: np.toml live_runner.preflight_reuse_minutes, checked on every read (reusable, RoundCache.get)
+  - id: web-releases
+    plane: Shared
+    what: The Console web releases (T1.7) - releases/<digest>/index.html in the Console web bucket, the register's
+      web.console record (digest and the one it replaced) and bundle/web-publish-receipt.json. Writer host.py web and
+      web-rollback (record_web); readers web-rollback and live_state.py.
+    create: host.py web (content-addressed by host.web_release_digest).
+    update: host.py web or web-rollback moves web.console; a release object is never rewritten.
+    delete: with the Console web bucket.
+    prune: evidence-retention:receipts
+    max_age: never  # a release is an immutable content address; web.console names the live one
+  - id: scratch-receipts
+    plane: Shared
+    what: Scratch proof receipts build/scratch/<prefix>.json (T1.8 alias_proof.py, T8.14 profile_proof.py), one per
+      prefix with every resource created; reader alias_teardown.py, which deletes by it.
+    create: a proof run (refuses an existing prefix's receipt).
+    update: the proof run adds each resource and its evidence as it creates them.
+    delete: by hand once alias_teardown.py has removed its resources.
+    prune: evidence-retention:local-build-copies
+    max_age: never  # a receipt is the teardown list; it goes only after its teardown

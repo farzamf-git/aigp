@@ -1,0 +1,56 @@
+# Readers before writers, as data: each format AIGP writes and the deployed artifacts that read it.
+# `live_state.py versions` flags a format whose writer changed it (the last commit touching a writer path, at the
+# writer's revision) after a reader's deployed source revision (live-state artifacts.<name>.source_revision); a
+# revision the register does not hold is unknown, never fine. A writer without `artifact` runs from this checkout
+# (main). test_live_state_versions.py checks every path exists.
+# use_case_kit.require_kit_reader reads formats.hookup-kit's paths from here (one owner).
+formats:
+  # The kit manifest's registry fields (owner, owner_contact, risk_tier, keywords, description, data_classification)
+  # are read by KitManifest in this checkout (use_case_kit.load_manifest), never by the hook-up Lambda; the kit pin
+  # (np.toml [[use_cases]] kit.commit) moves to a kit that writes them only after that reader is on main. The
+  # request input registry_record_ids rides the hook-up execution input; the Lambda reads inputs by name only.
+  hookup-kit:
+    writer:
+      paths:  # the format itself (models and verifier); use_case_kit.py writes it but does not define it
+        - sdk/delivery/src/agentic_harness_delivery/deployment/hookup_kit.py
+        - apps/console/api/src/aigp_console_api/onboarding/kit_verifier.py
+    readers:
+      - artifact: hookup-task  # hookup-flow.yaml TaskFunction (aigp_console_api.onboarding.hookup_lambda)
+  gateway-head:
+    writer:
+      artifact: console-lambda  # the Console outbox
+      paths:
+        - apps/console/api/src/aigp_console_api/providers/aws/control_bundle_outbox.py
+        - apps/console/api/src/aigp_console_api/providers/aws/override_reader.py
+    readers:
+      - artifact: gateway-interceptors
+  # T8.4: an approved configuration with more than one client binding (the Console client in several bindings,
+  # state keyed by binding_key). host.py approved-configuration refuses to publish two bindings until both readers
+  # run code holding the last change to this format (T8.3); one binding needs no gate.
+  approved-configuration-bindings:
+    writer:  # host.py publishes it from this checkout; the format is the validator and the binding key
+      paths:
+        - apps/console/api/src/aigp_console_api/providers/aws/shared_gateway_configuration.py
+    readers:
+      - artifact: gateway-interceptors
+      - artifact: console-lambda  # the outbox's client maps (control_bundle_outbox.py)
+  gateway-overrides:
+    writer:
+      artifact: console-lambda  # the Executor's Pause and Restore
+      paths:
+        - apps/console/api/src/aigp_console_api/executor_routes.py
+        - apps/console/api/src/aigp_console_api/providers/aws/override_publisher.py
+        - apps/console/api/src/aigp_console_api/providers/aws/override_reader.py
+    readers:
+      - artifact: gateway-interceptors
+  envelope-headers:
+    writer:
+      artifact: gateway-interceptors
+      paths:
+        - apps/console/api/src/aigp_console_api/providers/aws/shared_gateway.py
+        - sdk/runtime/src/agentic_harness/shared/identity/delegation/propagation.py
+    readers:
+      # The use-case Runtime, through its RequestHeaderAllowlist. shortcut: the register records no source revision
+      # for a Runtime image, so this row is always unknown; record one at build_image.py push to make it checkable.
+      - image: use-case-runtime
+        via: apps/console/infra/templates/use-case-dedicated-services.yaml

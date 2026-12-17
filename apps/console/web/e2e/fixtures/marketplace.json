@@ -1,0 +1,843 @@
+{
+  "scope": {
+    "schema_version": "aigp.onboarding.v1",
+    "ref": "environment-binding:6642b7db2032757a29cdd9cd5e75014470a9bfa91405a5ddad9f15ec305e89c8",
+    "scope_ref": "application-environment:controlled",
+    "revision": 1,
+    "created_at": "2026-10-23T05:34:29.242156Z",
+    "created_by_ref": "principal:local:controlled-operator",
+    "updated_at": "2026-10-23T05:34:29.242156Z",
+    "updated_by_ref": "principal:local:controlled-operator",
+    "desired_generation": 1,
+    "security_domain_ref": "security-domain:local",
+    "application_ref": "application:controlled",
+    "environment": "environment:controlled",
+    "environment_policy_ref": "policy:controlled",
+    "platform_baseline_ref": "control:controlled",
+    "platform_baseline_version": 1,
+    "platform_baseline_digest": "sha256:1111111111111111111111111111111111111111111111111111111111111111",
+    "application_baseline_ref": "control:controlled",
+    "application_baseline_version": 1,
+    "application_baseline_digest": "sha256:1111111111111111111111111111111111111111111111111111111111111111",
+    "service_allocations": [],
+    "source_policy_ref": "source-policy:controlled",
+    "admission_ref": "admission:e5f548c2-f56b-4c5f-b0c6-766ec2cf56b0",
+    "workspace_metadata": {
+      "application_ref": "application:controlled",
+      "environment": "environment:controlled",
+      "scope_ref": "application-environment:controlled",
+      "display_name": "Controlled application",
+      "use_case_ref": "use-case:controlled",
+      "owner_ref": "owner:controlled"
+    }
+  },
+  "assets": [
+    {
+      "schema_version": "aigp.onboarding.v1",
+      "ref": "asset-version:5ec6c5691ec8167fcef5885808aaa6ddd87258917228d9b9d5dbe1b38d7adc6a",
+      "scope_ref": "application-environment:controlled",
+      "revision": 3,
+      "created_at": "2026-10-23T05:34:29.243798Z",
+      "created_by_ref": "principal:local:publisher",
+      "updated_at": "2026-10-23T05:34:29.244690Z",
+      "updated_by_ref": "principal:local:reviewer",
+      "manifest": {
+        "schema_version": "aigp.registry.asset.v1",
+        "asset_ref": "asset:aigp-request-service",
+        "version": "1.0.0",
+        "kind": "project_template",
+        "display_name": "Request Service",
+        "description": "A typed request/response service using an application-supplied governed boundary.",
+        "publisher_ref": "principal:local:publisher",
+        "owner_ref": "owner:controlled",
+        "license_ref": "license:Apache-2.0",
+        "support_ref": "support:application-owner",
+        "release_notes": "Initial generic application-owned skeleton.",
+        "artifact": {
+          "artifact_ref": "artifact:aigp-request-service@1.0.0",
+          "digest": "sha256:7e4f3dbcc08ffa1038229138891d24fde99001066bd95c310b8eb44b6cf3245b",
+          "size_bytes": 273,
+          "media_type": "application/vnd.aigp.template.v1+json"
+        },
+        "provenance": {
+          "source_repository_ref": "repository:aigp-blueprints",
+          "source_revision": "publisher-must-bind-an-exact-source-revision",
+          "builder_ref": "builder:aigp-static-json",
+          "signature_ref": "signature:publisher-required-request-service",
+          "attestation_ref": "attestation:publisher-required-request-service",
+          "subject_digest": "sha256:7e4f3dbcc08ffa1038229138891d24fde99001066bd95c310b8eb44b6cf3245b"
+        },
+        "compatibility": {
+          "sdk_releases": [
+            "0.3.0"
+          ],
+          "contract_schema_refs": [
+            "schema:aigp.development.request.v1"
+          ],
+          "runtime_refs": [
+            "runtime:agentcore@1"
+          ],
+          "orchestration_refs": [
+            "orchestration:sync@1"
+          ],
+          "adapter_refs": [
+            "adapter:aigp-callable@1",
+            "adapter:strands-tools@1",
+            "adapter:langgraph-node@1"
+          ],
+          "provider_refs": []
+        },
+        "dependencies": [],
+        "required_capabilities": [
+          "capability:contracts",
+          "capability:identity",
+          "capability:gateway",
+          "capability:registry",
+          "capability:policy",
+          "capability:finops",
+          "capability:observability"
+        ],
+        "required_binding_kinds": [
+          "identity",
+          "gateway",
+          "registry",
+          "policy",
+          "contracts",
+          "configuration",
+          "observability",
+          "finops"
+        ],
+        "permission_refs": [],
+        "egress_refs": [],
+        "required_gate_refs": [
+          "ci:release@1"
+        ],
+        "required_evidence_refs": [
+          "evidence:governed-call-conformance"
+        ],
+        "parameters": [],
+        "output_schema": {
+          "type": "object"
+        },
+        "supersedes": null
+      },
+      "manifest_digest": "sha256:7b54e94bb486dca1e38c3c103e84e6a3ee619b424f0c6aac5e10d773c9b9858a",
+      "state": "approved",
+      "artifact": {
+        "artifact_ref": "artifact:aigp-request-service@1.0.0",
+        "digest": "sha256:7e4f3dbcc08ffa1038229138891d24fde99001066bd95c310b8eb44b6cf3245b",
+        "media_type": "application/vnd.aigp.template.v1+json",
+        "size_bytes": 273,
+        "schema_ref": "schema:aigp.development.template.v1",
+        "publisher_ref": "principal:local:publisher",
+        "signature_ref": "signature:publisher-required-request-service"
+      },
+      "verification": {
+        "schema_version": "aigp.onboarding.v1",
+        "ref": "verification:controlled",
+        "scope_ref": "application-environment:controlled",
+        "revision": 1,
+        "created_at": "2026-10-23T05:34:29.244600Z",
+        "created_by_ref": "verifier:controlled",
+        "updated_at": "2026-10-23T05:34:29.244600Z",
+        "updated_by_ref": "verifier:controlled",
+        "manifest_digest": "sha256:7b54e94bb486dca1e38c3c103e84e6a3ee619b424f0c6aac5e10d773c9b9858a",
+        "artifact_digest": "sha256:7e4f3dbcc08ffa1038229138891d24fde99001066bd95c310b8eb44b6cf3245b",
+        "signature_ref": "signature:publisher-required-request-service",
+        "attestation_ref": "attestation:publisher-required-request-service",
+        "checks": [
+          "dependencies",
+          "license",
+          "provenance",
+          "signature",
+          "tests",
+          "vulnerabilities"
+        ],
+        "evidence_refs": [
+          "evidence:controlled-signature-and-tests"
+        ],
+        "expires_at": "2026-10-23T06:34:29.244600Z",
+        "validation_scope": "controlled"
+      },
+      "reviewed_by_ref": "principal:local:reviewer",
+      "reason": "Controlled evidence only"
+    },
+    {
+      "schema_version": "aigp.onboarding.v1",
+      "ref": "asset-version:9a2a67f916a26069f194af2b1c54850bf3f5e8edfe142a31a1d4d5143ac90f10",
+      "scope_ref": "application-environment:controlled",
+      "revision": 3,
+      "created_at": "2026-10-23T05:34:29.245093Z",
+      "created_by_ref": "principal:local:publisher",
+      "updated_at": "2026-10-23T05:34:29.245724Z",
+      "updated_by_ref": "principal:local:reviewer",
+      "manifest": {
+        "schema_version": "aigp.registry.asset.v1",
+        "asset_ref": "asset:aigp-review-workflow",
+        "version": "1.0.0",
+        "kind": "workflow",
+        "display_name": "Review Workflow",
+        "description": "A typed workflow with explicit human-review and durable-binding requirements.",
+        "publisher_ref": "principal:local:publisher",
+        "owner_ref": "owner:controlled",
+        "license_ref": "license:Apache-2.0",
+        "support_ref": "support:application-owner",
+        "release_notes": "Initial generic application-owned skeleton.",
+        "artifact": {
+          "artifact_ref": "artifact:aigp-review-workflow@1.0.0",
+          "digest": "sha256:f15af118e890267f2e8fca1efe58d2cc223d95b5b1dd5c714fae5aec118b1c16",
+          "size_bytes": 309,
+          "media_type": "application/vnd.aigp.template.v1+json"
+        },
+        "provenance": {
+          "source_repository_ref": "repository:aigp-blueprints",
+          "source_revision": "publisher-must-bind-an-exact-source-revision",
+          "builder_ref": "builder:aigp-static-json",
+          "signature_ref": "signature:publisher-required-review-workflow",
+          "attestation_ref": "attestation:publisher-required-review-workflow",
+          "subject_digest": "sha256:f15af118e890267f2e8fca1efe58d2cc223d95b5b1dd5c714fae5aec118b1c16"
+        },
+        "compatibility": {
+          "sdk_releases": [
+            "0.3.0"
+          ],
+          "contract_schema_refs": [
+            "schema:aigp.development.request.v1"
+          ],
+          "runtime_refs": [
+            "runtime:agentcore@1"
+          ],
+          "orchestration_refs": [
+            "orchestration:sync@1"
+          ],
+          "adapter_refs": [
+            "adapter:aigp-callable@1",
+            "adapter:strands-tools@1",
+            "adapter:langgraph-node@1"
+          ],
+          "provider_refs": []
+        },
+        "dependencies": [],
+        "required_capabilities": [
+          "capability:contracts",
+          "capability:identity",
+          "capability:gateway",
+          "capability:registry",
+          "capability:policy",
+          "capability:finops",
+          "capability:observability"
+        ],
+        "required_binding_kinds": [
+          "identity",
+          "gateway",
+          "registry",
+          "policy",
+          "contracts",
+          "configuration",
+          "observability",
+          "finops"
+        ],
+        "permission_refs": [],
+        "egress_refs": [],
+        "required_gate_refs": [
+          "ci:release@1"
+        ],
+        "required_evidence_refs": [
+          "evidence:governed-call-conformance"
+        ],
+        "parameters": [],
+        "output_schema": {
+          "type": "object"
+        },
+        "supersedes": null
+      },
+      "manifest_digest": "sha256:3e9e4cf59a565c88e6b217de9d74651a30827f8a000b18fbd525abece09bf50d",
+      "state": "approved",
+      "artifact": {
+        "artifact_ref": "artifact:aigp-review-workflow@1.0.0",
+        "digest": "sha256:f15af118e890267f2e8fca1efe58d2cc223d95b5b1dd5c714fae5aec118b1c16",
+        "media_type": "application/vnd.aigp.template.v1+json",
+        "size_bytes": 309,
+        "schema_ref": "schema:aigp.development.template.v1",
+        "publisher_ref": "principal:local:publisher",
+        "signature_ref": "signature:publisher-required-review-workflow"
+      },
+      "verification": {
+        "schema_version": "aigp.onboarding.v1",
+        "ref": "verification:controlled",
+        "scope_ref": "application-environment:controlled",
+        "revision": 1,
+        "created_at": "2026-10-23T05:34:29.245692Z",
+        "created_by_ref": "verifier:controlled",
+        "updated_at": "2026-10-23T05:34:29.245692Z",
+        "updated_by_ref": "verifier:controlled",
+        "manifest_digest": "sha256:3e9e4cf59a565c88e6b217de9d74651a30827f8a000b18fbd525abece09bf50d",
+        "artifact_digest": "sha256:f15af118e890267f2e8fca1efe58d2cc223d95b5b1dd5c714fae5aec118b1c16",
+        "signature_ref": "signature:publisher-required-review-workflow",
+        "attestation_ref": "attestation:publisher-required-review-workflow",
+        "checks": [
+          "dependencies",
+          "license",
+          "provenance",
+          "signature",
+          "tests",
+          "vulnerabilities"
+        ],
+        "evidence_refs": [
+          "evidence:controlled-signature-and-tests"
+        ],
+        "expires_at": "2026-10-23T06:34:29.245692Z",
+        "validation_scope": "controlled"
+      },
+      "reviewed_by_ref": "principal:local:reviewer",
+      "reason": "Controlled evidence only"
+    }
+  ],
+  "project": {
+    "schema_version": "aigp.onboarding.v1",
+    "ref": "generation:94e21d19-e69b-4bd5-b35a-d49e63670cad",
+    "scope_ref": "application-environment:controlled",
+    "revision": 1,
+    "created_at": "2026-10-23T05:34:29.247028Z",
+    "created_by_ref": "principal:local:publisher",
+    "updated_at": "2026-10-23T05:34:29.247028Z",
+    "updated_by_ref": "principal:local:publisher",
+    "system_ref": "system:test",
+    "system_digest": "sha256:ce6d5b2a16ba5119c3a94b05c4216325aaecc1d802d0a0c5b31887d8e570f0bd",
+    "spec": {
+      "schema_version": "aigp.development.request.v1",
+      "project_name": "generic_application",
+      "application_ref": "application:controlled",
+      "environment_ref": "environment:controlled",
+      "system_ref": "system:test",
+      "scope_ref": "application-environment:controlled",
+      "sdk_release": "0.3.0",
+      "runtime_ref": "runtime:agentcore@1",
+      "orchestration_ref": "orchestration:sync@1",
+      "adapter": {
+        "adapter_ref": "adapter:aigp-callable@1",
+        "framework": "sdk_callable",
+        "framework_version": null,
+        "documentation_ref": "documentation:aigp-public-runtime",
+        "supported_features": [
+          "sync_call",
+          "input_validation",
+          "output_validation",
+          "governed_boundary"
+        ],
+        "unsupported_features": [
+          "streaming",
+          "checkpointing",
+          "cancellation",
+          "durable_replay",
+          "direct_model",
+          "direct_tool"
+        ],
+        "required_packages": [],
+        "conformance_profile_ref": "conformance:aigp-governed-call@1"
+      },
+      "inherited": {
+        "control_profile_ref": "control:test@1",
+        "control_profile_digest": "sha256:af881d51c5fd734c718ec2bb73f6a2d838affe28c4446307a9aa4d45888b2f45",
+        "governance_digest": "sha256:32cba9d6e710c318d9630b6e222353624dc759733f93db3df1b742a78b538cd3",
+        "owner_configuration_digest": null,
+        "identity_ref": "identity:strict@1",
+        "gateway_ref": "resource:gateway",
+        "registry_ref": "resource:registry",
+        "policy_refs": [
+          "policy:baseline@1"
+        ],
+        "contract_refs": [
+          "contracts:strict@1"
+        ],
+        "configuration_ref": "control:test@1",
+        "observability_ref": "observability:e2e@1",
+        "finops_ref": "finops:default@1",
+        "required_gate_refs": [
+          "ci:release@1"
+        ]
+      },
+      "evaluation_refs": [
+        "evaluation:release@1"
+      ],
+      "parameters": {},
+      "binding_refs": {
+        "identity": "identity:strict@1",
+        "gateway": "resource:gateway",
+        "registry": "resource:registry",
+        "policy": "policy:baseline@1",
+        "contracts": "contracts:strict@1",
+        "configuration": "control:test@1",
+        "observability": "observability:e2e@1",
+        "finops": "finops:default@1"
+      },
+      "input_contract_ref": "contract:request@1",
+      "output_contract_ref": "contract:decision@1",
+      "identity_delegation_ref": null,
+      "budget_profile_ref": "finops:default@1",
+      "durable_binding_ref": null,
+      "hitl_binding_ref": null
+    },
+    "bundle": {
+      "schema_version": "aigp.development.bundle.v1",
+      "renderer_ref": "renderer:aigp-static-json@1",
+      "input_digest": "sha256:01bbbb62b332f1427b16792cd78dae67ac8fc99e00ea4975a865bedd40617f28",
+      "asset_lock": [
+        {
+          "asset_ref": "asset:aigp-request-service",
+          "version": "1.0.0",
+          "manifest_digest": "sha256:7b54e94bb486dca1e38c3c103e84e6a3ee619b424f0c6aac5e10d773c9b9858a",
+          "artifact_digest": "sha256:7e4f3dbcc08ffa1038229138891d24fde99001066bd95c310b8eb44b6cf3245b",
+          "publisher_ref": "principal:local:publisher",
+          "signature_ref": "signature:publisher-required-request-service",
+          "source_revision": "publisher-must-bind-an-exact-source-revision"
+        }
+      ],
+      "files": [
+        {
+          "path": "README.md",
+          "content": "# Application-owned AIGP project\n\nReview and edit the source and referenced owner contracts. Implement the admitted governed boundary before use. Install exact dependencies, run the required local CI/evaluations, bind the edited source revision, and nominate through Build. Deployment requires Operator approval and independent verification. No credentials, runtime service, model client or implicit deployment is created.\n"
+        },
+        {
+          "path": "adapter.py",
+          "content": "from application import compose\n\n\ndef wire(governed_call):\n    return compose(governed_call)\n"
+        },
+        {
+          "path": "application.py",
+          "content": "\"\"\"Application-owned composition; provide implementations through approved ports.\"\"\"\nfrom collections.abc import Callable\nfrom typing import Any\n\nfrom agentic_harness.shared.contracts import ImmutableSchema\n\n\nclass Request(ImmutableSchema):\n    request_ref: str\n\n\nclass Result(ImmutableSchema):\n    request_ref: str\n    outcome: str\n\n\ndef compose(governed_call: Callable[[Request], Result]) -> Callable[[dict[str, Any]], dict[str, Any]]:\n    # The application supplies the admitted identity/policy/contracts/routes/\n    # budget/telemetry boundary. This skeleton deliberately has no provider client.\n    def invoke(payload: dict[str, Any]) -> dict[str, Any]:\n        request = Request.model_validate(payload)\n        result = Result.model_validate(governed_call(request))\n        return result.model_dump(mode=\"json\")\n    return invoke\n"
+        },
+        {
+          "path": "ci.json",
+          "content": "{\"evaluation_refs\":[\"evaluation:release@1\"],\"execution\":\"application-owned local CI; never auto-deploy\",\"required_gate_refs\":[\"ci:release@1\"]}\n"
+        },
+        {
+          "path": "components/asset_0/GUIDE.md",
+          "content": "# Request service\n\nImplement the application-owned request boundary and evaluate contract failures, denied identity, route and budget limits. No model/provider call is supplied.\n"
+        },
+        {
+          "path": "contracts.json",
+          "content": "{\"input_contract_ref\":\"contract:request@1\",\"output_contract_ref\":\"contract:decision@1\"}\n"
+        },
+        {
+          "path": "deployment-inputs.json",
+          "content": "{\"authority\":\"Existing certified candidate / nomination / Execute required\",\"durable_binding_ref\":null,\"hitl_binding_ref\":null,\"orchestration_ref\":\"orchestration:sync@1\",\"runtime_ref\":\"runtime:agentcore@1\",\"system_ref\":\"system:test\"}\n"
+        },
+        {
+          "path": "aigp-dependencies.lock.json",
+          "content": "{\"assets\":[{\"artifact_digest\":\"sha256:7e4f3dbcc08ffa1038229138891d24fde99001066bd95c310b8eb44b6cf3245b\",\"asset_ref\":\"asset:aigp-request-service\",\"manifest_digest\":\"sha256:7b54e94bb486dca1e38c3c103e84e6a3ee619b424f0c6aac5e10d773c9b9858a\",\"publisher_ref\":\"principal:local:publisher\",\"signature_ref\":\"signature:publisher-required-request-service\",\"source_revision\":\"publisher-must-bind-an-exact-source-revision\",\"version\":\"1.0.0\"}],\"packages\":[\"aigp-agentic-harness==0.3.0\"],\"schema_version\":\"aigp.development.lock.v1\"}\n"
+        },
+        {
+          "path": "aigp-project.json",
+          "content": "{\"adapter\":{\"adapter_ref\":\"adapter:aigp-callable@1\",\"conformance_profile_ref\":\"conformance:aigp-governed-call@1\",\"documentation_ref\":\"documentation:aigp-public-runtime\",\"framework\":\"sdk_callable\",\"framework_version\":null,\"required_packages\":[],\"supported_features\":[\"sync_call\",\"input_validation\",\"output_validation\",\"governed_boundary\"],\"unsupported_features\":[\"streaming\",\"checkpointing\",\"cancellation\",\"durable_replay\",\"direct_model\",\"direct_tool\"]},\"application_ref\":\"application:controlled\",\"binding_refs\":{\"configuration\":\"control:test@1\",\"contracts\":\"contracts:strict@1\",\"finops\":\"finops:default@1\",\"gateway\":\"resource:gateway\",\"identity\":\"identity:strict@1\",\"observability\":\"observability:e2e@1\",\"policy\":\"policy:baseline@1\",\"registry\":\"resource:registry\"},\"budget_profile_ref\":\"finops:default@1\",\"durable_binding_ref\":null,\"environment_ref\":\"environment:controlled\",\"evaluation_refs\":[\"evaluation:release@1\"],\"hitl_binding_ref\":null,\"identity_delegation_ref\":null,\"inherited\":{\"configuration_ref\":\"control:test@1\",\"contract_refs\":[\"contracts:strict@1\"],\"control_profile_digest\":\"sha256:af881d51c5fd734c718ec2bb73f6a2d838affe28c4446307a9aa4d45888b2f45\",\"control_profile_ref\":\"control:test@1\",\"finops_ref\":\"finops:default@1\",\"gateway_ref\":\"resource:gateway\",\"governance_digest\":\"sha256:32cba9d6e710c318d9630b6e222353624dc759733f93db3df1b742a78b538cd3\",\"identity_ref\":\"identity:strict@1\",\"observability_ref\":\"observability:e2e@1\",\"owner_configuration_digest\":null,\"policy_refs\":[\"policy:baseline@1\"],\"registry_ref\":\"resource:registry\",\"required_gate_refs\":[\"ci:release@1\"]},\"input_contract_ref\":\"contract:request@1\",\"orchestration_ref\":\"orchestration:sync@1\",\"output_contract_ref\":\"contract:decision@1\",\"parameters\":{},\"project_name\":\"generic_application\",\"runtime_ref\":\"runtime:agentcore@1\",\"schema_version\":\"aigp.development.request.v1\",\"scope_ref\":\"application-environment:controlled\",\"sdk_release\":\"0.3.0\",\"system_ref\":\"system:test\"}\n"
+        },
+        {
+          "path": "onboarding-inputs.json",
+          "content": "{\"application_ref\":\"application:controlled\",\"binding_refs\":{\"configuration\":\"control:test@1\",\"contracts\":\"contracts:strict@1\",\"finops\":\"finops:default@1\",\"gateway\":\"resource:gateway\",\"identity\":\"identity:strict@1\",\"observability\":\"observability:e2e@1\",\"policy\":\"policy:baseline@1\",\"registry\":\"resource:registry\"},\"environment\":\"environment:controlled\",\"next_step\":\"Use the existing scoped onboarding draft contract; this document is not an admission grant.\",\"project_inputs_ref\":\"aigp-project.json\"}\n"
+        },
+        {
+          "path": "requirements.txt",
+          "content": "aigp-agentic-harness==0.3.0\n"
+        }
+      ],
+      "file_digests": {
+        "README.md": "sha256:6d429b2663cc0c2178b1e543d660743b1481bf160b130c014cb4fa6739c1e531",
+        "adapter.py": "sha256:7cedd1633df7c341002da2ee7667f347fdc23adf9f6506510d333a34d67c8a31",
+        "application.py": "sha256:75702138d31343b7dc33730e8fba2cae7553aa603114e917865dd854bb5b2cdc",
+        "ci.json": "sha256:a8118de487f2106d2f16425593485a316c1126627cac99455555c6d747a82939",
+        "components/asset_0/GUIDE.md": "sha256:d0ba9a093c20a216d9c18203cf0ce8cd0210e30d91bf3d6e756393010a323fae",
+        "contracts.json": "sha256:131146b7736e543f4fcd6161b52157c7e0233d6352395aa7ea4d96436fe300dc",
+        "deployment-inputs.json": "sha256:c9f3bef37ce63529f57206e3f8eb3b135cbf5302e81a3803fc44f9c98cb2e14e",
+        "aigp-dependencies.lock.json": "sha256:64e3db2c241a42946dbbfd1b8da334f4ef930171b28923c9d03af3add7bdde5e",
+        "aigp-project.json": "sha256:74a61c3e41dceb9fe06f8488491b5dbeb0570973dd0fe4eedf92fc80f82c348e",
+        "onboarding-inputs.json": "sha256:1a7b83e4cf5aa2b99013254f0dc15a87713beeaf2d63f69f126d3924db9cbf89",
+        "requirements.txt": "sha256:5585dd06961f1ff231067719c3a00fa636c777b3415fccce3e93e64339536378"
+      },
+      "bundle_digest": "sha256:f5c990bb49d2885c2483e519cb804cc18bc863a770d8ef650a7dd3338790e578"
+    },
+    "artifact": {
+      "artifact_ref": "artifact:158f6b57-8c2e-4df2-ad42-4db0534ec5f9",
+      "digest": "sha256:031633026d7c3fef622e95e393c824ace0589c414e3c573c91a9372afb316bc9",
+      "media_type": "application/vnd.aigp.project.v1+json",
+      "size_bytes": 7576,
+      "schema_ref": "schema:aigp.development.bundle.v1",
+      "publisher_ref": "principal:local:publisher",
+      "signature_ref": null
+    },
+    "edited_files": [],
+    "edited_file_digests": {},
+    "edited_digest": null,
+    "source_revision": null,
+    "source_digest": null,
+    "previous_generation_ref": null
+  },
+  "options": {
+    "adapters": [
+      {
+        "adapter_ref": "adapter:aigp-callable@1",
+        "framework": "sdk_callable",
+        "framework_version": null,
+        "documentation_ref": "documentation:aigp-public-runtime",
+        "supported_features": [
+          "sync_call",
+          "input_validation",
+          "output_validation",
+          "governed_boundary"
+        ],
+        "unsupported_features": [
+          "streaming",
+          "checkpointing",
+          "cancellation",
+          "durable_replay",
+          "direct_model",
+          "direct_tool"
+        ],
+        "required_packages": [],
+        "conformance_profile_ref": "conformance:aigp-governed-call@1"
+      },
+      {
+        "adapter_ref": "adapter:strands-tools@1",
+        "framework": "strands_tools",
+        "framework_version": "1.62.0",
+        "documentation_ref": "https://strandsagents.com/docs/user-guide/concepts/tools/python-tools/",
+        "supported_features": [
+          "sync_call",
+          "input_validation",
+          "output_validation",
+          "governed_boundary"
+        ],
+        "unsupported_features": [
+          "streaming",
+          "checkpointing",
+          "cancellation",
+          "durable_replay",
+          "direct_model",
+          "direct_tool"
+        ],
+        "required_packages": [
+          "strands-agents==1.62.0"
+        ],
+        "conformance_profile_ref": "conformance:aigp-governed-call@1"
+      },
+      {
+        "adapter_ref": "adapter:langgraph-node@1",
+        "framework": "langgraph_node",
+        "framework_version": "1.2.16",
+        "documentation_ref": "https://docs.langchain.com/oss/python/langgraph/graph-api",
+        "supported_features": [
+          "sync_call",
+          "input_validation",
+          "output_validation",
+          "governed_boundary"
+        ],
+        "unsupported_features": [
+          "streaming",
+          "checkpointing",
+          "cancellation",
+          "durable_replay",
+          "direct_model",
+          "direct_tool"
+        ],
+        "required_packages": [
+          "langgraph==1.2.16"
+        ],
+        "conformance_profile_ref": "conformance:aigp-governed-call@1"
+      }
+    ],
+    "systems": [
+      {
+        "system_ref": "system:test",
+        "label": "system:test"
+      }
+    ],
+    "required_bindings": [
+      "identity",
+      "gateway",
+      "registry",
+      "policy",
+      "contracts",
+      "configuration",
+      "observability",
+      "finops"
+    ],
+    "verifier_configured": true,
+    "publishing_actor_ref": "principal:local:publisher",
+    "template_drafts": [
+      {
+        "manifest": {
+          "schema_version": "aigp.registry.asset.v1",
+          "asset_ref": "asset:aigp-request-service",
+          "version": "1.0.0",
+          "kind": "project_template",
+          "display_name": "Request Service",
+          "description": "A typed request/response service using an application-supplied governed boundary.",
+          "publisher_ref": "principal:local:publisher",
+          "owner_ref": "owner:controlled",
+          "license_ref": "license:Apache-2.0",
+          "support_ref": "support:application-owner",
+          "release_notes": "Initial generic application-owned skeleton.",
+          "artifact": {
+            "artifact_ref": "artifact:aigp-request-service@1.0.0",
+            "digest": "sha256:7e4f3dbcc08ffa1038229138891d24fde99001066bd95c310b8eb44b6cf3245b",
+            "size_bytes": 273,
+            "media_type": "application/vnd.aigp.template.v1+json"
+          },
+          "provenance": {
+            "source_repository_ref": "repository:aigp-blueprints",
+            "source_revision": "publisher-must-bind-an-exact-source-revision",
+            "builder_ref": "builder:aigp-static-json",
+            "signature_ref": "signature:publisher-required-request-service",
+            "attestation_ref": "attestation:publisher-required-request-service",
+            "subject_digest": "sha256:7e4f3dbcc08ffa1038229138891d24fde99001066bd95c310b8eb44b6cf3245b"
+          },
+          "compatibility": {
+            "sdk_releases": [
+              "0.3.0"
+            ],
+            "contract_schema_refs": [
+              "schema:aigp.development.request.v1"
+            ],
+            "runtime_refs": [
+              "runtime:agentcore@1"
+            ],
+            "orchestration_refs": [
+              "orchestration:sync@1"
+            ],
+            "adapter_refs": [
+              "adapter:aigp-callable@1",
+              "adapter:strands-tools@1",
+              "adapter:langgraph-node@1"
+            ],
+            "provider_refs": []
+          },
+          "dependencies": [],
+          "required_capabilities": [
+            "capability:contracts",
+            "capability:identity",
+            "capability:gateway",
+            "capability:registry",
+            "capability:policy",
+            "capability:finops",
+            "capability:observability"
+          ],
+          "required_binding_kinds": [
+            "identity",
+            "gateway",
+            "registry",
+            "policy",
+            "contracts",
+            "configuration",
+            "observability",
+            "finops"
+          ],
+          "permission_refs": [],
+          "egress_refs": [],
+          "required_gate_refs": [
+            "ci:release@1"
+          ],
+          "required_evidence_refs": [
+            "evidence:governed-call-conformance"
+          ],
+          "parameters": [],
+          "output_schema": {
+            "type": "object"
+          },
+          "supersedes": null
+        },
+        "template": {
+          "schema_version": "aigp.development.template.v1",
+          "files": [
+            {
+              "path": "GUIDE.md",
+              "content": "# Request service\n\nImplement the application-owned request boundary and evaluate contract failures, denied identity, route and budget limits. No model/provider call is supplied.\n"
+            }
+          ]
+        }
+      },
+      {
+        "manifest": {
+          "schema_version": "aigp.registry.asset.v1",
+          "asset_ref": "asset:aigp-review-workflow",
+          "version": "1.0.0",
+          "kind": "workflow",
+          "display_name": "Review Workflow",
+          "description": "A typed workflow with explicit human-review and durable-binding requirements.",
+          "publisher_ref": "principal:local:publisher",
+          "owner_ref": "owner:controlled",
+          "license_ref": "license:Apache-2.0",
+          "support_ref": "support:application-owner",
+          "release_notes": "Initial generic application-owned skeleton.",
+          "artifact": {
+            "artifact_ref": "artifact:aigp-review-workflow@1.0.0",
+            "digest": "sha256:f15af118e890267f2e8fca1efe58d2cc223d95b5b1dd5c714fae5aec118b1c16",
+            "size_bytes": 309,
+            "media_type": "application/vnd.aigp.template.v1+json"
+          },
+          "provenance": {
+            "source_repository_ref": "repository:aigp-blueprints",
+            "source_revision": "publisher-must-bind-an-exact-source-revision",
+            "builder_ref": "builder:aigp-static-json",
+            "signature_ref": "signature:publisher-required-review-workflow",
+            "attestation_ref": "attestation:publisher-required-review-workflow",
+            "subject_digest": "sha256:f15af118e890267f2e8fca1efe58d2cc223d95b5b1dd5c714fae5aec118b1c16"
+          },
+          "compatibility": {
+            "sdk_releases": [
+              "0.3.0"
+            ],
+            "contract_schema_refs": [
+              "schema:aigp.development.request.v1"
+            ],
+            "runtime_refs": [
+              "runtime:agentcore@1"
+            ],
+            "orchestration_refs": [
+              "orchestration:sync@1"
+            ],
+            "adapter_refs": [
+              "adapter:aigp-callable@1",
+              "adapter:strands-tools@1",
+              "adapter:langgraph-node@1"
+            ],
+            "provider_refs": []
+          },
+          "dependencies": [],
+          "required_capabilities": [
+            "capability:contracts",
+            "capability:identity",
+            "capability:gateway",
+            "capability:registry",
+            "capability:policy",
+            "capability:finops",
+            "capability:observability"
+          ],
+          "required_binding_kinds": [
+            "identity",
+            "gateway",
+            "registry",
+            "policy",
+            "contracts",
+            "configuration",
+            "observability",
+            "finops"
+          ],
+          "permission_refs": [],
+          "egress_refs": [],
+          "required_gate_refs": [
+            "ci:release@1"
+          ],
+          "required_evidence_refs": [
+            "evidence:governed-call-conformance"
+          ],
+          "parameters": [],
+          "output_schema": {
+            "type": "object"
+          },
+          "supersedes": null
+        },
+        "template": {
+          "schema_version": "aigp.development.template.v1",
+          "files": [
+            {
+              "path": "GUIDE.md",
+              "content": "# Review workflow\n\nSelect approved orchestration, human-review and durable bindings through their owners. Keep activity side effects idempotent. This template does not create a namespace, worker or human approval.\n"
+            }
+          ]
+        }
+      }
+    ]
+  },
+  "setup": {
+    "setup": {
+      "use_case": "Generic application",
+      "owner_ref": "owner:controlled",
+      "runtime_ref": "runtime:agentcore@1",
+      "sdk_ref": "sdk:aigp-python@0.3.0",
+      "orchestration_ref": "orchestration:sync@1",
+      "identity_ref": "identity:workload@1",
+      "budget_profile_ref": "finops:default@1",
+      "required_gate_refs": [
+        "ci:release@1"
+      ],
+      "evaluation_profile_refs": [
+        "evaluation:release@1"
+      ],
+      "version": 1,
+      "system_ref": "system:test",
+      "application_ref": "application:controlled",
+      "digest": "sha256:e3cb3decf248a692a177c7b969e80c38b446995927b9e69c3c07ea1d132879bb",
+      "updated_at": "2026-10-23T05:34:29.243339Z",
+      "updated_by_ref": "principal:local:publisher"
+    },
+    "selected_system_digest": "sha256:ce6d5b2a16ba5119c3a94b05c4216325aaecc1d802d0a0c5b31887d8e570f0bd",
+    "choices": {
+      "runtime_refs": [
+        "runtime:agentcore@1"
+      ],
+      "sdk_refs": [
+        "sdk:aigp-python@0.3.0"
+      ],
+      "orchestration_refs": [
+        "orchestration:sync@1"
+      ],
+      "identity_refs": [
+        "identity:workload@1"
+      ],
+      "budget_profile_refs": [
+        "finops:default@1"
+      ],
+      "gate_refs": [
+        "ci:release@1"
+      ],
+      "evaluation_profile_refs": [
+        "evaluation:release@1"
+      ]
+    },
+    "inherited_controls": {
+      "application_ref": "application:controlled",
+      "version": 0,
+      "controls": {
+        "identity_profile_ref": "identity:strict@1",
+        "policy_profile_refs": [
+          "policy:baseline@1"
+        ],
+        "contract_profile_refs": [
+          "contracts:strict@1"
+        ],
+        "guardrail_profile_refs": [
+          "guardrails:standard@1"
+        ],
+        "context_profile_ref": "context:bounded@1",
+        "rate_limit_profile_refs": [
+          "rate:default@1"
+        ],
+        "finops_profile_ref": "finops:default@1",
+        "hitl_profile_ref": "hitl:default@1",
+        "observability_profile_ref": "observability:e2e@1",
+        "health_profile_ref": "health:production@1",
+        "ci_profile_ref": "ci:release@1",
+        "cd_profile_ref": "cd:production@1",
+        "deployment_profile_ref": "deployment:private@1",
+        "mode": "enforce"
+      },
+      "digest": "sha256:32cba9d6e710c318d9630b6e222353624dc759733f93db3df1b742a78b538cd3",
+      "configuration_digest": null,
+      "active_control_profile_ref": "control:test@1",
+      "active_control_profile_digest": "sha256:af881d51c5fd734c718ec2bb73f6a2d838affe28c4446307a9aa4d45888b2f45",
+      "updated_at": "2026-10-23T05:34:29.243209Z",
+      "updated_by_ref": "principal:controlled",
+      "enforcement": "binding-and-deployment-gates"
+    },
+    "mandatory_gate_refs": [
+      "ci:release@1"
+    ],
+    "mandatory_evaluation_profile_refs": [
+      "evaluation:release@1"
+    ],
+    "configuration_status": "registered",
+    "owner_configuration_digest": null,
+    "reviewed_owner_configurations": {},
+    "inherited_gateway_refs": [
+      "resource:gateway"
+    ]
+  }
+}

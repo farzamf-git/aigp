@@ -1,0 +1,179 @@
+# DR34: the component that emits the evidence each np acceptance check reads (np_acceptance.py CHECKS).
+# Each check lists its sources. A source is one of:
+#   our_code:    `emitter` is our code path; test_evidence_sources.py calls it with fakes (by `id`) and asserts it
+#                writes `field` (with `value`, if given).
+#   aws_service: AWS writes it. `doc` is the AWS page, `mode` the mode in which AWS emits it ("always" if none).
+#                A source with `unknown_reason` makes the check UNKNOWN (never FAIL) with that reason when the mode
+#                does not apply; np_acceptance.py reads the reason (and `not_emitted_when`) from here.
+# `field` is a dotted path into the emitted document; `[]` means every element of a list.
+try-agent:
+  - id: try-agent-view
+    kind: console_response
+    source: our_code
+    emitter: aigp_console_api.try_agent_routes POST /v1/build/try-agent (TryAgentView)
+    field: answer
+  - id: try-agent-view-ids
+    kind: console_response
+    source: our_code
+    emitter: aigp_console_api.try_agent_routes POST /v1/build/try-agent (TryAgentView)
+    field: request_id
+fallback:
+  - kind: gateway_span
+    source: aws_service
+    emitter: AgentCore Gateway spans in aws/spans (Transaction Search), read by trace_spans
+    doc: https://docs.aws.amazon.com/AmazonCloudWatch/latest/monitoring/CloudWatch-Transaction-Search.html
+    mode: Transaction Search enabled for the Gateway (spans as structured logs in aws/spans)
+    field: attributes.aws.agentcore.gateway.resolved_target_name
+    unknown_reason: "no Gateway span of the drill request: needs Transaction Search on the Gateway"
+budget:
+  - id: budget-refusal
+    kind: interceptor_refusal
+    source: our_code
+    emitter: aigp_console_api.providers.aws.shared_gateway request interceptor (budget hold)
+    field: message
+    value: BUDGET_EXCEEDED
+target-disabled: &executor_forbid
+  - id: pause-state
+    kind: console_response
+    source: our_code
+    emitter: aigp_console_api.executor_routes GET /v1/execute/pause
+    field: overrides[].version
+  # DR18: the pause is a Cedar forbid (policy_routes.PauseForbids); the Gateway's policy engine refuses the call.
+  - kind: gateway_policy_denial
+    source: aws_service
+    emitter: AgentCore Gateway policy engine (the ACTIVE forbid), read by np_acceptance refusal_code as POLICY_DENIED
+    doc: https://docs.aws.amazon.com/bedrock-agentcore/latest/devguide/policy-test-a-policy.html
+    mode: the policy engine attached to the Gateway in ENFORCE mode
+    field: error.message
+    unknown_reason: "the policy engine is LOG_ONLY: no forbid denies, so the pause is refused, not applied"
+guardrail:
+  - id: guardrail-refusal
+    kind: interceptor_refusal
+    source: our_code
+    emitter: aigp_console_api.providers.aws.shared_gateway request interceptor (ApplyGuardrail)
+    field: message
+    value: GUARDRAIL_BLOCKED
+direct-bedrock:
+  - kind: aws_api
+    source: aws_service
+    emitter: IAM SimulatePrincipalPolicy
+    doc: https://docs.aws.amazon.com/IAM/latest/APIReference/API_SimulatePrincipalPolicy.html
+    mode: always
+    field: EvaluationResults[].EvalDecision
+policy-session:
+  - id: policy-session-id
+    kind: console_response
+    source: our_code
+    emitter: aigp_console_api.try_agent_routes POST /v1/build/try-agent (TryAgentView; mints and forwards the session)
+    field: session_id
+  - kind: gateway_span
+    source: aws_service
+    emitter: AgentCore Gateway InvokeTool spans in aws/spans (Transaction Search), read by trace_spans
+    doc: https://docs.aws.amazon.com/bedrock-agentcore/latest/devguide/policy-temporal.html
+    mode: ENFORCE
+    # AgentCore emits temporal evaluation span attributes only when the engine decides synchronously; under LOG_ONLY
+    # the decision is LOG_ONLY_ASYNC and the attributes are absent (np 13 Nov), so hop 2 cannot be proven. Owner
+    # decision 13 Nov (#431): an edition with PolicyEngineMode LOG_ONLY makes the check NOT_APPLICABLE (np_acceptance.py
+    # edition_requires reads this rule); the milestone counts that green only for that edition. ENFORCE is a prod item.
+    edition_rule:
+      parameter: PolicyEngineMode
+      requires: ENFORCE
+      otherwise: NOT_APPLICABLE
+      reason: "policy engine LOG_ONLY in {mode} profile emits no temporal evaluation evidence; prod item"
+    field: attributes.aws.agentcore.policy.temporal.evaluation_invoked
+    # Live np 2026-11-13: under a LOG_ONLY engine the hop-2 spans carry this decision and no temporal attributes.
+    # An ENFORCE edition whose spans still show it is a mismatch: UNKNOWN, never FAIL.
+    not_emitted_when:
+      field: attributes.aws.agentcore.policy.authorization_decision
+      value: LOG_ONLY_ASYNC
+    unknown_reason: "edition says ENFORCE but the Gateway spans show LOG_ONLY_ASYNC: temporal evaluation attributes are not emitted in LOG_ONLY_ASYNC; needs ENFORCE on the engine"
+# The e2e observability mandate (config/target-observability.yaml): one try-agent conversation, every hop by session.id
+# through the DR16 conversation view. Our own lines (aigp.call, aigp.call.response, aigp.try_agent.response) are
+# pinned by test_shared_gateway.py and test_try_agent_routes.py; the session comes from the try-agent answer.
+e2e-trace:
+  - id: policy-session-id
+    kind: console_response
+    source: our_code
+    emitter: aigp_console_api.try_agent_routes POST /v1/build/try-agent (TryAgentView; mints and forwards the session)
+    field: session_id
+  - kind: gateway_span
+    source: aws_service
+    emitter: AgentCore Gateway and Runtime spans in aws/spans (Transaction Search), read by the DR16 conversation view
+    doc: https://docs.aws.amazon.com/bedrock-agentcore/latest/devguide/observability.html
+    mode: always
+    field: attributes.session.id
+  - kind: vended_log
+    source: aws_service
+    emitter: AgentCore Runtime vended APPLICATION_LOGS (the kit's RuntimeLogDelivery), read by the DR16 conversation view
+    doc: https://docs.aws.amazon.com/bedrock-agentcore/latest/devguide/observability.html
+    mode: always
+    field: session_id
+memory:
+  - kind: aws_api
+    source: aws_service
+    emitter: AgentCore Control GetMemory
+    doc: https://docs.aws.amazon.com/bedrock-agentcore-control/latest/APIReference/API_GetMemory.html
+    mode: always
+    field: memory.eventExpiryDuration
+    # Whose memory: AgentCore Memory scopes every event by actorId (CreateEvent, ListEvents).
+    actor: actorId
+kms:
+  - kind: cloudtrail_event
+    source: aws_service
+    emitter: CloudTrail LookupEvents (KMS management events)
+    doc: https://docs.aws.amazon.com/awscloudtrail/latest/APIReference/API_LookupEvents.html
+    mode: always
+    field: CloudTrailEvent.requestParameters.encryptionContext
+promotion: &hookup_run
+  - id: hookup-view
+    kind: console_response
+    source: our_code
+    emitter: aigp_console_api.hookup_routes GET /v1/execute/hookups/{ref} (HookupView)
+    field: kit_digest
+  - id: hookup-view-status
+    kind: console_response
+    source: our_code
+    emitter: aigp_console_api.hookup_routes GET /v1/execute/hookups/{ref} (HookupView)
+    field: status
+registry-gate:
+  - kind: registry_record
+    source: aws_service
+    emitter: Agent Registry GetRegistryRecord on the stage registry (status, recordVersion, customMetadata)
+    doc: https://docs.aws.amazon.com/bedrock-agentcore/latest/devguide/registry.html
+    mode: always
+    field: status
+# T7.10: each helper agent's Console answer (the check records its summary and digest, never gates on it).
+helper-agents:
+  - id: helper-proposal
+    kind: console_response
+    source: our_code
+    emitter: aigp_console_api.aigp_agents.run via POST /v1/registry/search, /v1/build/reviews, /v1/assistant/proposals, /v1/control/drafts/contradiction-check, /v1/control/policy-drafting, /v1/control/releases/evidence-review, /v1/control/releases/deployment-plan, /v1/observer/triage
+    field: summary
+# T7.5: the same Executor forbid and hook-up run evidence as target-disabled and promotion.
+route-disable: *executor_forbid
+credential-revoke: *executor_forbid
+rollback: *hookup_run
+# T7.3: the spoke head the publish answers and the contradiction gate's 422 code on a weakening rule.
+spoke-bundle:
+  - id: spoke-head
+    kind: console_response
+    source: our_code
+    emitter: aigp_console_api.spoke_routes POST /v1/spokes/{id}/bundle (ControlBundleHead)
+    field: bundle_ref
+  - id: spoke-refusal
+    kind: console_response
+    source: our_code
+    emitter: aigp_console_api.spokes SpokeService.publish (the 422 detail)
+    field: code
+# T9.15: the cancel receipt (ExecutorActions on AIGP's hook-up flow) and the drain refusal of a new start.
+flow-cancel-drain:
+  - id: cancel-receipt
+    kind: console_response
+    source: our_code
+    emitter: aigp_console_api.durable_routes POST /v1/execute/durable/runs/{ref}/cancel (ActionReceiptView)
+    field: state_after
+  - id: drain-refusal
+    kind: console_response
+    source: our_code
+    emitter: aigp_console_api.durable_routes POST /v1/execute/hookups/{ref}/rollback (the 409 detail)
+    field: detail

@@ -1,0 +1,58 @@
+schema_version = "1"
+distribution_prefix = "aigp"
+publication_enabled = false
+version_source = "blueprints/release/version.toml"
+public_api_snapshot = "blueprints/release/public-api-v1.json"
+
+[repository]
+name = "agentic-harness"
+canonical_slug = "farzamf-git/aigp"
+
+[organization]
+display_name = "AIGP Foundations"
+python_identifier = "aigp_foundations"
+github_owner = "example-org"
+distribution_prefix = "aigp"
+
+[supply_chain]
+artifacts_per_distribution = ["wheel", "sdist"]
+signature_required = true
+signing_provider = "aws-kms"
+candidate_binding = "exact-assets"
+promotion_mode = "copy-exact-codeartifact-revision"
+
+[distributions.runtime]
+name_template = "{distribution_prefix}-agentic-harness"
+import_name = "agentic_harness"
+project_path = "sdk/runtime"
+source_scope = ["shared", "governance", "execution", "control_plane"]
+source_inputs = ["sdk/runtime"]
+
+[distributions.delivery]
+name_template = "{distribution_prefix}-agentic-harness-delivery"
+import_name = "agentic_harness_delivery"
+project_path = "sdk/delivery"
+source_scope = ["delivery"]
+source_inputs = [
+  "sdk/delivery",
+  "blueprints/delivery/iam/manifests/harness-permissions.yaml",
+  "infra/cloudformation/delivery/codeartifact.yaml",
+]
+
+[distributions.testing]
+name_template = "{distribution_prefix}-agentic-harness-testing"
+import_name = "agentic_harness_testing"
+project_path = "sdk/testing"
+source_scope = ["testing"]
+source_inputs = [
+  "sdk/testing",
+  "blueprints/*/*/certification/manifest.json",
+]
+
+[canonical_api]
+canonical_import_prefixes = [
+  "agentic_harness",
+  "agentic_harness_delivery",
+  "agentic_harness_testing",
+]
+compatibility_aliases_allowed = false

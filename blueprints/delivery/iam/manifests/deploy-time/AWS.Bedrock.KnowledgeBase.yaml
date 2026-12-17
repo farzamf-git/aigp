@@ -1,0 +1,13 @@
+# AWS::Bedrock::KnowledgeBase: deploy-time permissions (registry handlers + overlay), IAM module (README.md).
+type: AWS::Bedrock::KnowledgeBase
+doc: https://docs.aws.amazon.com/AWSCloudFormation/latest/TemplateReference/aws-resource-bedrock-knowledgebase.html
+registry: {schema_sha256: 5ff3239331edc5bdb438a774c44470dfe2660ccf432a05ee9e07c2ece3129afe, time_created: '2024-03-21T18:44:33.873000+00:00',
+  fetched: '2026-11-11'}
+deploy:
+  create: ['bedrock:AssociateThirdPartyKnowledgeBase', 'bedrock:CreateKnowledgeBase', 'bedrock:GetKnowledgeBase', 'bedrock:ListTagsForResource',
+    'bedrock:TagResource', 'iam:PassRole']
+  read: ['bedrock:GetKnowledgeBase', 'bedrock:ListTagsForResource']
+  update: ['bedrock:AssociateThirdPartyKnowledgeBase', 'bedrock:GetKnowledgeBase', 'bedrock:ListTagsForResource', 'bedrock:TagResource',
+    'bedrock:UntagResource', 'bedrock:UpdateKnowledgeBase', 'iam:PassRole']
+  delete: ['bedrock:DeleteKnowledgeBase', 'bedrock:GetKnowledgeBase', 'bedrock:ListDataSources']
+  list: ['bedrock:ListKnowledgeBases']

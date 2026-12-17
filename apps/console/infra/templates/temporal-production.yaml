@@ -1,0 +1,1706 @@
+AWSTemplateFormatVersion: '2010-09-09'
+Description: 'AIGP production durable workflows: two private native Temporal tasks,
+  verified mTLS namespace authorization, Multi-AZ encrypted PostgreSQL, guarded one-shot
+  bootstrap.'
+Parameters:
+  Environment:
+    Type: String
+    Default: production
+    AllowedValues:
+    - production
+    - staging
+  VpcCidr:
+    Type: String
+    Default: 10.80.0.0/16
+    AllowedValues:
+    - 10.80.0.0/16
+    Description: Dedicated AIGP production workflow VPC, separate from the default
+      VPC.
+  ImageUri:
+    Type: String
+    AllowedPattern: ^[0-9]{12}\.dkr\.ecr\.[a-z0-9-]+\.amazonaws\.com/[a-z0-9/_-]+@sha256:[a-f0-9]{64}$
+    Description: Reviewed custom server image, pinned by ECR digest; never a development
+      server image.
+  FrontendServerName:
+    Type: String
+    Default: temporal.aigp.internal
+    AllowedPattern: ^[a-z][a-z0-9.-]{2,252}$
+  InternodeServerName:
+    Type: String
+    Default: internode.temporal.aigp.internal
+    AllowedPattern: ^[a-z][a-z0-9.-]{2,252}$
+  MaterialKmsKeyArn:
+    Type: String
+    AllowedPattern: ^arn:aws[a-z-]*:kms:[a-z0-9-]+:[0-9]{12}:key/[a-f0-9-]{36}$
+    Description: Exact KMS key for approved private TLS, client grants and runtime
+      credential secrets.
+  ServerMaterialSecretArn:
+    Type: String
+    AllowedPattern: ^arn:aws[a-z-]*:secretsmanager:[a-z0-9-]+:[0-9]{12}:secret:[A-Za-z0-9/_+=.@-]+$
+  ServerMaterialSecretVersion:
+    Type: String
+    Default: ''
+    AllowedPattern: ^$|^[A-Za-z0-9-]{32,64}$
+    Description: Exact immutable secret version; startup refuses a blank version.
+  ServerMaterialSecretStage:
+    Type: String
+    Default: ''
+    AllowedPattern: ^$|^aigp-[a-f0-9]{64}$
+    Description: Immutable owner-managed stage bound to the exact version; IAM requires
+      this stage.
+  CertificatePolicySecretArn:
+    Type: String
+    AllowedPattern: ^arn:aws[a-z-]*:secretsmanager:[a-z0-9-]+:[0-9]{12}:secret:[A-Za-z0-9/_+=.@-]+$
+  CertificatePolicySecretVersion:
+    Type: String
+    Default: ''
+    AllowedPattern: ^$|^[A-Za-z0-9-]{32,64}$
+    Description: Exact immutable secret version; startup refuses a blank version.
+  CertificatePolicySecretStage:
+    Type: String
+    Default: ''
+    AllowedPattern: ^$|^aigp-[a-f0-9]{64}$
+    Description: Immutable owner-managed stage bound to the exact version; IAM requires
+      this stage.
+  RuntimeDatabaseSecretArn:
+    Type: String
+    AllowedPattern: ^arn:aws[a-z-]*:secretsmanager:[a-z0-9-]+:[0-9]{12}:secret:[A-Za-z0-9/_+=.@-]+$
+  RuntimeDatabaseSecretVersion:
+    Type: String
+    Default: ''
+    AllowedPattern: ^$|^[A-Za-z0-9-]{32,64}$
+    Description: Exact immutable secret version; startup refuses a blank version.
+  RuntimeDatabaseSecretStage:
+    Type: String
+    Default: ''
+    AllowedPattern: ^$|^aigp-[a-f0-9]{64}$
+    Description: Immutable owner-managed stage bound to the exact version; IAM requires
+      this stage.
+  BootstrapClientSecretArn:
+    Type: String
+    AllowedPattern: ^arn:aws[a-z-]*:secretsmanager:[a-z0-9-]+:[0-9]{12}:secret:[A-Za-z0-9/_+=.@-]+$
+  BootstrapClientSecretVersion:
+    Type: String
+    Default: ''
+    AllowedPattern: ^$|^[A-Za-z0-9-]{32,64}$
+    Description: Exact immutable secret version; startup refuses a blank version.
+  BootstrapClientSecretStage:
+    Type: String
+    Default: ''
+    AllowedPattern: ^$|^aigp-[a-f0-9]{64}$
+    Description: Immutable owner-managed stage bound to the exact version; IAM requires
+      this stage.
+  MigrationSecretVersion:
+    Type: String
+    Default: ''
+    AllowedPattern: ^$|^[A-Za-z0-9-]{32,64}$
+    Description: Pin the RDS-managed administrator secret version before the one-shot
+      schema task.
+  BootstrapNamespacesJson:
+    Type: String
+    Default: '[]'
+    MaxLength: 4096
+    Description: Exact reviewed application namespaces; empty is refused by namespace
+      bootstrap.
+  DesiredCount:
+    Type: Number
+    Default: 0
+    AllowedValues:
+    - 0
+    - 2
+    Description: Keep zero until guarded database migration succeeds; then two private
+      HA tasks.
+  LogRetentionDays:
+    Type: Number
+    Default: 30
+    AllowedValues:
+    - 7
+    - 14
+    - 30
+    - 60
+    - 90
+    - 180
+    - 365
+  ImageRepositoryArn:
+    Type: String
+    AllowedPattern: ^arn:aws[a-z-]*:ecr:[a-z0-9-]+:[0-9]{12}:repository/[a-z0-9/_-]+$
+    Description: Exact reviewed ECR repository matching the image digest; execution
+      cannot pull any other repository.
+Resources:
+  Vpc:
+    Type: AWS::EC2::VPC
+    Properties:
+      CidrBlock:
+        Ref: VpcCidr
+      EnableDnsSupport: true
+      EnableDnsHostnames: true
+      Tags:
+      - Key: aigp:owner
+        Value: aigp
+      - Key: aigp:asset-group
+        Value: runtimes
+      - Key: aigp:capability
+        Value: durable-workflows
+      - Key: aigp:environment
+        Value:
+          Ref: Environment
+      - Key: aigp:production-ready
+        Value: pending-acceptance
+  InternetGateway:
+    Type: AWS::EC2::InternetGateway
+    Properties:
+      Tags:
+      - Key: aigp:owner
+        Value: aigp
+      - Key: aigp:asset-group
+        Value: runtimes
+      - Key: aigp:capability
+        Value: durable-workflows
+      - Key: aigp:environment
+        Value:
+          Ref: Environment
+      - Key: aigp:production-ready
+        Value: pending-acceptance
+  InternetAttachment:
+    Type: AWS::EC2::VPCGatewayAttachment
+    Properties:
+      InternetGatewayId:
+        Ref: InternetGateway
+      VpcId:
+        Ref: Vpc
+  PublicASubnet:
+    Type: AWS::EC2::Subnet
+    Properties:
+      VpcId:
+        Ref: Vpc
+      AvailabilityZone:
+        Fn::Select:
+        - 0
+        - Fn::GetAZs: ''
+      CidrBlock: 10.80.0.0/24
+      MapPublicIpOnLaunch: false
+      Tags:
+      - Key: aigp:owner
+        Value: aigp
+      - Key: aigp:asset-group
+        Value: runtimes
+      - Key: aigp:capability
+        Value: durable-workflows
+      - Key: aigp:environment
+        Value:
+          Ref: Environment
+      - Key: aigp:production-ready
+        Value: pending-acceptance
+  PublicARouteTable:
+    Type: AWS::EC2::RouteTable
+    Properties:
+      VpcId:
+        Ref: Vpc
+      Tags:
+      - Key: aigp:owner
+        Value: aigp
+      - Key: aigp:asset-group
+        Value: runtimes
+      - Key: aigp:capability
+        Value: durable-workflows
+      - Key: aigp:environment
+        Value:
+          Ref: Environment
+      - Key: aigp:production-ready
+        Value: pending-acceptance
+  PublicARouteAssociation:
+    Type: AWS::EC2::SubnetRouteTableAssociation
+    Properties:
+      SubnetId:
+        Ref: PublicASubnet
+      RouteTableId:
+        Ref: PublicARouteTable
+  PrivateASubnet:
+    Type: AWS::EC2::Subnet
+    Properties:
+      VpcId:
+        Ref: Vpc
+      AvailabilityZone:
+        Fn::Select:
+        - 0
+        - Fn::GetAZs: ''
+      CidrBlock: 10.80.10.0/24
+      MapPublicIpOnLaunch: false
+      Tags:
+      - Key: aigp:owner
+        Value: aigp
+      - Key: aigp:asset-group
+        Value: runtimes
+      - Key: aigp:capability
+        Value: durable-workflows
+      - Key: aigp:environment
+        Value:
+          Ref: Environment
+      - Key: aigp:production-ready
+        Value: pending-acceptance
+  PrivateARouteTable:
+    Type: AWS::EC2::RouteTable
+    Properties:
+      VpcId:
+        Ref: Vpc
+      Tags:
+      - Key: aigp:owner
+        Value: aigp
+      - Key: aigp:asset-group
+        Value: runtimes
+      - Key: aigp:capability
+        Value: durable-workflows
+      - Key: aigp:environment
+        Value:
+          Ref: Environment
+      - Key: aigp:production-ready
+        Value: pending-acceptance
+  PrivateARouteAssociation:
+    Type: AWS::EC2::SubnetRouteTableAssociation
+    Properties:
+      SubnetId:
+        Ref: PrivateASubnet
+      RouteTableId:
+        Ref: PrivateARouteTable
+  NatAddressA:
+    Type: AWS::EC2::EIP
+    Properties:
+      Domain: vpc
+      Tags:
+      - Key: aigp:owner
+        Value: aigp
+      - Key: aigp:asset-group
+        Value: runtimes
+      - Key: aigp:capability
+        Value: durable-workflows
+      - Key: aigp:environment
+        Value:
+          Ref: Environment
+      - Key: aigp:production-ready
+        Value: pending-acceptance
+    DependsOn: InternetAttachment
+  NatGatewayA:
+    Type: AWS::EC2::NatGateway
+    Properties:
+      AllocationId:
+        Fn::GetAtt:
+        - NatAddressA
+        - AllocationId
+      SubnetId:
+        Ref: PublicASubnet
+      Tags:
+      - Key: aigp:owner
+        Value: aigp
+      - Key: aigp:asset-group
+        Value: runtimes
+      - Key: aigp:capability
+        Value: durable-workflows
+      - Key: aigp:environment
+        Value:
+          Ref: Environment
+      - Key: aigp:production-ready
+        Value: pending-acceptance
+  PublicRouteA:
+    Type: AWS::EC2::Route
+    Properties:
+      RouteTableId:
+        Ref: PublicARouteTable
+      DestinationCidrBlock: 0.0.0.0/0
+      GatewayId:
+        Ref: InternetGateway
+    DependsOn: InternetAttachment
+  PrivateRouteA:
+    Type: AWS::EC2::Route
+    Properties:
+      RouteTableId:
+        Ref: PrivateARouteTable
+      DestinationCidrBlock: 0.0.0.0/0
+      NatGatewayId:
+        Ref: NatGatewayA
+  PublicBSubnet:
+    Type: AWS::EC2::Subnet
+    Properties:
+      VpcId:
+        Ref: Vpc
+      AvailabilityZone:
+        Fn::Select:
+        - 1
+        - Fn::GetAZs: ''
+      CidrBlock: 10.80.1.0/24
+      MapPublicIpOnLaunch: false
+      Tags:
+      - Key: aigp:owner
+        Value: aigp
+      - Key: aigp:asset-group
+        Value: runtimes
+      - Key: aigp:capability
+        Value: durable-workflows
+      - Key: aigp:environment
+        Value:
+          Ref: Environment
+      - Key: aigp:production-ready
+        Value: pending-acceptance
+  PublicBRouteTable:
+    Type: AWS::EC2::RouteTable
+    Properties:
+      VpcId:
+        Ref: Vpc
+      Tags:
+      - Key: aigp:owner
+        Value: aigp
+      - Key: aigp:asset-group
+        Value: runtimes
+      - Key: aigp:capability
+        Value: durable-workflows
+      - Key: aigp:environment
+        Value:
+          Ref: Environment
+      - Key: aigp:production-ready
+        Value: pending-acceptance
+  PublicBRouteAssociation:
+    Type: AWS::EC2::SubnetRouteTableAssociation
+    Properties:
+      SubnetId:
+        Ref: PublicBSubnet
+      RouteTableId:
+        Ref: PublicBRouteTable
+  PrivateBSubnet:
+    Type: AWS::EC2::Subnet
+    Properties:
+      VpcId:
+        Ref: Vpc
+      AvailabilityZone:
+        Fn::Select:
+        - 1
+        - Fn::GetAZs: ''
+      CidrBlock: 10.80.11.0/24
+      MapPublicIpOnLaunch: false
+      Tags:
+      - Key: aigp:owner
+        Value: aigp
+      - Key: aigp:asset-group
+        Value: runtimes
+      - Key: aigp:capability
+        Value: durable-workflows
+      - Key: aigp:environment
+        Value:
+          Ref: Environment
+      - Key: aigp:production-ready
+        Value: pending-acceptance
+  PrivateBRouteTable:
+    Type: AWS::EC2::RouteTable
+    Properties:
+      VpcId:
+        Ref: Vpc
+      Tags:
+      - Key: aigp:owner
+        Value: aigp
+      - Key: aigp:asset-group
+        Value: runtimes
+      - Key: aigp:capability
+        Value: durable-workflows
+      - Key: aigp:environment
+        Value:
+          Ref: Environment
+      - Key: aigp:production-ready
+        Value: pending-acceptance
+  PrivateBRouteAssociation:
+    Type: AWS::EC2::SubnetRouteTableAssociation
+    Properties:
+      SubnetId:
+        Ref: PrivateBSubnet
+      RouteTableId:
+        Ref: PrivateBRouteTable
+  NatAddressB:
+    Type: AWS::EC2::EIP
+    Properties:
+      Domain: vpc
+      Tags:
+      - Key: aigp:owner
+        Value: aigp
+      - Key: aigp:asset-group
+        Value: runtimes
+      - Key: aigp:capability
+        Value: durable-workflows
+      - Key: aigp:environment
+        Value:
+          Ref: Environment
+      - Key: aigp:production-ready
+        Value: pending-acceptance
+    DependsOn: InternetAttachment
+  NatGatewayB:
+    Type: AWS::EC2::NatGateway
+    Properties:
+      AllocationId:
+        Fn::GetAtt:
+        - NatAddressB
+        - AllocationId
+      SubnetId:
+        Ref: PublicBSubnet
+      Tags:
+      - Key: aigp:owner
+        Value: aigp
+      - Key: aigp:asset-group
+        Value: runtimes
+      - Key: aigp:capability
+        Value: durable-workflows
+      - Key: aigp:environment
+        Value:
+          Ref: Environment
+      - Key: aigp:production-ready
+        Value: pending-acceptance
+  PublicRouteB:
+    Type: AWS::EC2::Route
+    Properties:
+      RouteTableId:
+        Ref: PublicBRouteTable
+      DestinationCidrBlock: 0.0.0.0/0
+      GatewayId:
+        Ref: InternetGateway
+    DependsOn: InternetAttachment
+  PrivateRouteB:
+    Type: AWS::EC2::Route
+    Properties:
+      RouteTableId:
+        Ref: PrivateBRouteTable
+      DestinationCidrBlock: 0.0.0.0/0
+      NatGatewayId:
+        Ref: NatGatewayB
+  ClientSecurityGroup:
+    Type: AWS::EC2::SecurityGroup
+    Properties:
+      VpcId:
+        Ref: Vpc
+      GroupDescription: Attach only to approved private Console/workflow clients
+      SecurityGroupEgress:
+      - IpProtocol: '-1'
+        CidrIp: 127.0.0.1/32
+        Description: Placeholder prevents implicit unrestricted outbound rule
+      Tags:
+      - Key: aigp:owner
+        Value: aigp
+      - Key: aigp:asset-group
+        Value: runtimes
+      - Key: aigp:capability
+        Value: durable-workflows
+      - Key: aigp:environment
+        Value:
+          Ref: Environment
+      - Key: aigp:production-ready
+        Value: pending-acceptance
+  LoadBalancerSecurityGroup:
+    Type: AWS::EC2::SecurityGroup
+    Properties:
+      VpcId:
+        Ref: Vpc
+      GroupDescription: Private TCP passthrough only; mTLS terminates at the native
+        server
+      SecurityGroupEgress:
+      - IpProtocol: '-1'
+        CidrIp: 127.0.0.1/32
+        Description: Placeholder prevents implicit unrestricted outbound rule
+      Tags:
+      - Key: aigp:owner
+        Value: aigp
+      - Key: aigp:asset-group
+        Value: runtimes
+      - Key: aigp:capability
+        Value: durable-workflows
+      - Key: aigp:environment
+        Value:
+          Ref: Environment
+      - Key: aigp:production-ready
+        Value: pending-acceptance
+  ServerSecurityGroup:
+    Type: AWS::EC2::SecurityGroup
+    Properties:
+      VpcId:
+        Ref: Vpc
+      GroupDescription: Native server peers and exact load balancer
+      SecurityGroupEgress:
+      - IpProtocol: '-1'
+        CidrIp: 127.0.0.1/32
+        Description: Placeholder prevents implicit unrestricted outbound rule
+      Tags:
+      - Key: aigp:owner
+        Value: aigp
+      - Key: aigp:asset-group
+        Value: runtimes
+      - Key: aigp:capability
+        Value: durable-workflows
+      - Key: aigp:environment
+        Value:
+          Ref: Environment
+      - Key: aigp:production-ready
+        Value: pending-acceptance
+  DatabaseSecurityGroup:
+    Type: AWS::EC2::SecurityGroup
+    Properties:
+      VpcId:
+        Ref: Vpc
+      GroupDescription: Only server and separate migration task
+      SecurityGroupEgress:
+      - IpProtocol: '-1'
+        CidrIp: 127.0.0.1/32
+        Description: Placeholder prevents implicit unrestricted outbound rule
+      Tags:
+      - Key: aigp:owner
+        Value: aigp
+      - Key: aigp:asset-group
+        Value: runtimes
+      - Key: aigp:capability
+        Value: durable-workflows
+      - Key: aigp:environment
+        Value:
+          Ref: Environment
+      - Key: aigp:production-ready
+        Value: pending-acceptance
+  BootstrapSecurityGroup:
+    Type: AWS::EC2::SecurityGroup
+    Properties:
+      VpcId:
+        Ref: Vpc
+      GroupDescription: Separate guarded one-shot bootstrap task
+      SecurityGroupEgress:
+      - IpProtocol: '-1'
+        CidrIp: 127.0.0.1/32
+        Description: Placeholder prevents implicit unrestricted outbound rule
+      Tags:
+      - Key: aigp:owner
+        Value: aigp
+      - Key: aigp:asset-group
+        Value: runtimes
+      - Key: aigp:capability
+        Value: durable-workflows
+      - Key: aigp:environment
+        Value:
+          Ref: Environment
+      - Key: aigp:production-ready
+        Value: pending-acceptance
+  ClientFrontend:
+    Type: AWS::EC2::SecurityGroupIngress
+    Properties:
+      GroupId:
+        Ref: LoadBalancerSecurityGroup
+      SourceSecurityGroupId:
+        Ref: ClientSecurityGroup
+      IpProtocol: tcp
+      FromPort: 7233
+      ToPort: 7233
+  BootstrapFrontend:
+    Type: AWS::EC2::SecurityGroupIngress
+    Properties:
+      GroupId:
+        Ref: LoadBalancerSecurityGroup
+      SourceSecurityGroupId:
+        Ref: BootstrapSecurityGroup
+      IpProtocol: tcp
+      FromPort: 7233
+      ToPort: 7233
+  LoadBalancerFrontend:
+    Type: AWS::EC2::SecurityGroupIngress
+    Properties:
+      GroupId:
+        Ref: ServerSecurityGroup
+      SourceSecurityGroupId:
+        Ref: LoadBalancerSecurityGroup
+      IpProtocol: tcp
+      FromPort: 7233
+      ToPort: 7233
+  ServerPeerGrpc:
+    Type: AWS::EC2::SecurityGroupIngress
+    Properties:
+      GroupId:
+        Ref: ServerSecurityGroup
+      SourceSecurityGroupId:
+        Ref: ServerSecurityGroup
+      IpProtocol: tcp
+      FromPort: 7234
+      ToPort: 7239
+  ServerPeerMembership:
+    Type: AWS::EC2::SecurityGroupIngress
+    Properties:
+      GroupId:
+        Ref: ServerSecurityGroup
+      SourceSecurityGroupId:
+        Ref: ServerSecurityGroup
+      IpProtocol: tcp
+      FromPort: 6933
+      ToPort: 6939
+  ServerDatabase:
+    Type: AWS::EC2::SecurityGroupIngress
+    Properties:
+      GroupId:
+        Ref: DatabaseSecurityGroup
+      SourceSecurityGroupId:
+        Ref: ServerSecurityGroup
+      IpProtocol: tcp
+      FromPort: 5432
+      ToPort: 5432
+  BootstrapDatabase:
+    Type: AWS::EC2::SecurityGroupIngress
+    Properties:
+      GroupId:
+        Ref: DatabaseSecurityGroup
+      SourceSecurityGroupId:
+        Ref: BootstrapSecurityGroup
+      IpProtocol: tcp
+      FromPort: 5432
+      ToPort: 5432
+  ClientEgress:
+    Type: AWS::EC2::SecurityGroupEgress
+    Properties:
+      GroupId:
+        Ref: ClientSecurityGroup
+      IpProtocol: tcp
+      FromPort: 7233
+      ToPort: 7233
+      DestinationSecurityGroupId:
+        Ref: LoadBalancerSecurityGroup
+  BalancerEgress:
+    Type: AWS::EC2::SecurityGroupEgress
+    Properties:
+      GroupId:
+        Ref: LoadBalancerSecurityGroup
+      IpProtocol: tcp
+      FromPort: 7233
+      ToPort: 7233
+      DestinationSecurityGroupId:
+        Ref: ServerSecurityGroup
+  ServerHttpsEgress:
+    Type: AWS::EC2::SecurityGroupEgress
+    Properties:
+      GroupId:
+        Ref: ServerSecurityGroup
+      IpProtocol: tcp
+      FromPort: 443
+      ToPort: 443
+      CidrIp: 0.0.0.0/0
+  ServerDatabaseEgress:
+    Type: AWS::EC2::SecurityGroupEgress
+    Properties:
+      GroupId:
+        Ref: ServerSecurityGroup
+      IpProtocol: tcp
+      FromPort: 5432
+      ToPort: 5432
+      DestinationSecurityGroupId:
+        Ref: DatabaseSecurityGroup
+  BootstrapHttpsEgress:
+    Type: AWS::EC2::SecurityGroupEgress
+    Properties:
+      GroupId:
+        Ref: BootstrapSecurityGroup
+      IpProtocol: tcp
+      FromPort: 443
+      ToPort: 443
+      CidrIp: 0.0.0.0/0
+  BootstrapDatabaseEgress:
+    Type: AWS::EC2::SecurityGroupEgress
+    Properties:
+      GroupId:
+        Ref: BootstrapSecurityGroup
+      IpProtocol: tcp
+      FromPort: 5432
+      ToPort: 5432
+      DestinationSecurityGroupId:
+        Ref: DatabaseSecurityGroup
+  BootstrapFrontendEgress:
+    Type: AWS::EC2::SecurityGroupEgress
+    Properties:
+      GroupId:
+        Ref: BootstrapSecurityGroup
+      IpProtocol: tcp
+      FromPort: 7233
+      ToPort: 7233
+      DestinationSecurityGroupId:
+        Ref: LoadBalancerSecurityGroup
+  ServerPeerGrpcEgress:
+    Type: AWS::EC2::SecurityGroupEgress
+    Properties:
+      GroupId:
+        Ref: ServerSecurityGroup
+      IpProtocol: tcp
+      FromPort: 7234
+      ToPort: 7239
+      DestinationSecurityGroupId:
+        Ref: ServerSecurityGroup
+  ServerPeerMembershipEgress:
+    Type: AWS::EC2::SecurityGroupEgress
+    Properties:
+      GroupId:
+        Ref: ServerSecurityGroup
+      IpProtocol: tcp
+      FromPort: 6933
+      ToPort: 6939
+      DestinationSecurityGroupId:
+        Ref: ServerSecurityGroup
+  DataKey:
+    Type: AWS::KMS::Key
+    Properties:
+      EnableKeyRotation: true
+      Description: AIGP production workflow state, managed migration secret and log
+        encryption
+      KeyPolicy:
+        Version: '2012-10-17'
+        Statement:
+        - Effect: Allow
+          Principal:
+            AWS:
+              Fn::Sub: arn:${AWS::Partition}:iam::${AWS::AccountId}:root
+          Action: kms:*
+          Resource: '*'
+        - Effect: Allow
+          Principal:
+            Service:
+              Fn::Sub: logs.${AWS::Region}.amazonaws.com
+          Action:
+          - kms:Encrypt
+          - kms:Decrypt
+          - kms:ReEncrypt*
+          - kms:GenerateDataKey*
+          - kms:DescribeKey
+          Resource: '*'
+          Condition:
+            ArnEquals:
+              kms:EncryptionContext:aws:logs:arn:
+                Fn::Sub: arn:${AWS::Partition}:logs:${AWS::Region}:${AWS::AccountId}:log-group:/aigp/${AWS::StackName}/temporal
+      Tags:
+      - Key: aigp:owner
+        Value: aigp
+      - Key: aigp:asset-group
+        Value: runtimes
+      - Key: aigp:capability
+        Value: durable-workflows
+      - Key: aigp:environment
+        Value:
+          Ref: Environment
+      - Key: aigp:production-ready
+        Value: pending-acceptance
+    DeletionPolicy: Retain
+    UpdateReplacePolicy: Retain
+  LogGroup:
+    Type: AWS::Logs::LogGroup
+    Properties:
+      LogGroupName:
+        Fn::Sub: /aigp/${AWS::StackName}/temporal
+      RetentionInDays:
+        Ref: LogRetentionDays
+      KmsKeyId:
+        Fn::GetAtt:
+        - DataKey
+        - Arn
+      Tags:
+      - Key: aigp:owner
+        Value: aigp
+      - Key: aigp:asset-group
+        Value: runtimes
+      - Key: aigp:capability
+        Value: durable-workflows
+      - Key: aigp:environment
+        Value:
+          Ref: Environment
+      - Key: aigp:production-ready
+        Value: pending-acceptance
+    DeletionPolicy: RetainExceptOnCreate
+    UpdateReplacePolicy: Retain
+  DatabaseSubnets:
+    Type: AWS::RDS::DBSubnetGroup
+    Properties:
+      DBSubnetGroupDescription: Two private AIGP workflow state subnets
+      SubnetIds:
+      - Ref: PrivateASubnet
+      - Ref: PrivateBSubnet
+      Tags:
+      - Key: aigp:owner
+        Value: aigp
+      - Key: aigp:asset-group
+        Value: runtimes
+      - Key: aigp:capability
+        Value: durable-workflows
+      - Key: aigp:environment
+        Value:
+          Ref: Environment
+      - Key: aigp:production-ready
+        Value: pending-acceptance
+  DatabaseParameters:
+    Type: AWS::RDS::DBParameterGroup
+    Properties:
+      Description: Require verified TLS for every database connection
+      Family: postgres17
+      Parameters:
+        rds.force_ssl: '1'
+      Tags:
+      - Key: aigp:owner
+        Value: aigp
+      - Key: aigp:asset-group
+        Value: runtimes
+      - Key: aigp:capability
+        Value: durable-workflows
+      - Key: aigp:environment
+        Value:
+          Ref: Environment
+      - Key: aigp:production-ready
+        Value: pending-acceptance
+  Database:
+    Type: AWS::RDS::DBInstance
+    Properties:
+      DBInstanceClass: db.t4g.medium
+      Engine: postgres
+      EngineVersion: '17.6'
+      AllocatedStorage: '100'
+      StorageType: gp3
+      StorageEncrypted: true
+      KmsKeyId:
+        Fn::GetAtt:
+        - DataKey
+        - Arn
+      MasterUsername: aigp_migration
+      ManageMasterUserPassword: true
+      MasterUserSecret:
+        KmsKeyId:
+          Fn::GetAtt:
+          - DataKey
+          - Arn
+      MultiAZ: true
+      PubliclyAccessible: false
+      DeletionProtection: true
+      BackupRetentionPeriod: 14
+      CopyTagsToSnapshot: true
+      AutoMinorVersionUpgrade: false
+      EnableCloudwatchLogsExports:
+      - postgresql
+      - upgrade
+      DBParameterGroupName:
+        Ref: DatabaseParameters
+      DBSubnetGroupName:
+        Ref: DatabaseSubnets
+      VPCSecurityGroups:
+      - Ref: DatabaseSecurityGroup
+      Tags:
+      - Key: aigp:owner
+        Value: aigp
+      - Key: aigp:asset-group
+        Value: runtimes
+      - Key: aigp:capability
+        Value: durable-workflows
+      - Key: aigp:environment
+        Value:
+          Ref: Environment
+      - Key: aigp:production-ready
+        Value: pending-acceptance
+    DeletionPolicy: Retain
+    UpdateReplacePolicy: Retain
+  Cluster:
+    Type: AWS::ECS::Cluster
+    Properties:
+      ClusterSettings:
+      - Name: containerInsights
+        Value: enabled
+      Tags:
+      - Key: aigp:owner
+        Value: aigp
+      - Key: aigp:asset-group
+        Value: runtimes
+      - Key: aigp:capability
+        Value: durable-workflows
+      - Key: aigp:environment
+        Value:
+          Ref: Environment
+      - Key: aigp:production-ready
+        Value: pending-acceptance
+  ExecutionRole:
+    Type: AWS::IAM::Role
+    Properties:
+      AssumeRolePolicyDocument:
+        Version: '2012-10-17'
+        Statement:
+        - Effect: Allow
+          Principal:
+            Service: ecs-tasks.amazonaws.com
+          Action: sts:AssumeRole
+          Condition:
+            StringEquals:
+              aws:SourceAccount:
+                Ref: AWS::AccountId
+            ArnLike:
+              aws:SourceArn:
+                Fn::Sub: arn:${AWS::Partition}:ecs:${AWS::Region}:${AWS::AccountId}:*
+      Policies:
+      - PolicyName: ExactImageAndLogs
+        PolicyDocument:
+          Version: '2012-10-17'
+          Statement:
+          - Effect: Allow
+            Action: ecr:GetAuthorizationToken
+            Resource: '*'
+          - Effect: Allow
+            Action:
+            - ecr:BatchGetImage
+            - ecr:GetDownloadUrlForLayer
+            - ecr:BatchCheckLayerAvailability
+            Resource:
+              Ref: ImageRepositoryArn
+          - Effect: Allow
+            Action:
+            - logs:CreateLogStream
+            - logs:PutLogEvents
+            Resource:
+              Fn::GetAtt:
+              - LogGroup
+              - Arn
+      Tags:
+      - Key: aigp:owner
+        Value: aigp
+      - Key: aigp:asset-group
+        Value: runtimes
+      - Key: aigp:capability
+        Value: durable-workflows
+      - Key: aigp:environment
+        Value:
+          Ref: Environment
+      - Key: aigp:production-ready
+        Value: pending-acceptance
+  ServerRole:
+    Type: AWS::IAM::Role
+    Properties:
+      AssumeRolePolicyDocument:
+        Version: '2012-10-17'
+        Statement:
+        - Effect: Allow
+          Principal:
+            Service: ecs-tasks.amazonaws.com
+          Action: sts:AssumeRole
+          Condition:
+            StringEquals:
+              aws:SourceAccount:
+                Ref: AWS::AccountId
+            ArnLike:
+              aws:SourceArn:
+                Fn::Sub: arn:${AWS::Partition}:ecs:${AWS::Region}:${AWS::AccountId}:*
+      Policies:
+      - PolicyName: ExactVersionedMaterial
+        PolicyDocument:
+          Version: '2012-10-17'
+          Statement:
+          - Effect: Allow
+            Action: secretsmanager:GetSecretValue
+            Resource:
+              Ref: ServerMaterialSecretArn
+            Condition:
+              StringEquals:
+                secretsmanager:VersionStage:
+                  Ref: ServerMaterialSecretStage
+          - Effect: Allow
+            Action: secretsmanager:GetSecretValue
+            Resource:
+              Ref: CertificatePolicySecretArn
+            Condition:
+              StringEquals:
+                secretsmanager:VersionStage:
+                  Ref: CertificatePolicySecretStage
+          - Effect: Allow
+            Action: secretsmanager:GetSecretValue
+            Resource:
+              Ref: RuntimeDatabaseSecretArn
+            Condition:
+              StringEquals:
+                secretsmanager:VersionStage:
+                  Ref: RuntimeDatabaseSecretStage
+          - Effect: Allow
+            Action: kms:Decrypt
+            Resource:
+              Ref: MaterialKmsKeyArn
+            Condition:
+              StringEquals:
+                kms:ViaService:
+                  Fn::Sub: secretsmanager.${AWS::Region}.amazonaws.com
+      Tags:
+      - Key: aigp:owner
+        Value: aigp
+      - Key: aigp:asset-group
+        Value: runtimes
+      - Key: aigp:capability
+        Value: durable-workflows
+      - Key: aigp:environment
+        Value:
+          Ref: Environment
+      - Key: aigp:production-ready
+        Value: pending-acceptance
+  SchemaRole:
+    Type: AWS::IAM::Role
+    Properties:
+      AssumeRolePolicyDocument:
+        Version: '2012-10-17'
+        Statement:
+        - Effect: Allow
+          Principal:
+            Service: ecs-tasks.amazonaws.com
+          Action: sts:AssumeRole
+          Condition:
+            StringEquals:
+              aws:SourceAccount:
+                Ref: AWS::AccountId
+            ArnLike:
+              aws:SourceArn:
+                Fn::Sub: arn:${AWS::Partition}:ecs:${AWS::Region}:${AWS::AccountId}:*
+      Policies:
+      - PolicyName: ExactVersionedMaterial
+        PolicyDocument:
+          Version: '2012-10-17'
+          Statement:
+          - Effect: Allow
+            Action: secretsmanager:GetSecretValue
+            Resource:
+              Ref: RuntimeDatabaseSecretArn
+            Condition:
+              StringEquals:
+                secretsmanager:VersionStage:
+                  Ref: RuntimeDatabaseSecretStage
+          - Effect: Allow
+            Action: kms:Decrypt
+            Resource:
+              Ref: MaterialKmsKeyArn
+            Condition:
+              StringEquals:
+                kms:ViaService:
+                  Fn::Sub: secretsmanager.${AWS::Region}.amazonaws.com
+          - Effect: Allow
+            Action: secretsmanager:GetSecretValue
+            Resource:
+              Fn::GetAtt:
+              - Database
+              - MasterUserSecret.SecretArn
+            Condition:
+              StringEquals:
+                secretsmanager:VersionStage: AWSCURRENT
+          - Effect: Allow
+            Action: kms:Decrypt
+            Resource:
+              Fn::GetAtt:
+              - DataKey
+              - Arn
+            Condition:
+              StringEquals:
+                kms:ViaService:
+                  Fn::Sub: secretsmanager.${AWS::Region}.amazonaws.com
+      Tags:
+      - Key: aigp:owner
+        Value: aigp
+      - Key: aigp:asset-group
+        Value: runtimes
+      - Key: aigp:capability
+        Value: durable-workflows
+      - Key: aigp:environment
+        Value:
+          Ref: Environment
+      - Key: aigp:production-ready
+        Value: pending-acceptance
+  NamespaceRole:
+    Type: AWS::IAM::Role
+    Properties:
+      AssumeRolePolicyDocument:
+        Version: '2012-10-17'
+        Statement:
+        - Effect: Allow
+          Principal:
+            Service: ecs-tasks.amazonaws.com
+          Action: sts:AssumeRole
+          Condition:
+            StringEquals:
+              aws:SourceAccount:
+                Ref: AWS::AccountId
+            ArnLike:
+              aws:SourceArn:
+                Fn::Sub: arn:${AWS::Partition}:ecs:${AWS::Region}:${AWS::AccountId}:*
+      Policies:
+      - PolicyName: ExactVersionedMaterial
+        PolicyDocument:
+          Version: '2012-10-17'
+          Statement:
+          - Effect: Allow
+            Action: secretsmanager:GetSecretValue
+            Resource:
+              Ref: BootstrapClientSecretArn
+            Condition:
+              StringEquals:
+                secretsmanager:VersionStage:
+                  Ref: BootstrapClientSecretStage
+          - Effect: Allow
+            Action: kms:Decrypt
+            Resource:
+              Ref: MaterialKmsKeyArn
+            Condition:
+              StringEquals:
+                kms:ViaService:
+                  Fn::Sub: secretsmanager.${AWS::Region}.amazonaws.com
+      Tags:
+      - Key: aigp:owner
+        Value: aigp
+      - Key: aigp:asset-group
+        Value: runtimes
+      - Key: aigp:capability
+        Value: durable-workflows
+      - Key: aigp:environment
+        Value:
+          Ref: Environment
+      - Key: aigp:production-ready
+        Value: pending-acceptance
+  ServerTask:
+    Type: AWS::ECS::TaskDefinition
+    Properties:
+      RequiresCompatibilities:
+      - FARGATE
+      Cpu: '2048'
+      Memory: '4096'
+      NetworkMode: awsvpc
+      RuntimePlatform:
+        CpuArchitecture: X86_64
+        OperatingSystemFamily: LINUX
+      ExecutionRoleArn:
+        Fn::GetAtt:
+        - ExecutionRole
+        - Arn
+      TaskRoleArn:
+        Fn::GetAtt:
+        - ServerRole
+        - Arn
+      ContainerDefinitions:
+      - Name: temporal
+        Image:
+          Ref: ImageUri
+        Essential: true
+        User: 10001:10001
+        ReadonlyRootFilesystem: true
+        LinuxParameters:
+          Capabilities:
+            Drop:
+            - ALL
+        MountPoints:
+        - ContainerPath: /run/aigp
+          SourceVolume: run
+          ReadOnly: false
+        Environment:
+        - Name: DATABASE_HOST
+          Value:
+            Fn::GetAtt:
+            - Database
+            - Endpoint.Address
+        - Name: FRONTEND_SERVER_NAME
+          Value:
+            Ref: FrontendServerName
+        - Name: INTERNODE_SERVER_NAME
+          Value:
+            Ref: InternodeServerName
+        - Name: SERVER_MATERIAL_ARN
+          Value:
+            Ref: ServerMaterialSecretArn
+        - Name: SERVER_MATERIAL_VERSION
+          Value:
+            Ref: ServerMaterialSecretVersion
+        - Name: SERVER_MATERIAL_STAGE
+          Value:
+            Ref: ServerMaterialSecretStage
+        - Name: CERTIFICATE_POLICY_ARN
+          Value:
+            Ref: CertificatePolicySecretArn
+        - Name: CERTIFICATE_POLICY_VERSION
+          Value:
+            Ref: CertificatePolicySecretVersion
+        - Name: CERTIFICATE_POLICY_STAGE
+          Value:
+            Ref: CertificatePolicySecretStage
+        - Name: RUNTIME_DATABASE_ARN
+          Value:
+            Ref: RuntimeDatabaseSecretArn
+        - Name: RUNTIME_DATABASE_VERSION
+          Value:
+            Ref: RuntimeDatabaseSecretVersion
+        - Name: RUNTIME_DATABASE_STAGE
+          Value:
+            Ref: RuntimeDatabaseSecretStage
+        LogConfiguration:
+          LogDriver: awslogs
+          Options:
+            awslogs-group:
+              Ref: LogGroup
+            awslogs-region:
+              Ref: AWS::Region
+            awslogs-stream-prefix: ServerTask
+        PortMappings:
+        - ContainerPort: 7233
+          Protocol: tcp
+        - ContainerPort: 7234
+          Protocol: tcp
+        - ContainerPort: 7235
+          Protocol: tcp
+        - ContainerPort: 7236
+          Protocol: tcp
+        - ContainerPort: 7239
+          Protocol: tcp
+        - ContainerPort: 6933
+          Protocol: tcp
+        - ContainerPort: 6934
+          Protocol: tcp
+        - ContainerPort: 6935
+          Protocol: tcp
+        - ContainerPort: 6936
+          Protocol: tcp
+        - ContainerPort: 6939
+          Protocol: tcp
+        - ContainerPort: 8000
+          Protocol: tcp
+      Volumes:
+      - Name: run
+      Tags:
+      - Key: aigp:owner
+        Value: aigp
+      - Key: aigp:asset-group
+        Value: runtimes
+      - Key: aigp:capability
+        Value: durable-workflows
+      - Key: aigp:environment
+        Value:
+          Ref: Environment
+      - Key: aigp:production-ready
+        Value: pending-acceptance
+  SchemaTask:
+    Type: AWS::ECS::TaskDefinition
+    Properties:
+      RequiresCompatibilities:
+      - FARGATE
+      Cpu: '2048'
+      Memory: '4096'
+      NetworkMode: awsvpc
+      RuntimePlatform:
+        CpuArchitecture: X86_64
+        OperatingSystemFamily: LINUX
+      ExecutionRoleArn:
+        Fn::GetAtt:
+        - ExecutionRole
+        - Arn
+      TaskRoleArn:
+        Fn::GetAtt:
+        - SchemaRole
+        - Arn
+      ContainerDefinitions:
+      - Name: temporal
+        Image:
+          Ref: ImageUri
+        Essential: true
+        User: 10001:10001
+        ReadonlyRootFilesystem: true
+        LinuxParameters:
+          Capabilities:
+            Drop:
+            - ALL
+        MountPoints:
+        - ContainerPath: /run/aigp
+          SourceVolume: run
+          ReadOnly: false
+        Environment:
+        - Name: DATABASE_HOST
+          Value:
+            Fn::GetAtt:
+            - Database
+            - Endpoint.Address
+        - Name: FRONTEND_SERVER_NAME
+          Value:
+            Ref: FrontendServerName
+        - Name: INTERNODE_SERVER_NAME
+          Value:
+            Ref: InternodeServerName
+        - Name: RUNTIME_DATABASE_ARN
+          Value:
+            Ref: RuntimeDatabaseSecretArn
+        - Name: RUNTIME_DATABASE_VERSION
+          Value:
+            Ref: RuntimeDatabaseSecretVersion
+        - Name: RUNTIME_DATABASE_STAGE
+          Value:
+            Ref: RuntimeDatabaseSecretStage
+        - Name: MIGRATION_DATABASE_ARN
+          Value:
+            Fn::GetAtt:
+            - Database
+            - MasterUserSecret.SecretArn
+        - Name: MIGRATION_DATABASE_VERSION
+          Value:
+            Ref: MigrationSecretVersion
+        - Name: MIGRATION_DATABASE_STAGE
+          Value: AWSCURRENT
+        LogConfiguration:
+          LogDriver: awslogs
+          Options:
+            awslogs-group:
+              Ref: LogGroup
+            awslogs-region:
+              Ref: AWS::Region
+            awslogs-stream-prefix: SchemaTask
+        Command:
+        - schema
+      Volumes:
+      - Name: run
+      Tags:
+      - Key: aigp:owner
+        Value: aigp
+      - Key: aigp:asset-group
+        Value: runtimes
+      - Key: aigp:capability
+        Value: durable-workflows
+      - Key: aigp:environment
+        Value:
+          Ref: Environment
+      - Key: aigp:production-ready
+        Value: pending-acceptance
+  NamespaceTask:
+    Type: AWS::ECS::TaskDefinition
+    Properties:
+      RequiresCompatibilities:
+      - FARGATE
+      Cpu: '2048'
+      Memory: '4096'
+      NetworkMode: awsvpc
+      RuntimePlatform:
+        CpuArchitecture: X86_64
+        OperatingSystemFamily: LINUX
+      ExecutionRoleArn:
+        Fn::GetAtt:
+        - ExecutionRole
+        - Arn
+      TaskRoleArn:
+        Fn::GetAtt:
+        - NamespaceRole
+        - Arn
+      ContainerDefinitions:
+      - Name: temporal
+        Image:
+          Ref: ImageUri
+        Essential: true
+        User: 10001:10001
+        ReadonlyRootFilesystem: true
+        LinuxParameters:
+          Capabilities:
+            Drop:
+            - ALL
+        MountPoints:
+        - ContainerPath: /run/aigp
+          SourceVolume: run
+          ReadOnly: false
+        Environment:
+        - Name: TEMPORAL_ENDPOINT
+          Value:
+            Fn::Sub: ${LoadBalancer.DNSName}:7233
+        - Name: FRONTEND_SERVER_NAME
+          Value:
+            Ref: FrontendServerName
+        - Name: AIGP_OWNER_REF
+          Value:
+            Ref: AWS::StackId
+        - Name: BOOTSTRAP_NAMESPACES_JSON
+          Value:
+            Ref: BootstrapNamespacesJson
+        - Name: BOOTSTRAP_CLIENT_ARN
+          Value:
+            Ref: BootstrapClientSecretArn
+        - Name: BOOTSTRAP_CLIENT_VERSION
+          Value:
+            Ref: BootstrapClientSecretVersion
+        - Name: BOOTSTRAP_CLIENT_STAGE
+          Value:
+            Ref: BootstrapClientSecretStage
+        LogConfiguration:
+          LogDriver: awslogs
+          Options:
+            awslogs-group:
+              Ref: LogGroup
+            awslogs-region:
+              Ref: AWS::Region
+            awslogs-stream-prefix: NamespaceTask
+        Command:
+        - namespaces
+      Volumes:
+      - Name: run
+      Tags:
+      - Key: aigp:owner
+        Value: aigp
+      - Key: aigp:asset-group
+        Value: runtimes
+      - Key: aigp:capability
+        Value: durable-workflows
+      - Key: aigp:environment
+        Value:
+          Ref: Environment
+      - Key: aigp:production-ready
+        Value: pending-acceptance
+  LoadBalancer:
+    Type: AWS::ElasticLoadBalancingV2::LoadBalancer
+    Properties:
+      Type: network
+      Scheme: internal
+      Subnets:
+      - Ref: PrivateASubnet
+      - Ref: PrivateBSubnet
+      SecurityGroups:
+      - Ref: LoadBalancerSecurityGroup
+      LoadBalancerAttributes:
+      - Key: load_balancing.cross_zone.enabled
+        Value: 'true'
+      - Key: deletion_protection.enabled
+        Value: 'true'
+      Tags:
+      - Key: aigp:owner
+        Value: aigp
+      - Key: aigp:asset-group
+        Value: runtimes
+      - Key: aigp:capability
+        Value: durable-workflows
+      - Key: aigp:environment
+        Value:
+          Ref: Environment
+      - Key: aigp:production-ready
+        Value: pending-acceptance
+  TargetGroup:
+    Type: AWS::ElasticLoadBalancingV2::TargetGroup
+    Properties:
+      VpcId:
+        Ref: Vpc
+      TargetType: ip
+      Protocol: TCP
+      Port: 7233
+      HealthCheckProtocol: TCP
+      HealthCheckPort: '7233'
+      HealthCheckIntervalSeconds: 10
+      HealthyThresholdCount: 2
+      UnhealthyThresholdCount: 2
+      TargetGroupAttributes:
+      - Key: deregistration_delay.timeout_seconds
+        Value: '30'
+      Tags:
+      - Key: aigp:owner
+        Value: aigp
+      - Key: aigp:asset-group
+        Value: runtimes
+      - Key: aigp:capability
+        Value: durable-workflows
+      - Key: aigp:environment
+        Value:
+          Ref: Environment
+      - Key: aigp:production-ready
+        Value: pending-acceptance
+  Listener:
+    Type: AWS::ElasticLoadBalancingV2::Listener
+    Properties:
+      LoadBalancerArn:
+        Ref: LoadBalancer
+      Protocol: TCP
+      Port: 7233
+      DefaultActions:
+      - Type: forward
+        TargetGroupArn:
+          Ref: TargetGroup
+  Service:
+    Type: AWS::ECS::Service
+    Properties:
+      Cluster:
+        Ref: Cluster
+      TaskDefinition:
+        Ref: ServerTask
+      DesiredCount:
+        Ref: DesiredCount
+      LaunchType: FARGATE
+      PlatformVersion: 1.4.0
+      EnableExecuteCommand: false
+      AvailabilityZoneRebalancing: ENABLED
+      HealthCheckGracePeriodSeconds: 120
+      DeploymentConfiguration:
+        MinimumHealthyPercent: 100
+        MaximumPercent: 200
+        DeploymentCircuitBreaker:
+          Enable: true
+          Rollback: true
+      NetworkConfiguration:
+        AwsvpcConfiguration:
+          AssignPublicIp: DISABLED
+          Subnets:
+          - Ref: PrivateASubnet
+          - Ref: PrivateBSubnet
+          SecurityGroups:
+          - Ref: ServerSecurityGroup
+      LoadBalancers:
+      - ContainerName: temporal
+        ContainerPort: 7233
+        TargetGroupArn:
+          Ref: TargetGroup
+      PropagateTags: SERVICE
+      Tags:
+      - Key: aigp:owner
+        Value: aigp
+      - Key: aigp:asset-group
+        Value: runtimes
+      - Key: aigp:capability
+        Value: durable-workflows
+      - Key: aigp:environment
+        Value:
+          Ref: Environment
+      - Key: aigp:production-ready
+        Value: pending-acceptance
+    DependsOn:
+    - Listener
+    - PrivateRouteA
+    - PrivateRouteB
+    - ServerDatabase
+    - LoadBalancerFrontend
+  DatabaseCpuHigh:
+    Type: AWS::CloudWatch::Alarm
+    Properties:
+      AlarmDescription: AIGP workflow fleet needs operator review
+      Namespace: AWS/RDS
+      MetricName: CPUUtilization
+      Dimensions:
+      - Name: DBInstanceIdentifier
+        Value:
+          Ref: Database
+      Statistic: Average
+      Period: 60
+      EvaluationPeriods: 3
+      Threshold: 80
+      ComparisonOperator: GreaterThanThreshold
+      TreatMissingData: breaching
+      Tags:
+      - Key: aigp:owner
+        Value: aigp
+      - Key: aigp:asset-group
+        Value: runtimes
+      - Key: aigp:capability
+        Value: durable-workflows
+      - Key: aigp:environment
+        Value:
+          Ref: Environment
+      - Key: aigp:production-ready
+        Value: pending-acceptance
+  DatabaseStorageLow:
+    Type: AWS::CloudWatch::Alarm
+    Properties:
+      AlarmDescription: AIGP workflow fleet needs operator review
+      Namespace: AWS/RDS
+      MetricName: FreeStorageSpace
+      Dimensions:
+      - Name: DBInstanceIdentifier
+        Value:
+          Ref: Database
+      Statistic: Minimum
+      Period: 60
+      EvaluationPeriods: 1
+      Threshold: 10737418240
+      ComparisonOperator: LessThanThreshold
+      TreatMissingData: breaching
+      Tags:
+      - Key: aigp:owner
+        Value: aigp
+      - Key: aigp:asset-group
+        Value: runtimes
+      - Key: aigp:capability
+        Value: durable-workflows
+      - Key: aigp:environment
+        Value:
+          Ref: Environment
+      - Key: aigp:production-ready
+        Value: pending-acceptance
+  UnhealthyTargets:
+    Type: AWS::CloudWatch::Alarm
+    Properties:
+      AlarmDescription: AIGP workflow fleet needs operator review
+      Namespace: AWS/NetworkELB
+      MetricName: UnHealthyHostCount
+      Dimensions:
+      - Name: LoadBalancer
+        Value:
+          Fn::GetAtt:
+          - LoadBalancer
+          - LoadBalancerFullName
+      - Name: TargetGroup
+        Value:
+          Fn::GetAtt:
+          - TargetGroup
+          - TargetGroupFullName
+      Statistic: Maximum
+      Period: 60
+      EvaluationPeriods: 2
+      Threshold: 0
+      ComparisonOperator: GreaterThanThreshold
+      TreatMissingData: breaching
+      Tags:
+      - Key: aigp:owner
+        Value: aigp
+      - Key: aigp:asset-group
+        Value: runtimes
+      - Key: aigp:capability
+        Value: durable-workflows
+      - Key: aigp:environment
+        Value:
+          Ref: Environment
+      - Key: aigp:production-ready
+        Value: pending-acceptance
+Outputs:
+  VpcId:
+    Value:
+      Ref: Vpc
+    Description: Dedicated private AIGP workflow VPC
+  PrivateSubnetIds:
+    Value:
+      Fn::Join:
+      - ','
+      - - Ref: PrivateASubnet
+        - Ref: PrivateBSubnet
+    Description: Private Console client and bootstrap subnets
+  ClientSecurityGroupId:
+    Value:
+      Ref: ClientSecurityGroup
+    Description: Attach only to approved private callers; scoped mTLS remains mandatory
+  BootstrapSecurityGroupId:
+    Value:
+      Ref: BootstrapSecurityGroup
+    Description: One-shot bootstrap tasks only
+  TemporalEndpoint:
+    Value:
+      Fn::Sub: ${LoadBalancer.DNSName}:7233
+    Description: Private TCP endpoint; use the approved TLS server name separately
+  FrontendServerName:
+    Value:
+      Ref: FrontendServerName
+    Description: Verified certificate DNS name for SDK TLS domain
+  ClusterArn:
+    Value:
+      Fn::GetAtt:
+      - Cluster
+      - Arn
+    Description: Production task cluster
+  ServerService:
+    Value:
+      Ref: Service
+    Description: DesiredCount remains zero until schema bootstrap
+  SchemaTaskDefinition:
+    Value:
+      Ref: SchemaTask
+    Description: Reviewed one-shot migration task; never run from server startup
+  NamespaceTaskDefinition:
+    Value:
+      Ref: NamespaceTask
+    Description: Short-lived namespace initialization; revoke bootstrap grant afterwards
+  MigrationSecretArn:
+    Value:
+      Fn::GetAtt:
+      - Database
+      - MasterUserSecret.SecretArn
+    Description: Managed administrator secret; pin its exact version before migration
+  DatabaseHost:
+    Value:
+      Fn::GetAtt:
+      - Database
+      - Endpoint.Address
+    Description: Verified RDS TLS endpoint
+  LogGroupName:
+    Value:
+      Ref: LogGroup
+    Description: Retained encrypted production workflow logs

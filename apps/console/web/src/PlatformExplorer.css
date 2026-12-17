@@ -1,0 +1,114 @@
+.harness-explorer { container: harness-explorer / inline-size; min-width: 0; }
+.harness-explorer-heading { display: flex; justify-content: space-between; align-items: flex-start; gap: 20px; padding-bottom: 18px; }
+.harness-explorer-heading > p { flex: 0 0 auto; color: #414d5c; margin: 5px 0 0; font-size: 13px; font-variant-numeric: tabular-nums; }
+.harness-explorer-toolbar { display: grid; grid-template-columns: minmax(180px, 1fr) minmax(180px, 245px) auto; gap: 12px; padding-bottom: 20px; }
+.harness-explorer-toolbar > * { min-width: 0; }
+.harness-workbench { display: grid; grid-template-columns: minmax(235px, .38fr) minmax(0, 1fr); align-items: start; gap: 28px; }
+.harness-domain-map, .harness-inspector, .harness-detail, .harness-contract-flow > section { min-width: 0; }
+.harness-detail { container: harness-detail / inline-size; }
+.harness-domain-map { max-height: min(900px, 76vh); overflow-y: auto; padding: 3px 9px 3px 3px; overscroll-behavior: contain; scrollbar-color: #9ba7b6 #f2f3f3; scrollbar-width: thin; }
+.harness-explorer-wayfinding { margin: -6px 0 16px; font-size: 13px; }
+.harness-explorer-wayfinding a { color: #0972d3; text-underline-offset: .18em; }
+.harness-explorer-wayfinding a:focus-visible, .harness-inspector:focus-visible { outline: 2px solid #0972d3; outline-offset: 3px; }
+.harness-result-count { margin: 0 0 16px; color: #414d5c; font-size: 13px; font-variant-numeric: tabular-nums; }
+.harness-domain-group { --harness-ink: #414d5c; --harness-surface: #f2f3f3; margin-bottom: 22px; }
+.harness-domain-group[data-domain="shared"] { --harness-ink: #4053aa; --harness-surface: #f1f3fc; }
+.harness-domain-group[data-domain="governance"] { --harness-ink: #6550a4; --harness-surface: #f6f2ff; }
+.harness-domain-group[data-domain="execution"] { --harness-ink: #9c480d; --harness-surface: #fff5e9; }
+.harness-domain-group[data-domain="control_plane"] { --harness-ink: #6550a4; --harness-surface: #f6f2ff; }
+.harness-domain-group[data-domain="delivery"] { --harness-ink: #006e68; --harness-surface: #ecfaf7; }
+.harness-domain-group[data-domain="platform"] { --harness-ink: #4053aa; --harness-surface: #f1f3fc; }
+.harness-domain-heading { display: flex; align-items: center; justify-content: space-between; gap: 12px; border-bottom: 1px solid #d5dbdb; padding-bottom: 7px; color: var(--harness-ink); }
+.harness-domain-heading h3 { margin: 0; font-size: 16px; font-weight: 700; }
+.harness-domain-heading > span { font-variant-numeric: tabular-nums; font-size: 13px; }
+.harness-domain-group > p { margin: 8px 0 10px; color: #414d5c; font-size: 12px; line-height: 1.5; }
+.harness-domain-group > ul { padding: 0; margin: 0; list-style: none; }
+.harness-domain-group button { width: 100%; text-align: left; font: inherit; color: #161d26; cursor: pointer; border: 1px solid transparent; border-radius: 6px; background: transparent; padding: 10px 12px; display: grid; gap: 3px; }
+.harness-domain-group button > span { font-weight: 600; }
+.harness-domain-group button > small { color: #414d5c; font-size: 12px; line-height: 1.45; }
+.harness-domain-group button:hover { background: var(--harness-surface); }
+.harness-domain-group button[aria-pressed="true"] { background: var(--harness-surface); border-color: var(--harness-ink); }
+.harness-domain-group button[aria-pressed="true"] > span, .harness-domain-group button[aria-pressed="true"] > small { color: var(--harness-ink); }
+.harness-domain-group button:focus-visible, .harness-context-link:focus-visible, .harness-explorer pre:focus-visible { outline: 2px solid #0972d3; outline-offset: 3px; }
+.harness-context-link { color: #005ea8; text-underline-offset: .18em; }
+.harness-detail-meta { display: flex; flex-wrap: wrap; gap: 6px 15px; color: #414d5c; font-size: 12px; }
+.harness-detail-meta > span:first-child { font-weight: 700; color: #4053aa; }
+.harness-detail-meta > span[data-domain="governance"], .harness-detail-meta > span[data-domain="control_plane"] { color: #6550a4; }
+.harness-detail-meta > span[data-domain="execution"] { color: #9c480d; }
+.harness-detail-meta > span[data-domain="delivery"] { color: #006e68; }
+.harness-contract-flow { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.1fr) minmax(0, 1fr); border-top: 1px solid #d5dbdb; border-bottom: 1px solid #d5dbdb; }
+.harness-contract-flow > section { padding: 16px 14px; }
+.harness-contract-flow > section:first-child { padding-left: 0; }
+.harness-contract-flow > section:last-child { padding-right: 0; }
+.harness-contract-flow h3 { margin: 0 0 10px; font-size: 14px; }
+.harness-contract-flow ul, .harness-contract-flow ol { padding-left: 18px; margin: 0; font-size: 12px; line-height: 1.7; }
+.harness-flow-owner { background: #f1f3fc; color: #354796; }
+.harness-flow-owner h3 { color: #354796; }
+.harness-ownership-grid { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 25px; }
+.harness-named-list { min-width: 0; }
+.harness-named-list h3, .harness-facets h3, .harness-console-boundary h3, .harness-adoption-intro h3, .harness-evidence-intro h3 { margin: 0 0 12px; font-size: 16px; font-weight: 700; }
+.harness-named-list ul { padding-left: 18px; margin: 0; line-height: 1.65; }
+.harness-named-list li { margin: 0 0 7px; }
+.harness-facets dl { margin: 0; display: grid; gap: 0; }
+.harness-facets dl > div { display: grid; grid-template-columns: minmax(120px, .33fr) minmax(0, 1fr); gap: 16px; border-top: 1px solid #eaeded; padding: 12px 0; }
+.harness-facets dt { font-weight: 600; }
+.harness-facets dd { margin: 0; color: #414d5c; line-height: 1.6; max-width: 72ch; }
+.harness-dependency-groups { display: grid; gap: 18px; padding: 12px 0; }
+.harness-dependency-groups h3 { font-size: 14px; margin: 0 0 5px; }
+.harness-dependency-groups p { color: #414d5c; margin: 0 0 8px; font-size: 12px; }
+.harness-dependency-groups ul, .harness-api-symbols { display: flex; flex-wrap: wrap; gap: 6px 16px; padding: 0; margin: 0; list-style: none; }
+.harness-adoption-intro p, .harness-evidence-intro p { margin: 0; line-height: 1.65; max-width: 72ch; color: #414d5c; }
+.harness-code-workbench { min-width: 0; border: 1px solid #d5dbdb; border-radius: 8px; overflow: hidden; }
+.harness-code-heading { display: flex; flex-wrap: wrap; gap: 6px 18px; justify-content: space-between; padding: 12px 16px; background: #f1f3fc; color: #354796; }
+.harness-code-heading span { font-size: 12px; }
+.harness-explorer pre, .harness-detail pre { box-sizing: border-box; max-width: 100%; min-width: 0; overflow-x: auto; white-space: pre-wrap; overflow-wrap: anywhere; font-size: 12px; line-height: 1.75; tab-size: 4; }
+.harness-code-workbench pre { margin: 0; padding: 16px; background: #f9fafb; color: #161d26; }
+.harness-import-code, .harness-requirements-code { background: #f9fafb; color: #161d26; border: 1px solid #d5dbdb; padding: 16px; border-radius: 6px; }
+.harness-source-path, .harness-source-references code { display: block; overflow-wrap: anywhere; font-size: 12px; line-height: 1.7; }
+.harness-source-references, .harness-console-boundary dl { display: grid; gap: 16px; margin: 0; }
+.harness-source-references dt, .harness-console-boundary dt { font-weight: 700; font-size: 13px; margin-bottom: 6px; }
+.harness-source-references dd, .harness-console-boundary dd { margin: 0; color: #414d5c; line-height: 1.65; max-width: 72ch; }
+.harness-evidence-stages { padding: 0; margin: 0; list-style: none; display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 12px; border-top: 1px solid #d5dbdb; border-bottom: 1px solid #d5dbdb; }
+.harness-evidence-stages li { padding: 15px 0; display: grid; gap: 8px; align-content: start; min-width: 0; }
+.harness-evidence-stages strong { font-size: 13px; color: #354796; }
+.harness-evidence-stages span { font-size: 12px; color: #414d5c; line-height: 1.6; }
+.harness-probe-list { list-style: none; margin: 0; padding: 0; }
+.harness-probe-list li { display: grid; grid-template-columns: minmax(80px, .22fr) minmax(0, 1fr); gap: 12px; border-bottom: 1px solid #eaeded; padding: 12px 0; }
+.harness-probe-phase { color: #414d5c; font-size: 12px; }
+.harness-probe-list strong { font-size: 13px; display: block; }
+.harness-probe-list code { display: block; color: #414d5c; font-size: 12px; overflow-wrap: anywhere; margin-top: 5px; }
+.harness-empty { background: #f2f3f3; padding: 16px; border-radius: 6px; }
+.harness-empty h3 { margin: 0 0 8px; font-size: 16px; }
+.harness-empty p { margin: 0; color: #414d5c; line-height: 1.6; }
+.harness-catalog-provenance { margin-top: 28px; padding-top: 18px; border-top: 1px solid #d5dbdb; color: #414d5c; }
+.harness-catalog-provenance > p { font-size: 12px; max-width: 95ch; line-height: 1.7; margin: 0 0 14px; }
+.harness-explorer ::selection { background: #d8e4ff; color: #161d26; }
+@container harness-explorer (max-width: 960px) {
+  .harness-workbench { grid-template-columns: 1fr; gap: 20px; }
+  .harness-domain-map { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0 22px; max-height: 320px; }
+  .harness-result-count, .harness-empty { grid-column: 1 / -1; }
+  .harness-evidence-stages { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+}
+@container harness-explorer (max-width: 620px) {
+  .harness-explorer-heading { display: block; }
+  .harness-explorer-heading > p { margin-top: 10px; }
+  .harness-explorer-toolbar { grid-template-columns: minmax(0, 1fr); }
+  .harness-domain-map { display: block; max-height: 260px; }
+  .harness-contract-flow, .harness-ownership-grid { grid-template-columns: minmax(0, 1fr); }
+  .harness-contract-flow > section { padding: 12px; }
+  .harness-contract-flow > section:first-child, .harness-contract-flow > section:last-child { padding: 12px; }
+  .harness-facets dl > div { grid-template-columns: minmax(0, 1fr); gap: 6px; }
+  .harness-evidence-stages { grid-template-columns: minmax(0, 1fr); }
+  .harness-evidence-stages li { padding: 10px 0; gap: 5px; border-bottom: 1px solid #eaeded; }
+  .harness-probe-list li { grid-template-columns: minmax(0, 1fr); gap: 6px; }
+}
+@container harness-detail (max-width: 620px) {
+  .harness-contract-flow, .harness-ownership-grid { grid-template-columns: minmax(0, 1fr); }
+  .harness-contract-flow > section { padding: 12px; }
+  .harness-contract-flow > section:first-child, .harness-contract-flow > section:last-child { padding: 12px; }
+  .harness-facets dl > div { grid-template-columns: minmax(0, 1fr); gap: 6px; }
+  .harness-evidence-stages { grid-template-columns: minmax(0, 1fr); }
+  .harness-evidence-stages li { padding: 10px 0; gap: 5px; border-bottom: 1px solid #eaeded; }
+  .harness-probe-list li { grid-template-columns: minmax(0, 1fr); gap: 6px; }
+}
+.capability-view-help { display: flex; align-items: center; gap: 8px; color: #414d5c; font-size: 13px; }

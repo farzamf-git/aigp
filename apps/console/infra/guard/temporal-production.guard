@@ -1,0 +1,35 @@
+rule private_ha_native_service {
+    Parameters.DesiredCount.Default == 0
+    Parameters.DesiredCount.AllowedValues == [0, 2]
+    Resources.Service.Properties.NetworkConfiguration.AwsvpcConfiguration.AssignPublicIp == 'DISABLED'
+    Resources.Service.Properties.EnableExecuteCommand == false
+    Resources.LoadBalancer.Properties.Scheme == 'internal'
+    Resources.Listener.Properties.Protocol == 'TCP'
+    Resources.Listener.Properties.Port == 7233
+    Resources.ServerTask.Properties.Cpu == '2048'
+    Resources.ServerTask.Properties.Memory == '4096'
+    Resources.ServerTask.Properties.ContainerDefinitions[*].ReadonlyRootFilesystem == true
+    Resources.ServerTask.Properties.ContainerDefinitions[*].User == '10001:10001'
+    Resources.SchemaTask.Properties.ContainerDefinitions[*].Command == ['schema']
+    Resources.NamespaceTask.Properties.ContainerDefinitions[*].Command == ['namespaces']
+}
+
+rule retained_encrypted_private_state {
+    Resources.Database.DeletionPolicy == 'Retain'
+    Resources.Database.UpdateReplacePolicy == 'Retain'
+    Resources.Database.Properties.StorageEncrypted == true
+    Resources.Database.Properties.MultiAZ == true
+    Resources.Database.Properties.PubliclyAccessible == false
+    Resources.Database.Properties.DeletionProtection == true
+    Resources.Database.Properties.BackupRetentionPeriod >= 14
+    Resources.Database.Properties.ManageMasterUserPassword == true
+    Resources.DataKey.Properties.EnableKeyRotation == true
+    Resources.LogGroup.DeletionPolicy == 'RetainExceptOnCreate'
+    Resources.LogGroup.Properties.KmsKeyId exists
+}
+
+rule no_public_or_ssh_ingress {
+    Resources.*[ Type == 'AWS::EC2::SecurityGroupIngress' ].Properties.CidrIp !exists
+    Resources.*[ Type == 'AWS::EC2::SecurityGroupIngress' ].Properties.FromPort != 22
+    Resources.*[ Type == 'AWS::EC2::Subnet' ].Properties.MapPublicIpOnLaunch == false
+}

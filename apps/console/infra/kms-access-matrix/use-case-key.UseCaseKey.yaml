@@ -1,0 +1,215 @@
+# KMS access matrix (plan F1.1): the one use-case key of use-case-key.yaml (owner rule, prod option A: one
+# customer managed key per use case, rotation on, no per-purpose or per-stage keys). Created once by the use case's
+# key stack (np.toml step np-use-case-key-<use case>) before any stage; every CD stage stack passes its ARN in as
+# UseCaseKeyArn (references/parameters.yaml) and creates no key. It encrypts each stage's vector bucket, Memory and
+# Guardrail. AgentCore Memory takes any customer managed key in the account through encryptionKeyArn, so it needs
+# no key of its own: https://docs.aws.amazon.com/bedrock-agentcore/latest/devguide/best-practices.html
+# per_stage rows render one key-policy statement per entry of `stages` (Sid + stage name), with
+# ${StageResourcePrefix} replaced by that stage's prefix parameter. Stage separation: S3 Vectors puts the bucket ARN
+# in the encryption context (aws:s3vectors:arn), so a stage's roles (<prefix>-*) are denied the key for any other
+# stage's vectors. Memory and Guardrail publish no encryption context; there each stage's roles reach only their own
+# stage's Memory and Guardrail ARNs (identity policies in use-case-dedicated-services.yaml), and the context bind
+# waits on the CloudTrail observation below. Identity-policy rows are per stage by construction: every stage stack
+# creates its own roles under its own prefix. Not granted here: the Gateway role of aigp-np-gw. The Guardrail key
+# use (EXE-2 ApplyGuardrail) is the interceptor roles' rows below (key/* by the use-case key tags, T8.11).
+template: use-case-key.yaml
+key: UseCaseKey
+alias: none (one key per use case; the ARN flows as the UseCaseKeyArn stack output, recorded in the live-state register)
+key_spec: SYMMETRIC_DEFAULT
+key_usage: ENCRYPT_DECRYPT
+rotation: on (both key modes)
+# The key's tags this file owns (one literal each): use-case-key.yaml renders them ({"Aigp::KeyTag": <key>}, iam_render)
+# and the tag-bound rows below alias them.
+tags: {"aigp:component": &component use-case-key}
+# The hub's CD stages (np-hub-v2.json ci_cd.cd_stages) and the template parameter that holds each stage's prefix.
+stages: {dev: DevResourcePrefix, test: TestResourcePrefix, prod: ProdResourcePrefix}
+rows:
+  - sid: RootAdministration
+    principal: {AWS: {"Fn::Sub": "arn:${AWS::Partition}:iam::${AWS::AccountId}:root"}}
+    path_kind: account-identity-policies
+    operations: ["kms:*"]
+    evidence: https://docs.aws.amazon.com/kms/latest/developerguide/key-policy-default.html
+  - sid: S3VectorsIndexing
+    per_stage: true
+    principal: {Service: indexing.s3vectors.amazonaws.com}
+    path_kind: service (aws:SourceAccount, aws:SourceArn bucket/<stage prefix>-vectors-*)
+    operations: [kms:Decrypt]
+    conditions:
+      StringEquals: {aws:SourceAccount: {Ref: AWS::AccountId}}
+      ArnLike: {aws:SourceArn: {"Fn::Sub": "arn:${AWS::Partition}:s3vectors:${AWS::Region}:${AWS::AccountId}:bucket/${StageResourcePrefix}-vectors-*"}}
+      ForAnyValue:StringEquals: {kms:EncryptionContextKeys: ["aws:s3vectors:arn", "aws:s3vectors:resource-id"]}
+    evidence: https://docs.aws.amazon.com/AmazonS3/latest/userguide/s3-vectors-data-encryption.html (live check pending, KB ingestion per stage)
+  - sid: StageSeparation
+    per_stage: true
+    effect: Deny
+    principal: {AWS: "*"}
+    path_kind: key-policy-deny (a stage's roles use the key only for their own stage's vectors)
+    operations: [kms:Decrypt, kms:Encrypt, kms:GenerateDataKey, kms:GenerateDataKeyWithoutPlaintext, kms:ReEncryptFrom, kms:ReEncryptTo]
+    conditions:
+      ArnLike: {aws:PrincipalArn: {"Fn::Sub": "arn:${AWS::Partition}:iam::${AWS::AccountId}:role/${StageResourcePrefix}-*"}}
+      StringNotLike: {kms:EncryptionContext:aws:s3vectors:arn: {"Fn::Sub": "arn:${AWS::Partition}:s3vectors:${AWS::Region}:${AWS::AccountId}:bucket/${StageResourcePrefix}-vectors-*"}}
+      "Null": {kms:EncryptionContext:aws:s3vectors:arn: "false"}
+    evidence: https://docs.aws.amazon.com/kms/latest/developerguide/conditions-kms.html#conditions-kms-encryption-context (live check pending, cross-stage Retrieve refused)
+  # The e2e observability mandate: CloudWatch Logs encrypts each stage's kit log groups (the Runtime's vended
+  # APPLICATION_LOGS, the Lambda tools', the Memory's vended APPLICATION_LOGS at /aigp/use-case/<prefix>/memory, T-obs-4)
+  # with this key; the log-group ARN in the context binds each stage to its own.
+  - sid: CloudWatchLogsEncryptsStageLogGroups
+    per_stage: true
+    principal: {Service: {"Fn::Sub": "logs.${AWS::Region}.amazonaws.com"}}
+    path_kind: service-log-encryption (kms:EncryptionContext:aws:logs:arn, the stage's kit log groups)
+    operations: ["kms:Encrypt", "kms:Decrypt", "kms:ReEncrypt*", "kms:GenerateDataKey*", "kms:Describe*"]
+    conditions:
+      ArnLike:
+        "kms:EncryptionContext:aws:logs:arn":
+          - {"Fn::Sub": "arn:${AWS::Partition}:logs:${AWS::Region}:${AWS::AccountId}:log-group:/aws/vendedlogs/bedrock-agentcore/runtime/APPLICATION_LOGS/${StageResourcePrefix}_*"}
+          - {"Fn::Sub": "arn:${AWS::Partition}:logs:${AWS::Region}:${AWS::AccountId}:log-group:/aigp/use-case/${StageResourcePrefix}/*"}
+    cloudtrail_invoked_by: [logs.amazonaws.com, fas.s3.amazonaws.com]
+    evidence: https://docs.aws.amazon.com/AmazonCloudWatch/latest/logs/encrypt-log-data-kms.html (live check pending, the first kit apply with the Runtime log group)
+  - principal: KnowledgeBaseRole
+    path_kind: iam-policy knowledge-base (Sid Keys), one role per stage (<prefix>-kb)
+    operations: [kms:Decrypt, kms:GenerateDataKey]
+    evidence: pending live check (BLD-1 np batch, KB ingestion and Retrieve)
+  - principal: RuntimeRole
+    path_kind: iam-policy runtime (Sid MemoryKey, the Memory encryption key), one role per stage (<prefix>-runtime)
+    operations: [kms:Decrypt, kms:GenerateDataKey]
+    evidence: pending live check (BLD-1 np batch, Runtime call writing a memory event)
+  # consumes: the resource types whose key actions this role makes on the key (references/resource-type-key-actions.yaml:
+  # registry kms actions + key overlays); operations and the role's statement are derived from them (tests/unit/test_deploy_coverage.py).
+  - principal: CloudFormationServiceRole
+    path_kind: iam-policy deploy (Sid UseCaseKey), the kit deploy role per stage (<prefix>-cfn); uses the key, never administers it
+    consumes: ["AWS::Bedrock::Guardrail", "AWS::BedrockAgentCore::Memory", "AWS::S3Vectors::VectorBucket", "AWS::S3Vectors::Index", "AWS::Logs::LogGroup"]
+    statement: UseCaseKey
+    operations: [kms:CreateGrant, kms:Decrypt, kms:DescribeKey, kms:GenerateDataKey, kms:GenerateDataKeyWithoutPlaintext, kms:ReEncryptFrom, kms:ReEncryptTo, kms:RetireGrant]
+    evidence: https://docs.aws.amazon.com/bedrock/latest/userguide/guardrails-permissions-kms.html; CloudTrail np hook-up attempt 5 (2026-11-11T02:58:07Z GenerateDataKeyWithoutPlaintext AccessDenied, Memory)
+  - principal: StageServiceRole
+    path_kind: iam-policy stage-apply (Sid UseCaseKey), the Control stage role per stage; uses the key, never administers it
+    consumes: ["AWS::Bedrock::Guardrail", "AWS::BedrockAgentCore::Memory", "AWS::S3Vectors::VectorBucket", "AWS::S3Vectors::Index", "AWS::Logs::LogGroup"]
+    role_sid: UseCaseKey
+    operations: [kms:CreateGrant, kms:Decrypt, kms:DescribeKey, kms:GenerateDataKey, kms:GenerateDataKeyWithoutPlaintext, kms:ReEncryptFrom, kms:ReEncryptTo, kms:RetireGrant]
+    evidence: https://docs.aws.amazon.com/bedrock-agentcore/latest/devguide/storage-encryption.html; CloudTrail np hook-up attempt 5 (2026-11-11T02:58:07Z GenerateDataKeyWithoutPlaintext AccessDenied, Memory)
+  - principal: TaskRole
+    role_sid: DoctorMemoryKey
+    path_kind: iam-policy hookup-flow (Sid DoctorMemoryKey, kms:ViaService bedrock-agentcore), the hook-up doctor's Memory write and read
+    # DescribeKey: GetMemory on a CMK memory calls it as the caller through bedrock-agentcore (CloudTrail np 2026-12-08T08:34:24Z, refused without it)
+    operations: [kms:Decrypt, kms:DescribeKey, kms:GenerateDataKey]
+    conditions:  # T8.11: key/* bounded by the use-case key tags the boundary locks to the provisioning role
+      StringEquals: {"kms:ViaService": {"Fn::Sub": "bedrock-agentcore.${AWS::Region}.${AWS::URLSuffix}"}, "aws:ResourceTag/aigp:component": *component}
+      "Null": {"aws:ResourceTag/aigp:use-case-ref": "false"}
+    evidence: https://docs.aws.amazon.com/bedrock-agentcore/latest/devguide/storage-encryption.html; pending live check (np hook-up doctor, CloudTrail Decrypt/DescribeKey/GenerateDataKey invokedBy bedrock-agentcore)
+  # T8.13: the provisioning flow's CloudFormation service role creates and administers each binding's key; the np
+  # boundary lets only it (and the live-check role) write the aigp:* key tags (T8.11), so the tags stay the trust root.
+  - principal: ProvisioningServiceRole
+    role_sid: UseCaseKeyCreation
+    path_kind: iam-policy provisioning-flow (Sid UseCaseKeyCreation), CreateKey only with the use-case key tags
+    operations: [kms:CreateKey]
+    conditions:
+      StringEquals: {"aws:RequestTag/aigp:component": *component}
+      "Null": {"aws:RequestTag/aigp:use-case-ref": "false"}
+    evidence: "https://docs.aws.amazon.com/kms/latest/developerguide/conditions-kms.html (CreateKey takes aws:RequestTag); pending live check (scratch use case, CloudTrail CreateKey by aigp-np-provisioning-cfn)"
+  - principal: ProvisioningServiceRole
+    role_sid: UseCaseKeyAdministration
+    path_kind: iam-policy provisioning-flow (Sid UseCaseKeyAdministration), the AWS::KMS::Key handlers on use-case keys by their tags
+    operations: [kms:DescribeKey, kms:DisableKey, kms:DisableKeyRotation, kms:EnableKey, kms:EnableKeyRotation, kms:GetKeyPolicy, kms:GetKeyRotationStatus, kms:ListResourceTags, kms:PutKeyPolicy, kms:ScheduleKeyDeletion, kms:TagResource, kms:UntagResource, kms:UpdateKeyDescription]
+    conditions:
+      StringEquals: {"aws:ResourceTag/aigp:component": *component}
+      "Null": {"aws:ResourceTag/aigp:use-case-ref": "false"}
+    evidence: "kms-access-matrix/references/resource-type-key-actions.yaml AWS::KMS::Key registry handlers; pending live check (scratch use case create and rollback)"
+  # T8.13b: the provisioning flow's read-back checks each binding key's tags against the pinned template.
+  - principal: ProvisioningTaskRole
+    role_sid: BindingKeyTags
+    path_kind: iam-policy provisioning-flow (Sid BindingKeyTags), the read-back's tag read (provisioning_lambda.aws_tags)
+    operations: [kms:ListResourceTags]
+    conditions:
+      StringEquals: {"aws:ResourceTag/aigp:component": *component}
+      "Null": {"aws:ResourceTag/aigp:use-case-ref": "false"}
+    evidence: "https://docs.aws.amazon.com/service-authorization/latest/reference/list_awskeymanagementservice.html (ListResourceTags takes aws:ResourceTag); pending live check (scratch use case read-back, CloudTrail ListResourceTags by the ProvisioningTaskRole)"
+  # Decision 14: the hook-up key rule approves a kit key by its aigp:use-case-ref tag, so no hub key list per use case.
+  - principal: TaskRole
+    role_sid: UseCaseKeyTags
+    path_kind: iam-policy hookup-flow (Sid UseCaseKeyTags), the key rule's tag read (hookup_lambda.use_case_key_check)
+    operations: [kms:ListResourceTags]
+    conditions:
+      StringEquals: {"aws:ResourceTag/aigp:component": *component}
+      "Null": {"aws:ResourceTag/aigp:use-case-ref": "false"}
+    evidence: "https://docs.aws.amazon.com/service-authorization/latest/reference/list_awskeymanagementservice.html (ListResourceTags takes aws:ResourceTag); pending live check (np hook-up preflight, CloudTrail ListResourceTags by the TaskRole)"
+  # EXE-2: the Gateway interceptors apply each stage's Guardrail (encrypted with this key) on model routes.
+  - principal: RequestRole
+    role_sid: GuardrailKeys
+    path_kind: iam-policy ModelRouteGuardrail (Sid GuardrailKeys, kms:ViaService bedrock, key/* by the use-case key tags), the request interceptor's ApplyGuardrail
+    operations: [kms:Decrypt]
+    conditions:
+      StringEquals: {"kms:ViaService": {"Fn::Sub": "bedrock.${AWS::Region}.${AWS::URLSuffix}"}, "aws:ResourceTag/aigp:component": *component}
+      "Null": {"aws:ResourceTag/aigp:use-case-ref": "false"}
+    evidence: https://docs.aws.amazon.com/bedrock/latest/userguide/guardrails-permissions-kms.html (live check pending, try-agent with a Guardrail)
+  - principal: ResponseRole
+    role_sid: GuardrailKeys
+    path_kind: iam-policy ModelRouteGuardrail (Sid GuardrailKeys, kms:ViaService bedrock, key/* by the use-case key tags), the response interceptor's ApplyGuardrail
+    operations: [kms:Decrypt]
+    conditions:
+      StringEquals: {"kms:ViaService": {"Fn::Sub": "bedrock.${AWS::Region}.${AWS::URLSuffix}"}, "aws:ResourceTag/aigp:component": *component}
+      "Null": {"aws:ResourceTag/aigp:use-case-ref": "false"}
+    evidence: https://docs.aws.amazon.com/bedrock/latest/userguide/guardrails-permissions-kms.html (live check pending, try-agent with a Guardrail)
+  # KMS-4: a Control bundle names this key in keys_storage; the catalog check (catalog_lookups.py) describes it.
+  - principal: ConsoleApiRole
+    role_sid: UseCaseCatalogKeyLookups
+    path_kind: iam-policy GatewayPolicyPublisherPolicy Sid UseCaseCatalogKeyLookups (key/* by the use-case key tags, T8.11)
+    operations: [kms:DescribeKey]
+    conditions:
+      StringEquals: {"aws:ResourceTag/aigp:component": *component}
+      "Null": {"aws:ResourceTag/aigp:use-case-ref": "false"}
+    evidence: "pending live check (np hub-publish catalog naming UseCaseKeyArn, CloudTrail DescribeKey by ConsoleApiRole)"
+  # #830 Build step 7 (build_package.py): the key the approved kit's parameters/<stage>.json names, state and rotation.
+  - principal: ConsoleApiRole
+    role_sid: BuildPackageKeys
+    path_kind: iam-policy HookupFlowConsole Sid BuildPackageKeys (key/* by the use-case key tags)
+    operations: [kms:DescribeKey, kms:GetKeyRotationStatus]
+    conditions:
+      StringEquals: {"aws:ResourceTag/aigp:component": *component}
+      "Null": {"aws:ResourceTag/aigp:use-case-ref": "false"}
+    evidence: "owner approved 2026-12-12 15:19 +08 (PR #850 comment); live check pending (Build package view on np, CloudTrail DescribeKey and GetKeyRotationStatus by ConsoleApiRole)"
+  # #830 Build step 7 (build_package.py GetMemory): the stage's CMK Memory uses this key as the caller through
+  # bedrock-agentcore, as LiveCheckRole NpUseCaseMemoryKeyReads does; GetMemory also calls DescribeKey and GenerateDataKey.
+  - principal: ConsoleApiRole
+    role_sid: BuildPackageMemoryKey
+    path_kind: iam-policy HookupFlowConsole Sid BuildPackageMemoryKey (kms:ViaService bedrock-agentcore, key/* by the use-case key tag)
+    operations: [kms:Decrypt, kms:DescribeKey, kms:GenerateDataKey]
+    conditions:
+      StringEquals: {"kms:ViaService": {"Fn::Sub": "bedrock-agentcore.${AWS::Region}.amazonaws.com"}, "aws:ResourceTag/aigp:component": *component}
+    evidence: "owner approved 2026-12-12 16:33 +08 (Claude Code session); https://docs.aws.amazon.com/bedrock-agentcore/latest/devguide/storage-encryption.html (Decrypt, DescribeKey, GenerateDataKey with kms:ViaService bedrock-agentcore); np 2026-12-12 GET /v1/build/use-cases/use-case:probe/stages/dev/memory 502 GetMemory AccessDeniedException as ConsoleApiRole on probe_memory-EXAMPLEm01; DescribeKey (CloudTrail np 2026-12-08T08:34:24Z, DoctorMemoryKey) and GenerateDataKey (np 2026-12-10, NpUseCaseMemoryKeyReads) seen on GetMemory; live check pending (Build Memory view on np)"
+  # The services' own grants on this key, created through the stage service role's CreateGrant (row StageServiceRole)
+  # for each stage's Guardrail and Memory (ListGrants 2026-11-12). The services name the resource in the context.
+  - sid: GuardrailGrants
+    principal: {Service: {"Fn::Sub": "bedrock.${AWS::Region}.amazonaws.com"}}
+    path_kind: grant bedrock-guardrail-primary/-readonly/-readwrite-<guardrail id> (grantee and retiring principal bedrock)
+    cloudtrail_invoked_by: [bedrock.amazonaws.com]
+    operations: [kms:Decrypt, kms:Encrypt, kms:GenerateDataKey, kms:CreateGrant, kms:RetireGrant, kms:DescribeKey]
+    encryption_context_keys: [aws:bedrock:guardrail-id]
+    evidence: "ListGrants 2026-11-12 (bedrock-guardrail-*-97b3ov14s77q); CloudTrail B6 acceptance run-1 (2026-11-11T17:53:15Z Encrypt e9392c37-9893-3055-b43c-0e7dcd591034, 17:50:25Z GenerateDataKey 903a9370-d5e9-3888-b71b-27459fbc17c1, AWSService invokedBy bedrock.amazonaws.com)"
+  - sid: MemoryGrant
+    principal: {Service: {"Fn::Sub": "bedrock-agentcore.${AWS::Region}.amazonaws.com"}}
+    path_kind: grant bedrock-agentcore-memory-<account>-<memory id> (grantee and retiring principal bedrock-agentcore)
+    cloudtrail_invoked_by: [bedrock-agentcore.amazonaws.com]
+    operations: [kms:Decrypt, kms:GenerateDataKey, kms:GenerateDataKeyWithoutPlaintext, kms:ReEncryptFrom, kms:ReEncryptTo, kms:CreateGrant, kms:DescribeKey]
+    encryption_context_keys: [tenant-key-id, branchKeyId, kms-arn]
+    evidence: "ListGrants 2026-11-12 (bedrock-agentcore-memory-111122223333-probe_memory-LcdZuDEB3a); CloudTrail B6 acceptance run-1 (2026-11-11T17:50:25Z GenerateDataKeyWithoutPlaintext 46c661d9-8c48-391c-9962-0158ce1b4873, AWSService invokedBy bedrock-agentcore.amazonaws.com, tenant-key-id probe_memory-LcdZuDEB3a)"
+  - sid: MemoryIndexGrant
+    principal: {Service: bedrock-agentcore.amazonaws.com}
+    path_kind: grant bedrock-agentcore-memory-ltm_index_management-<account>-<memory id> (retiring principal bedrock-agentcore)
+    operations: [kms:Decrypt, kms:GenerateDataKey, kms:GenerateDataKeyWithoutPlaintext, kms:ReEncryptFrom, kms:ReEncryptTo, kms:CreateGrant, kms:DescribeKey]
+    encryption_context_keys: [aws:s3vectors:resource-id]
+    evidence: "ListGrants 2026-11-12 (bedrock-agentcore-memory-ltm_index_management-111122223333-probe_memory-LcdZuDEB3a); CloudTrail B6 acceptance run-1 (2026-11-11T17:50:26Z GenerateDataKey f08af40e-ee44-3fdd-8c50-c2522c26bd56, AWSService invokedBy bedrock-agentcore.amazonaws.com)"
+  # KMS-4: the live-check role deploys each use case's key stack (np.toml np-use-case-key-*) with its own credentials:
+  # the KMS::Key handler permissions, bound by the key's tags (references/parameters.yaml tags); no alias exists.
+  - principal: LiveCheckRole
+    path_kind: iam-policy LiveCheckRole aigp-np-live-check (Sids NpUseCaseKeys, NpUseCaseKeyCreation; tag-bound aigp:environment=np and aigp:component=use-case-key)
+    operations: [kms:CreateKey, kms:DescribeKey, kms:DisableKey, kms:DisableKeyRotation, kms:EnableKey, kms:EnableKeyRotation, kms:GetKeyPolicy, kms:GetKeyRotationStatus, kms:ListResourceTags, kms:PutKeyPolicy, kms:ScheduleKeyDeletion, kms:TagResource, kms:UntagResource, kms:UpdateKeyDescription]
+    evidence: "AWS::KMS::Key handler permissions (references/resource-type-key-actions.yaml); pending live check (aigp-np-key-probe create, update and use-case teardown, CloudTrail by aigp-np-live-check)"
+  # The live check's Memory read (np_acceptance memory, GetMemory on the probe's CMK Memory) uses the key as the caller
+  # through bedrock-agentcore, as the hook-up doctor's DoctorMemoryKey does; GetMemory also calls GenerateDataKey (owner approved 2026-12-10).
+  - principal: LiveCheckRole
+    role_sid: NpUseCaseMemoryKeyReads
+    path_kind: iam-policy LiveCheckRole aigp-np-live-check (Sid NpUseCaseMemoryKeyReads, kms:ViaService bedrock-agentcore, key/* by the use-case key tag)
+    operations: [kms:Decrypt, kms:DescribeKey, kms:GenerateDataKey]
+    conditions:
+      StringEquals: {"kms:ViaService": {"Fn::Sub": "bedrock-agentcore.${AWS::Region}.amazonaws.com"}, "aws:ResourceTag/aigp:component": *component}
+    evidence: "https://docs.aws.amazon.com/bedrock-agentcore/latest/devguide/storage-encryption.html (Decrypt, DescribeKey with kms:ViaService bedrock-agentcore); np 2026-12-10 GetMemory AccessDeniedException as aigp-np-live-check on probe_memory-EXAMPLEm01; np 2026-12-10 CloudTrail GenerateDataKey AccessDenied as aigp-np-live-check after #754; pending live check (np_acceptance memory)"

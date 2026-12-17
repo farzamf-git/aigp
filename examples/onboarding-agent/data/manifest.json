@@ -1,0 +1,57 @@
+{
+ "schema": "onboarding-agent.documents.v1",
+ "classification": "internal-non-confidential",
+ "source": "farzamf-git/aigp@d50a2a0e",
+ "documents": [
+  {
+   "doc_id": "adoption",
+   "key": "docs/adoption.md",
+   "sha256": "df49ffa79340c023af5756cd2811178bc4ac79ca03f2048ae5ebc42b13d60de3"
+  },
+  {
+   "doc_id": "contributing",
+   "key": "docs/contributing.md",
+   "sha256": "f1c8573d4c254cd78933bdfd5f3a1c7822a778cb176301caa3eb6719d06837b9"
+  },
+  {
+   "doc_id": "installation",
+   "key": "docs/installation.md",
+   "sha256": "e5902f6a3ddcd4b12543bc346458d8e3a554a6b005db498870f2c00305591c1c"
+  },
+  {
+   "doc_id": "product",
+   "key": "docs/product.md",
+   "sha256": "96e2d081eb0e748154b7bcc6d4df60f54b660f506ee7fe2a50b63ef168a60389"
+  },
+  {
+   "doc_id": "readme",
+   "key": "docs/readme.md",
+   "sha256": "18957b501bb6dcd35bea1fbf476667a07cd67c53e31465ecfc18cf18a4abf4a2"
+  },
+  {
+   "doc_id": "sdk-delivery",
+   "key": "docs/sdk-delivery.md",
+   "sha256": "e80dadac8e76eb60235bad26d753d8d1a1a682d656ef887322b134ca3890c1f4"
+  },
+  {
+   "doc_id": "sdk-runtime",
+   "key": "docs/sdk-runtime.md",
+   "sha256": "8ac9bd4e2920fdf53483e8a3d1a9724a3dcbf5bf78b2b1d7f07ac22834b5dccd"
+  },
+  {
+   "doc_id": "sdk-testing",
+   "key": "docs/sdk-testing.md",
+   "sha256": "81c8652bd7ba57d115a25119714f35c03ae294191a3bf870dbaf2014adb1f416"
+  },
+  {
+   "doc_id": "security",
+   "key": "docs/security.md",
+   "sha256": "e8c7ea53aeaba20da594ba57657f8351c9cf8245dbcf97aa2894fcf1a42aefdc"
+  },
+  {
+   "doc_id": "support",
+   "key": "docs/support.md",
+   "sha256": "ec9cf492006cbd5a4c8a37776faeb618ed8f80544fef21491563bedf6ccc99c8"
+  }
+ ]
+}

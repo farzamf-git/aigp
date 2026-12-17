@@ -1,0 +1,17 @@
+# The AIGP docs pack the Console assistant answers from (prompt assistant@3).
+# One owner per document: each id points at the existing repository document; nothing is copied here.
+# The code map is generated from the repository (apps/console/api/src/aigp_console_api/aigp_agents/knowledge.py),
+# and build_bundle.py ships the generated, content-addressed pack inside the Console Lambda package.
+# Ids are stable: the assistant cites them and the eval set (apps/console/api/tests/fixtures/assistant-qa-evals.json) names them.
+[docs]
+readme = "README.md"
+product = "PRODUCT.md"
+installation = "docs/installation.md"
+contributing = "CONTRIBUTING.md"
+adoption = "blueprints/docs/ADOPTION.md"
+sdk-runtime = "sdk/runtime/README.md"
+sdk-delivery = "sdk/delivery/README.md"
+sdk-testing = "sdk/testing/README.md"
+security = "SECURITY.md"
+support = "SUPPORT.md"
+console = "apps/console/docs/enterprise-console.md"

@@ -1,0 +1,53 @@
+# Generic rules that tools/check_cfn.py runs on every template beside its own guard file.
+# K3 (a key used by a retained resource is retained) needs references between resources,
+# so it lives in tools/check_cfn.py.
+
+let keys = Resources.*[ Type == 'AWS::KMS::Key' ]
+
+# Every key states both policies; the default (Delete) would destroy the data it encrypts.
+rule kms_keys_state_retention when %keys !empty {
+    %keys.DeletionPolicy exists
+    %keys.UpdateReplacePolicy exists
+}
+
+# F7.1: accounting, correlation, override and history tables keep deadlines as fields,
+# never as a physical TTL that deletes rows. Tables are classified by their aigp:component tag.
+let durable_tables = Resources.*[
+    Type == 'AWS::DynamoDB::Table'
+    Properties.Tags[ Key == 'aigp:component' ].Value in ['finops', 'gateway', 'gateway-routing', 'accounting', 'correlation', 'override', 'history']
+]
+
+rule durable_tables_have_no_physical_ttl when %durable_tables !empty {
+    %durable_tables[*] {
+        Properties.TimeToLiveSpecification !exists or Properties.TimeToLiveSpecification.Enabled == false
+    }
+}
+
+# F23.4: a retained resource with a fixed physical name uses RetainExceptOnCreate, so a failed
+# create rolls back cleanly and the retry does not meet "already exists". A hardening-driven policy
+# must use NamedDataDeletionPolicy, whose values are RetainExceptOnCreate or Delete.
+# shortcut: covers the physical-name properties our templates use; add a property when a template adds one.
+let fixed_name_resources = Resources.*[
+    Type in ['AWS::DynamoDB::Table', 'AWS::S3::Bucket', 'AWS::Logs::LogGroup', 'AWS::SecretsManager::Secret', 'AWS::Lambda::Function', 'AWS::IAM::Role', 'AWS::SQS::Queue', 'AWS::StepFunctions::StateMachine']
+    Properties.TableName exists or Properties.BucketName exists or Properties.LogGroupName exists or Properties.Name exists or Properties.FunctionName exists or Properties.RoleName exists or Properties.QueueName exists or Properties.StateMachineName exists
+]
+
+rule fixed_name_resources_retain_except_on_create when %fixed_name_resources !empty {
+    %fixed_name_resources[*] {
+        DeletionPolicy !exists or DeletionPolicy in ['RetainExceptOnCreate', 'Delete'] or DeletionPolicy.Ref == 'NamedDataDeletionPolicy'
+    }
+}
+
+# F23.3: literal tag values use only the IAM tag character set.
+let literal_tag_values = Resources.*.Properties.Tags[ Value is_string ].Value
+
+rule tag_values_use_iam_character_set when %literal_tag_values !empty {
+    %literal_tag_values == /^[\p{L}\p{Z}\p{N}_.:\/=+\-@]*$/
+}
+
+# Plan X-4: every ECR repository has immutable tags, so an approved tag always names one digest.
+let ecr_repositories = Resources.*[ Type == 'AWS::ECR::Repository' ]
+
+rule ecr_repositories_have_immutable_tags when %ecr_repositories !empty {
+    %ecr_repositories[*].Properties.ImageTagMutability == 'IMMUTABLE'
+}

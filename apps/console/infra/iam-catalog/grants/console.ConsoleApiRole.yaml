@@ -1,0 +1,494 @@
+# Console API role grants (console.yaml ConsoleApiRole), rendered by tools/iam_render.py when host.py plans the stack.
+# Owners: each statement's actions are its Requirement's in the IAM catalog (aigp-iam.yaml, harness-permissions.yaml);
+# Action selects from them and, when absent, takes them all; a KMS statement names its kms-access-matrix row (KeyRow,
+# T3.2), which owns its Action and Condition. Sid, Resource, Condition and If (the CloudFormation
+# condition) are owned here. Each key under policies is a container in console.yaml: an inline PolicyName of the role
+# or a policy resource attached to it, which keeps its own condition and holds no PolicyDocument. The trust policy,
+# boundary and Deny statements stay hand-written in the template.
+role: console.ConsoleApiRole
+policies:
+  ConsoleState:
+    - Sid: StateItems
+      Requirement: harness.console.state
+      Action:
+        - dynamodb:GetItem
+        - dynamodb:Query
+      Resource: !GetAtt ConsoleStateTable.Arn
+    - Sid: AuthorizedCommandWrites
+      Requirement: harness.console.state
+      Action: dynamodb:PutItem
+      Resource: !GetAtt ConsoleStateTable.Arn
+      Condition:
+        ForAllValues:StringEquals:
+          dynamodb:LeadingKeys: [scopes, targets, systems, build-setups, hitl-decisions, control-profiles, control-drafts, control-activations, control-events, jobs, job-events, deployment-reviews, approvals, idempotency, health, reviews, commands, command-results, validation-evidence, resilience-overrides, enterprise-governance, governance-fences, owner-control-configurations, nominations, archives, candidate-availability, observer-findings, use_cases, use-case-versions, use-case-deletions]
+    - Sid: ScopedOnboardingWrites
+      Requirement: harness.console.state
+      Action: dynamodb:PutItem
+      Resource: !GetAtt ConsoleStateTable.Arn
+      Condition:
+        ForAllValues:StringLike:
+          dynamodb:LeadingKeys: ["ONBOARDING#*", "TEMPORAL#*"]
+    - If: HasOnboardingFactory
+      Sid: ScopedCoordinationChecks
+      Requirement: aigp.console.console-api-role.console-state
+      Action: dynamodb:ConditionCheckItem
+      Resource: !GetAtt ConsoleStateTable.Arn
+      Condition:
+        ForAllValues:StringLike:
+          dynamodb:LeadingKeys: ["ONBOARDING#*"]
+        "Null":
+          dynamodb:LeadingKeys: "false"
+    - If: HasCognitoDirectory
+      Sid: AssignedIdentityDirectory
+      Requirement: aigp.console.console-api-role.console-state
+      Action:
+        - cognito-idp:DescribeUserPool
+        - cognito-idp:ListIdentityProviders
+        - cognito-idp:ListUsersInGroup
+      Resource: !If
+        - UsesBuiltInCognito
+        - !GetAtt ConsoleUserPool.Arn
+        - !Sub "arn:${AWS::Partition}:cognito-idp:${ExternalIdentityRegion}:${AWS::AccountId}:userpool/${ExternalUserPoolId}"
+    # CON-3: Cognito admin IAM scopes only to the pool ARN; the Console API's prefix guard
+    # (identity_prefix_guard.py) limits every call to console-* and spoke-* groups. No group create here.
+    - If: HasAdminIdentity
+      Sid: AdminIdentityInExistingPool
+      Requirement: aigp.console.console-api-role.console-state
+      Action:
+        - cognito-idp:ListGroups
+        - cognito-idp:ListUsersInGroup
+        - cognito-idp:AdminGetUser
+        - cognito-idp:AdminListGroupsForUser
+        - cognito-idp:AdminCreateUser
+        - cognito-idp:AdminAddUserToGroup
+        - cognito-idp:AdminRemoveUserFromGroup
+        - cognito-idp:AdminUserGlobalSignOut
+      Resource: !If
+        - UsesBuiltInCognito
+        - !GetAtt ConsoleUserPool.Arn
+        - !Sub "arn:${AWS::Partition}:cognito-idp:${ExternalIdentityRegion}:${AWS::AccountId}:userpool/${ExternalUserPoolId}"
+    - If: HasAdminIdentity
+      Sid: AdminConsoleSettings
+      Requirement: aigp.console.console-api-role.console-state
+      Action: [ssm:GetParameter, ssm:GetParameterHistory, ssm:PutParameter]
+      Resource: !Sub "arn:${AWS::Partition}:ssm:${AWS::Region}:${AWS::AccountId}:parameter/aigp/${AWS::StackName}/console/settings"
+    - If: HasSpokeGroups
+      # IAM scopes group actions to the pool ARN only; the Console API's prefix guard
+      Requirement: aigp.console.console-api-role.console-state
+      # refuses any group outside spoke-* (identity_prefix_guard.py). No membership actions (L3).
+      Sid: ControllerSpokeGroups
+      Action: [cognito-idp:CreateGroup, cognito-idp:GetGroup, cognito-idp:DeleteGroup]
+      Resource: !Sub "arn:${AWS::Partition}:cognito-idp:${ExternalIdentityRegion}:${AWS::AccountId}:userpool/${ExternalUserPoolId}"
+    - If: HasNativeReadVerifier
+      Sid: FixedNativeIdentityReadVerifier
+      Requirement: harness.gateway.targets
+      Action: lambda:InvokeFunction
+      Resource: !Ref NativeReadVerifierFunctionArn
+    - If: HasCurrentOnboardingIdentity
+      Sid: CurrentOnboardingIdentity
+      Requirement: aigp.console.console-api-role.console-state
+      Action: [cognito-idp:AdminGetUser, cognito-idp:AdminListGroupsForUser]
+      Resource: !If
+        - UsesBuiltInCognito
+        - !GetAtt ConsoleUserPool.Arn
+        - !Sub "arn:${AWS::Partition}:cognito-idp:${ExternalIdentityRegion}:${AWS::AccountId}:userpool/${ExternalUserPoolId}"
+    - If: HasTemporalCredentials
+      Sid: ApprovedTemporalCredentials
+      Requirement: harness.config.secret-read
+      Resource: !Ref TemporalCredentialArns
+    - If: HasRuntimeObservations
+      Sid: ApprovedRuntimeConfiguration
+      Requirement: aigp.console.console-api-role.console-state
+      Action: [lambda:GetFunctionConfiguration, lambda:ListTags]
+      Resource: !Ref RuntimeObservationLambdaArns
+    - If: HasRuntimeObservations
+      Sid: ApprovedRuntimeMetrics
+      Requirement: harness.console.operations-read
+      Action: cloudwatch:GetMetricData
+      Resource: "*"
+  # ConsoleState's AppConfig, secret, manifest, event, dashboard, key, log and dead-letter grants, managed: inline,
+  # the role's policies were about 10,200 of IAM's 10,240 bytes with np's parameters. ConsoleState stays and shrinks.
+  ConsoleStateDeliveryManagedPolicy:
+    - If: HasGatewayOverrides
+      Sid: DeployGatewayOverrides
+      Requirement: aigp.console.console-api-role.console-state
+      # DR20: the publisher reads the newest hosted version (LatestVersionNumber) and the environment's
+      # deployments (one at a time) before it writes.
+      Action: [appconfig:CreateHostedConfigurationVersion, appconfig:StartDeployment,
+               appconfig:ListHostedConfigurationVersions, appconfig:ListDeployments]
+      Resource:
+        - !Sub "arn:${AWS::Partition}:appconfig:${AWS::Region}:${AWS::AccountId}:application/${GatewayAppConfigApplicationId}"
+        - !Sub "arn:${AWS::Partition}:appconfig:${AWS::Region}:${AWS::AccountId}:application/${GatewayAppConfigApplicationId}/configurationprofile/${GatewayOverridesProfileId}"
+        - !Sub "arn:${AWS::Partition}:appconfig:${AWS::Region}:${AWS::AccountId}:application/${GatewayAppConfigApplicationId}/environment/${GatewayOverridesEnvironmentId}"
+        - !Sub "arn:${AWS::Partition}:appconfig:${AWS::Region}:${AWS::AccountId}:deploymentstrategy/${ControlBundlePointerStrategy}"
+    # DR24 A1: the API reads the approved configuration through the pin profile (the pause forbid path,
+    # policy_routes.pause_forbids_from_environment); the pinned object itself is under Manifests.
+    - If: HasApprovedConfigurationPin
+      Sid: ApprovedConfigurationPin
+      Requirement: aigp.console.console-api-role.console-state
+      Action: [appconfig:StartConfigurationSession, appconfig:GetLatestConfiguration]
+      Resource: !Sub "arn:${AWS::Partition}:appconfig:${AWS::Region}:${AWS::AccountId}:application/${GatewayAppConfigApplicationId}/environment/${GatewayApprovedConfigurationEnvironmentId}/configuration/${GatewayApprovedConfigurationProfileId}"
+    - Sid: OnboardingCursorKey
+      Requirement: harness.config.secret-read
+      Resource: !Ref ConsoleOnboardingCursorSecret
+    - Sid: Manifests
+      Requirement: harness.console.state
+      Action:
+        - s3:GetObject
+        - s3:PutObject
+        - s3:GetObjectVersion
+      Resource: !Sub "${ConsoleManifestBucket.Arn}/*"
+    - Sid: PublishEvents
+      Requirement: harness.console.dispatch
+      Resource: !GetAtt ConsoleEventBus.Arn
+    - Sid: ObserverDashboards
+      Requirement: harness.deployment.monitoring
+      Action: cloudwatch:PutDashboard
+      Resource: !Sub "arn:${AWS::Partition}:cloudwatch::${AWS::AccountId}:dashboard/aigp-*"
+    - Sid: EncryptConsoleData
+      Requirement: harness.console.state
+      KeyRow: console.ConsoleKey
+      Resource: !GetAtt ConsoleKey.Arn
+    - Sid: FunctionLogs
+      Requirement: harness.observability.emit
+      Action:
+        - logs:CreateLogStream
+        - logs:PutLogEvents
+      Resource: !Sub "${ConsoleApiLogGroup.Arn}:*"
+    - Sid: DeadLetterDelivery
+      Requirement: aigp.console.console-api-role.console-state
+      Action: sqs:SendMessage
+      Resource: !GetAtt ConsoleDeadLetterQueue.Arn
+    # POST /v1/spokes puts the spoke and its scope in one transaction; DELETE removes both (spokes.SpokeService).
+    # Managed: inline, ConsoleApiRole is near IAM's 10,240 bytes (np 2026-12-10, the create answered 500).
+    - Sid: SpokeRecords
+      Requirement: harness.console.state
+      Action: [dynamodb:PutItem, dynamodb:DeleteItem]
+      Resource: !GetAtt ConsoleStateTable.Arn
+      Condition:
+        ForAllValues:StringEquals:
+          dynamodb:LeadingKeys: [spokes, scopes]
+        "Null":
+          dynamodb:LeadingKeys: "false"
+    # POST /v1/admin/use-cases/{id}/delete removes the approved head, every version and the use case's own binding
+    # plan (use_case_registry.delete; owner approved 2026-12-12 12:18, np uc2/uc3).
+    - Sid: UseCaseDeletion
+      Requirement: harness.console.state
+      Action: dynamodb:DeleteItem
+      Resource: !GetAtt ConsoleStateTable.Arn
+      Condition:
+        ForAllValues:StringEquals:
+          dynamodb:LeadingKeys: [use_cases, use-case-versions, binding_plans]
+        "Null":
+          dynamodb:LeadingKeys: "false"
+    # POST /v1/control/releases and its reviews put the release record and its outbox event in one transaction
+    # (QualificationService._commit). np 2026-12-10, the submit answered 500.
+    - Sid: ReleaseRecords
+      Requirement: harness.console.state
+      Action: dynamodb:PutItem
+      Resource: !GetAtt ConsoleStateTable.Arn
+      Condition:
+        ForAllValues:StringEquals:
+          dynamodb:LeadingKeys: [release-records, release-outbox]
+        "Null":
+          dynamodb:LeadingKeys: "false"
+  # The observe reads and the masking route, managed: inline, the role's policies would be 10,796 bytes, over IAM's
+  # 10,240 (np 2026-12-09, after T-obs-2 and T-obs-3).
+  ConsoleObserveManagedPolicy:
+    # DR16 conversation view: Logs Insights over the groups ConversationLogPrefixes names (read only). T-obs-3: one
+    # ARN pattern per prefix, from the one parameter the reader also gets (np.toml owns the list, at most 10). The list
+    # is repeated ten times so Select 0 to 9 always exists; a short list repeats its own prefixes (duplicates are
+    # harmless). Empty, the statement is left out (an empty prefix would be every log group).
+    - Sid: ConversationQuery
+      Requirement: harness.evaluation.telemetry-query
+      If: HasConversationLogPrefixes
+      Action: [logs:StartQuery, logs:GetQueryResults]
+      Resource:
+        - !Sub ["arn:${AWS::Partition}:logs:${AWS::Region}:${AWS::AccountId}:log-group:${Prefix}*", {Prefix: !Select [0, &prefixes !Split [",", !Join [",", [!Ref ConversationLogPrefixes, !Ref ConversationLogPrefixes, !Ref ConversationLogPrefixes, !Ref ConversationLogPrefixes, !Ref ConversationLogPrefixes, !Ref ConversationLogPrefixes, !Ref ConversationLogPrefixes, !Ref ConversationLogPrefixes, !Ref ConversationLogPrefixes, !Ref ConversationLogPrefixes]]]]}]
+        - !Sub ["arn:${AWS::Partition}:logs:${AWS::Region}:${AWS::AccountId}:log-group:${Prefix}*", {Prefix: !Select [1, *prefixes]}]
+        - !Sub ["arn:${AWS::Partition}:logs:${AWS::Region}:${AWS::AccountId}:log-group:${Prefix}*", {Prefix: !Select [2, *prefixes]}]
+        - !Sub ["arn:${AWS::Partition}:logs:${AWS::Region}:${AWS::AccountId}:log-group:${Prefix}*", {Prefix: !Select [3, *prefixes]}]
+        - !Sub ["arn:${AWS::Partition}:logs:${AWS::Region}:${AWS::AccountId}:log-group:${Prefix}*", {Prefix: !Select [4, *prefixes]}]
+        - !Sub ["arn:${AWS::Partition}:logs:${AWS::Region}:${AWS::AccountId}:log-group:${Prefix}*", {Prefix: !Select [5, *prefixes]}]
+        - !Sub ["arn:${AWS::Partition}:logs:${AWS::Region}:${AWS::AccountId}:log-group:${Prefix}*", {Prefix: !Select [6, *prefixes]}]
+        - !Sub ["arn:${AWS::Partition}:logs:${AWS::Region}:${AWS::AccountId}:log-group:${Prefix}*", {Prefix: !Select [7, *prefixes]}]
+        - !Sub ["arn:${AWS::Partition}:logs:${AWS::Region}:${AWS::AccountId}:log-group:${Prefix}*", {Prefix: !Select [8, *prefixes]}]
+        - !Sub ["arn:${AWS::Partition}:logs:${AWS::Region}:${AWS::AccountId}:log-group:${Prefix}*", {Prefix: !Select [9, *prefixes]}]
+    # T-obs-2: the Control masking route (POST /v1/control/log-masking) on the platform's prompt log groups only.
+    - Sid: MaskPlatformPromptLogs
+      Requirement: aigp.console.console-api-role.log-masking
+      Resource: !Sub "arn:${AWS::Partition}:logs:${AWS::Region}:${AWS::AccountId}:log-group:/aigp/platform/bedrock/*"
+  ConsoleAuthorization:
+    - Sid: EvaluateConsolePolicy
+      Requirement: harness.identity.authorize
+      Resource: !Sub >-
+        arn:${AWS::Partition}:verifiedpermissions::${AWS::AccountId}:policy-store/${AvpPolicyStoreId}
+  ProvisioningFlowConsoleManagedPolicy:
+    - Sid: StartProvisioning  # an approved use-case record version (admin_routes.start_provisioning)
+      Requirement: harness.execution.hookup-start
+      Action: states:StartExecution
+      Resource: !Ref ProvisioningStateMachineArn
+    - Sid: ResumeBindingReview  # the Controller's digest approval; task-token calls authorize on "*" only
+      Requirement: harness.execution.hookup-start
+      Action: states:SendTaskSuccess
+      Resource: "*"
+    - Sid: ProvisioningExecutions  # the idempotent start reads a lost response's execution
+      Requirement: harness.execution.hookup-start
+      Action: states:DescribeExecution
+      Resource: !Sub
+        - "${Executions}:*"
+        - Executions: !Join [":execution:", !Split [":stateMachine:", !Ref ProvisioningStateMachineArn]]
+    - If: HasModelRouteTasks
+      Sid: ModelRouteTasks  # T10.12 model_route_routes.lambda_step: exactly the two task Lambdas
+      Requirement: aigp.console.console-api-role.model-route-tasks
+      Action: lambda:InvokeFunction
+      Resource: [!Ref ProvisioningTaskFunctionArn, !Ref HookupTaskFunctionArn]
+    # Owner grants 12 Dec: the use-case delete route's live-resource check (use_case_resources.py), read only.
+    - Sid: UseCaseBindingStacks
+      Requirement: aigp.console.console-api-role.use-case-delete-check
+      Action: cloudformation:DescribeStacks
+      Resource: !Sub "arn:${AWS::Partition}:cloudformation:${AWS::Region}:${AWS::AccountId}:stack/aigp-${AigpEnvironment}-uc-*/*"
+    - Sid: UseCaseStageRoles
+      Requirement: aigp.console.console-api-role.use-case-delete-check
+      Action: iam:GetRole
+      Resource: !Sub "arn:${AWS::Partition}:iam::${AWS::AccountId}:role/aigp-${AigpEnvironment}-stage-*"
+  HookupFlowConsole:
+    - Sid: StartAndResumeHookups  # approve and rollback start; reapprove sends the parked token
+      Requirement: harness.execution.hookup-start
+      Action: states:StartExecution
+      Resource: !Ref HookupStateMachineArn
+    - Sid: ResumeParkedHookups  # AWS authorizes task-token calls on "*" only (no resource type); the token scopes it
+      Requirement: harness.execution.hookup-start
+      Action: states:SendTaskSuccess
+      Resource: "*"
+    - Sid: HookupExecutions  # status and promotion reads; durable retry (redrive) and cancel (stop)
+      Requirement: harness.execution.hookup-start
+      Action: [states:DescribeExecution, states:RedriveExecution, states:StopExecution]
+      Resource: !Sub
+        - "${Executions}:*"
+        - Executions: !Join [":execution:", !Split [":stateMachine:", !Ref HookupStateMachineArn]]
+    - Sid: GatewayOperations  # T10.13 gateway_operator_routes: prepare starts, status reads; approve resumes (ResumeParkedHookups)
+      Requirement: harness.execution.hookup-start
+      Action: [states:StartExecution, states:DescribeExecution]
+      Resource:
+        - !Sub "arn:${AWS::Partition}:states:${AWS::Region}:${AWS::AccountId}:stateMachine:aigp-np-gateway-operator"
+        - !Sub "arn:${AWS::Partition}:states:${AWS::Region}:${AWS::AccountId}:execution:aigp-np-gateway-operator:*"
+    - Sid: HookupApprovals
+      Requirement: harness.execution.hookup-approval-state
+      Action: [dynamodb:GetItem, dynamodb:PutItem]
+      Resource: !Sub "arn:${AWS::Partition}:dynamodb:${AWS::Region}:${AWS::AccountId}:table/${HookupApprovalTableName}"
+    - Sid: HookupAttempts  # attempts, latest pointers and executor receipts; never worker-documents
+      Requirement: harness.execution.hookup-state
+      Resource: !GetAtt ConsoleStateTable.Arn
+      Condition:
+        ForAllValues:StringEquals:
+          dynamodb:LeadingKeys: [hookups]
+        "Null":
+          dynamodb:LeadingKeys: "false"
+    - Sid: HookupApprovalTableKey
+      Requirement: harness.config.kms-use
+      KeyRow: console.ConsoleKey  # T9.9: the hook-up table moved to the platform key
+      Resource: !Ref HookupTableKeyArn
+    - Sid: VerifyHookupKits  # the envelope is inline
+      Requirement: harness.execution.kit-verify
+      KeyRow: console.ConsoleCandidateKey
+      Resource: !GetAtt ConsoleCandidateKey.Arn
+    # #830 Build steps 4 and 7 (build_package.py): read only, every target named by the approved hook-up record.
+    # Owner approved these four grants and the KMS matrix row on 2026-12-12 15:19 +08 (PR #850 comment).
+    - If: HasBuildSourceBucket
+      Sid: BuildPackageKitObjects  # the pins under hookup-kits/ in the Build source bucket (aws/s3 key: no grant)
+      Requirement: aigp.console.console-api-role.build-package-read
+      Action: [s3:GetObject, s3:GetObjectVersion]
+      Resource: !Sub "arn:${AWS::Partition}:s3:::${BuildSourceBucketName}/hookup-kits/*"
+      Condition:
+        StringEquals:
+          s3:ResourceAccount: !Ref AWS::AccountId
+    - Sid: BuildPackageStageStacks  # the stage stack's MemoryId output (hookup_lambda.stack_name)
+      Requirement: aigp.console.console-api-role.build-package-read
+      Action: cloudformation:DescribeStacks
+      Resource: !Sub "arn:${AWS::Partition}:cloudformation:${AWS::Region}:${AWS::AccountId}:stack/aigp-hookup-*/*"
+    - Sid: BuildPackageMemory  # GetMemory only: strategies are the kit's, no UpdateMemory
+      Requirement: aigp.console.console-api-role.build-package-read
+      Action: bedrock-agentcore:GetMemory
+      Resource: !Sub "arn:${AWS::Partition}:bedrock-agentcore:${AWS::Region}:${AWS::AccountId}:memory/*"
+      Condition:
+        "Null":
+          aws:ResourceTag/aigp:use-case-ref: "false"
+    # GetMemory on a CMK Memory uses its key as the caller through AgentCore (np 2026-12-12 502 "Missing permission
+    # for encryption key" on probe_memory-EXAMPLEm01). Owner approved 2026-12-12 16:33 +08 (Claude Code session).
+    - Sid: BuildPackageMemoryKey  # the use-case keys by their tag, only through bedrock-agentcore (matrix row)
+      Requirement: aigp.console.console-api-role.build-package-read
+      KeyRow: use-case-key.UseCaseKey
+      Resource: !Sub "arn:${AWS::Partition}:kms:${AWS::Region}:${AWS::AccountId}:key/*"
+    # The key is the one the use case's own stage stack outputs (UseCaseKeyArn), matched to the signed parameters.
+    - Sid: BuildPackageKeys  # state and rotation of use-case keys only, by their tags (matrix row conditions)
+      Requirement: aigp.console.console-api-role.build-package-read
+      KeyRow: use-case-key.UseCaseKey
+      Resource: !Sub "arn:${AWS::Partition}:kms:${AWS::Region}:${AWS::AccountId}:key/*"
+  AigpAgentsReadOnlyPolicy:
+    - Sid: ReadAgentSettings
+      Requirement: aigp.console.console-api-role.aigp-agents-read-only
+      Action: ssm:GetParameter
+      Resource: !Sub "arn:${AWS::Partition}:ssm:${AWS::Region}:${AWS::AccountId}:parameter/aigp/console/${AWS::StackName}/agents"
+    - If: HasAigpAgentsModel
+      Sid: AgentModelProfiles
+      Requirement: harness.inference.invoke
+      Action: bedrock:InvokeModel
+      Resource:
+        - !Sub "arn:${AWS::Partition}:bedrock:${AssistantModelRegion}:${AWS::AccountId}:inference-profile/${AigpAgentsPrimaryModelId}"
+        - !If
+          - HasAigpAgentsFallbackModel
+          - !Sub "arn:${AWS::Partition}:bedrock:${AssistantModelRegion}:${AWS::AccountId}:inference-profile/${AigpAgentsFallbackModelId}"
+          - !Ref AWS::NoValue
+    # A profile routes to its models in several Regions; models are reachable only through it.
+    - If: HasAigpAgentsModel
+      Sid: AgentModelsThroughProfiles
+      Requirement: harness.inference.invoke
+      Action: bedrock:InvokeModel
+      Resource: !Sub "arn:${AWS::Partition}:bedrock:*::foundation-model/*"
+      Condition:
+        ArnEquals:
+          bedrock:InferenceProfileArn:
+            - !Sub "arn:${AWS::Partition}:bedrock:${AssistantModelRegion}:${AWS::AccountId}:inference-profile/${AigpAgentsPrimaryModelId}"
+            - !If
+              - HasAigpAgentsFallbackModel
+              - !Sub "arn:${AWS::Partition}:bedrock:${AssistantModelRegion}:${AWS::AccountId}:inference-profile/${AigpAgentsFallbackModelId}"
+              - !Ref AWS::NoValue
+    - If: HasAigpAgentsGuardrail
+      Sid: AgentGuardrail
+      Requirement: harness.guardrails.apply
+      Action: bedrock:ApplyGuardrail
+      Resource: !Sub "arn:${AWS::Partition}:bedrock:${AssistantModelRegion}:${AWS::AccountId}:guardrail/${AigpAgentsGuardrailId}"
+    # The AWS Security Agent preview runs only in us-east-1 (plan risk 3); a service fact.
+    - If: HasSecurityAgentSpace
+      Sid: SecurityAgentFindings
+      Requirement: aigp.console.console-api-role.aigp-agents-read-only
+      Action: securityagent:ListFindings
+      Resource: !Sub "arn:${AWS::Partition}:securityagent:us-east-1:${AWS::AccountId}:agent-space/${AigpSecurityAgentSpaceId}"
+    - If: HasDevOpsAgentSpace
+      Sid: DevOpsAgentRecommendations
+      Requirement: aigp.console.console-api-role.aigp-agents-read-only
+      Action: aidevops:ListRecommendations
+      Resource: !Sub "arn:${AWS::Partition}:aidevops:${AigpDevOpsAgentRegion}:${AWS::AccountId}:agentspace/${AigpDevOpsAgentSpaceId}"
+  AigpAgentsCatalogLookupsManagedPolicy:
+    # catalog_lookups.py: one Get, Describe or List call per catalog ARN, in this account only.
+    - Sid: CatalogLookups
+      Requirement: aigp.console.console-api-role.aigp-agents-read-only
+      Action:
+        - bedrock:GetFoundationModel
+        - bedrock:GetInferenceProfile
+        - bedrock:ListTagsForResource
+        - lambda:GetFunctionConfiguration
+        - lambda:GetFunctionConcurrency
+        - cloudtrail:GetTrail
+        - cognito-idp:DescribeUserPool
+      Resource:
+        - !Sub "arn:${AWS::Partition}:bedrock:*::foundation-model/*"
+        - !Sub "arn:${AWS::Partition}:bedrock:*:${AWS::AccountId}:inference-profile/*"
+        - !Sub "arn:${AWS::Partition}:bedrock:*:${AWS::AccountId}:application-inference-profile/*"
+        - !Sub "arn:${AWS::Partition}:lambda:*:${AWS::AccountId}:function:*"
+        - !Sub "arn:${AWS::Partition}:cloudtrail:*:${AWS::AccountId}:trail/*"
+        - !Sub "arn:${AWS::Partition}:cognito-idp:*:${AWS::AccountId}:userpool/*"
+    # DescribeLogGroups has no resource type; it lists names only.
+    - Sid: CatalogLogGroupLookups
+      Requirement: harness.evaluation.telemetry-query
+      Action: logs:DescribeLogGroups
+      Resource: "*"
+  AigpAgentsGatewayPolicy:
+    - Sid: InvokeAgentsGateway
+      Requirement: harness.gateway.invoke
+      Resource: !Sub
+        - "arn:${AWS::Partition}:bedrock-agentcore:${GatewayRegion}:${AWS::AccountId}:gateway/${GatewayId}"
+        # AWS::LanguageExtensions resolves Fn::Select even when the condition is false, so an empty URL
+        # must still split: the "//none.none.none.none" suffix only ever fills the unused branch.
+        - GatewayId: !Select [0, !Split [".", !Select [1, !Split ["//", !Sub "${AigpAgentsGatewayUrl}//none.none.none.none"]]]]
+          GatewayRegion: !Select [3, !Split [".", !Select [1, !Split ["//", !Sub "${AigpAgentsGatewayUrl}//none.none.none.none"]]]]
+
+  AgentRegistryRecordsManagedPolicy:
+    - Sid: RecordApprovalInStageRegistries
+      Requirement: aigp.console.console-api-role.agent-registry-records
+      Action: [agent-registry:GetRegistryRecord, agent-registry:UpdateRegistryRecordStatus]
+      Resource: !Split [",", !Sub ["${Arns}/record/*", {Arns: !Join ["/record/*,", !Ref StageRegistryArns]}]]
+    - Sid: StageRegistryTags
+      Requirement: aigp.console.console-api-role.agent-registry-records
+      Action: [agent-registry:ListTagsForResource]
+      Resource: !Ref StageRegistryArns
+    - Sid: SearchStageRegistries
+      Requirement: harness.registry.discover
+      Action: [agent-registry:ListDiscoverableRegistryRecords, agent-registry:SearchDiscoverableRegistryRecords]
+      Resource: !Ref StageRegistryArns
+    - Sid: ReadDiscoverableStageRecords
+      Requirement: harness.registry.discover
+      Action: [agent-registry:GetDiscoverableRegistryRecord]
+      Resource: !Split [",", !Sub ["${Arns}/record/*", {Arns: !Join ["/record/*,", !Ref StageRegistryArns]}]]
+    # The registries encrypt record descriptors under their CMK and forward the caller's credentials to KMS
+    # (FAS): GetRegistryRecord, the search and discoverable reads Decrypt; the status update writes the record
+    # (Decrypt, GenerateDataKey).
+    - Sid: StageRegistryKey
+      Requirement: harness.config.kms-use
+      KeyRow: np-gateway-key.GatewayKey
+      Resource: !Ref StageRegistryKeyArn
+  ConsoleApprovalIssuerPolicy:
+    - Sid: IssueApprovals
+      Requirement: harness.packages.publish-staging
+      KeyRow: console.ConsoleApprovalKey
+      Resource: !GetAtt ConsoleApprovalKey.Arn
+  ControlBundlePublisherPolicy:
+    - Sid: SignControlBundles
+      Requirement: aigp.console.console-api-role.control-bundle-publisher
+      KeyRow: console.ControlBundleSigningKey
+      Resource: !GetAtt ControlBundleSigningKey.Arn
+    # GetObjectVersion: build review reads the exact version a head pins (build_review_routes.S3PinnedReader).
+    - Requirement: harness.console.state
+      Action: [s3:PutObject, s3:GetObject, s3:GetObjectVersion]
+      Resource: !Sub "${ControlBundleBucket.Arn}/control-bundles/*"
+    - Requirement: harness.console.state
+      Action: dynamodb:PutItem
+      Resource: !GetAtt ConsoleStateTable.Arn
+      Condition:
+        ForAllValues:StringEquals:
+          dynamodb:LeadingKeys: [control-bundle-head, gateway-policy-sets]
+  GatewayPolicyPublisherManagedPolicy:
+    - Sid: ConvergeSharedEnginePolicies
+      Requirement: aigp.console.console-api-role.gateway-policy-publisher
+      Action: [bedrock-agentcore:CreatePolicy, bedrock-agentcore:UpdatePolicy, bedrock-agentcore:DeletePolicy,
+               bedrock-agentcore:GetPolicy,
+               bedrock-agentcore:ListPolicySummaries, bedrock-agentcore:ListPolicies,
+               bedrock-agentcore:GetPolicySummary, bedrock-agentcore:GetPolicyEngine,
+               bedrock-agentcore:GetPolicyEngineSummary]
+      Resource: [!Ref GatewayPolicyEngineArn, !Sub "${GatewayPolicyEngineArn}/policy/*"]
+    # CreatePolicy/UpdatePolicy also authorize the Cedar scope (ManageResourceScopedPolicy), confirm the Gateway
+    # exists (GetGateway) and validate the statement against it (InvokeGateway, its targets): the documented path
+    # agentcore.policy-publish (iam-catalog/documented-call-paths.yaml); np 403s 2026-11-13. ListGatewayTargets
+    # also feeds the rendered-only check (S2, policy_routes.rendered_check_from_environment).
+    - Sid: ScopePoliciesToTheExactGateway
+      Requirement: aigp.console.console-api-role.gateway-policy-publisher
+      Action: [bedrock-agentcore:ManageResourceScopedPolicy, bedrock-agentcore:InvokeGateway,
+               bedrock-agentcore:GetGateway, bedrock-agentcore:GetGatewayTarget,
+               bedrock-agentcore:ListGatewayTargets]
+      Resource: !Sub "${GatewayPolicyGatewayArn}"
+    # S2 rendered-only policies: the fallback chains model-route permits render from (rendered_check_from_environment).
+    - Sid: ReadGatewayRulesForRenderedPolicies
+      Requirement: aigp.console.console-api-role.rendered-policy-check
+      Resource: !Sub "${GatewayPolicyGatewayArn}"
+  GatewayPolicyPublisherPolicy:
+    # Policy definitions are encrypted under the engine's CMK (F1.4 caller context, matrix row).
+    - Sid: EncryptExactPolicyEngineContext
+      Requirement: harness.config.kms-use
+      KeyRow: external/gateway-policy-engine
+      Resource: !Sub "${GatewayPolicyEngineKeyArn}"
+      # shortcut: the engine context stays here while np_acceptance reads the row's encryption_context_keys (a pinned
+      # value there would stop its CloudTrail match); move it into the row once np_acceptance resolves parameters.
+      Condition:
+        StringEquals:
+          kms:EncryptionContext:aws:bedrock-agentcore-policy:policy-engine-arn: !Ref GatewayPolicyEngineArn
+    # KMS-4: catalog lookups (catalog_lookups.py) describe only the platform key and the use cases' keys;
+    # the API refuses any other key ARN (hosted setting AIGP_CONSOLE_CATALOG_KEY_ARNS) before calling KMS.
+    - Sid: CatalogKeyLookups
+      Requirement: aigp.console.console-api-role.control-bundle-publisher
+      KeyRow: external/gateway-policy-engine
+      Resource: !Sub "${GatewayPolicyEngineKeyArn}"
+    - Sid: UseCaseCatalogKeyLookups  # T8.11: every use-case key by its tags (matrix row conditions)
+      Requirement: aigp.console.console-api-role.control-bundle-publisher
+      KeyRow: use-case-key.UseCaseKey
+      Resource: !Sub "arn:${AWS::Partition}:kms:${AWS::Region}:${AWS::AccountId}:key/*"

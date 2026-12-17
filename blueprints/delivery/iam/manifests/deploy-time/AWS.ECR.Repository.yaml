@@ -1,0 +1,12 @@
+# AWS::ECR::Repository: deploy-time permissions (registry handlers + overlay), IAM module (README.md).
+type: AWS::ECR::Repository
+doc: https://docs.aws.amazon.com/AWSCloudFormation/latest/TemplateReference/aws-resource-ecr-repository.html
+registry: {schema_sha256: 0aa64d30acb6738da2f271c633975d82be957a9972ac1ce2d331091d339b61fe, time_created: '2019-12-19T16:06:30.862000+00:00',
+  fetched: '2026-11-11'}
+deploy:
+  create: ['ecr:CreateRepository', 'ecr:PutLifecyclePolicy', 'ecr:SetRepositoryPolicy', 'ecr:TagResource']
+  read: ['ecr:DescribeRepositories', 'ecr:GetLifecyclePolicy', 'ecr:GetRepositoryPolicy', 'ecr:ListTagsForResource']
+  update: ['ecr:DeleteLifecyclePolicy', 'ecr:DeleteRepositoryPolicy', 'ecr:DescribeRepositories', 'ecr:PutImageScanningConfiguration',
+    'ecr:PutImageTagMutability', 'ecr:PutLifecyclePolicy', 'ecr:SetRepositoryPolicy', 'ecr:TagResource', 'ecr:UntagResource']
+  delete: ['ecr:DeleteRepository']
+  list: ['ecr:DescribeRepositories']

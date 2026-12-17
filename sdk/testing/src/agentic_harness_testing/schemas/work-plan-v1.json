@@ -1,0 +1,302 @@
+{
+  "$defs": {
+    "CleanupRequirement": {
+      "description": "Cleanup obligation declared by a probe.",
+      "enum": [
+        "none",
+        "optional",
+        "required"
+      ],
+      "title": "CleanupRequirement",
+      "type": "string"
+    },
+    "ProbeBudget": {
+      "additionalProperties": false,
+      "description": "Hard upper bounds reserved before a probe starts.",
+      "properties": {
+        "aws_mutation_calls": {
+          "default": 0,
+          "minimum": 0,
+          "title": "Aws Mutation Calls",
+          "type": "integer"
+        },
+        "aws_read_calls": {
+          "default": 0,
+          "minimum": 0,
+          "title": "Aws Read Calls",
+          "type": "integer"
+        },
+        "diagnostic_reruns": {
+          "default": 0,
+          "maximum": 1,
+          "minimum": 0,
+          "title": "Diagnostic Reruns",
+          "type": "integer"
+        },
+        "estimated_cost_usd": {
+          "default": 0.0,
+          "minimum": 0.0,
+          "title": "Estimated Cost Usd",
+          "type": "number"
+        },
+        "input_tokens": {
+          "default": 0,
+          "minimum": 0,
+          "title": "Input Tokens",
+          "type": "integer"
+        },
+        "model_calls": {
+          "default": 0,
+          "minimum": 0,
+          "title": "Model Calls",
+          "type": "integer"
+        },
+        "output_tokens": {
+          "default": 0,
+          "minimum": 0,
+          "title": "Output Tokens",
+          "type": "integer"
+        },
+        "provider_calls": {
+          "default": 0,
+          "minimum": 0,
+          "title": "Provider Calls",
+          "type": "integer"
+        },
+        "retry_events": {
+          "default": 0,
+          "maximum": 4,
+          "minimum": 0,
+          "title": "Retry Events",
+          "type": "integer"
+        },
+        "waiter_polls": {
+          "default": 0,
+          "minimum": 0,
+          "title": "Waiter Polls",
+          "type": "integer"
+        },
+        "wall_clock_seconds": {
+          "default": 300,
+          "maximum": 86400,
+          "minimum": 1,
+          "title": "Wall Clock Seconds",
+          "type": "integer"
+        }
+      },
+      "title": "ProbeBudget",
+      "type": "object"
+    },
+    "ResourceScope": {
+      "description": "Lifecycle scope for resources referenced by a probe.",
+      "enum": [
+        "none",
+        "disposable",
+        "foundation",
+        "external"
+      ],
+      "title": "ResourceScope",
+      "type": "string"
+    },
+    "SideEffectClass": {
+      "description": "Maximum externally visible behavior declared by a probe.",
+      "enum": [
+        "none",
+        "read_only",
+        "aws_mutation",
+        "model",
+        "business"
+      ],
+      "title": "SideEffectClass",
+      "type": "string"
+    },
+    "WorkItem": {
+      "additionalProperties": false,
+      "description": "One ordered, independently assignable certification work item.",
+      "properties": {
+        "acceptance_ref": {
+          "maxLength": 2048,
+          "minLength": 1,
+          "title": "Acceptance Ref",
+          "type": "string"
+        },
+        "allowed_write_paths": {
+          "default": [],
+          "items": {
+            "type": "string"
+          },
+          "title": "Allowed Write Paths",
+          "type": "array"
+        },
+        "budget": {
+          "$ref": "#/$defs/ProbeBudget"
+        },
+        "cleanup": {
+          "$ref": "#/$defs/CleanupRequirement",
+          "default": "none"
+        },
+        "concurrency_key": {
+          "anyOf": [
+            {
+              "maxLength": 512,
+              "minLength": 1,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Concurrency Key"
+        },
+        "dependency_ids": {
+          "default": [],
+          "items": {
+            "type": "string"
+          },
+          "title": "Dependency Ids",
+          "type": "array"
+        },
+        "expected_evidence_refs": {
+          "items": {
+            "type": "string"
+          },
+          "title": "Expected Evidence Refs",
+          "type": "array"
+        },
+        "owner": {
+          "maxLength": 256,
+          "minLength": 1,
+          "title": "Owner",
+          "type": "string"
+        },
+        "phase": {
+          "maxLength": 128,
+          "minLength": 1,
+          "title": "Phase",
+          "type": "string"
+        },
+        "public_contract_ref": {
+          "maxLength": 2048,
+          "minLength": 1,
+          "title": "Public Contract Ref",
+          "type": "string"
+        },
+        "resource_scope": {
+          "$ref": "#/$defs/ResourceScope",
+          "default": "none"
+        },
+        "runner_ref": {
+          "maxLength": 2048,
+          "minLength": 1,
+          "title": "Runner Ref",
+          "type": "string"
+        },
+        "schema_version": {
+          "default": "1",
+          "pattern": "^1$",
+          "title": "Schema Version",
+          "type": "string"
+        },
+        "side_effect": {
+          "$ref": "#/$defs/SideEffectClass",
+          "default": "none"
+        },
+        "terminal_status": {
+          "$ref": "#/$defs/WorkItemStatus",
+          "default": "PENDING"
+        },
+        "work_item_id": {
+          "pattern": "^[a-zA-Z0-9][a-zA-Z0-9_.:/@+-]{0,255}$",
+          "title": "Work Item Id",
+          "type": "string"
+        }
+      },
+      "required": [
+        "work_item_id",
+        "owner",
+        "phase",
+        "runner_ref",
+        "public_contract_ref",
+        "acceptance_ref",
+        "expected_evidence_refs"
+      ],
+      "title": "WorkItem",
+      "type": "object"
+    },
+    "WorkItemStatus": {
+      "description": "Dispatch and terminal states for an implementation or certification item.",
+      "enum": [
+        "PENDING",
+        "PASS",
+        "FAIL",
+        "BLOCKED",
+        "CANCELLED"
+      ],
+      "title": "WorkItemStatus",
+      "type": "string"
+    }
+  },
+  "additionalProperties": false,
+  "description": "Ordered work-item projection of one immutable certification plan.",
+  "properties": {
+    "allowed_write_paths": {
+      "default": [],
+      "items": {
+        "type": "string"
+      },
+      "title": "Allowed Write Paths",
+      "type": "array"
+    },
+    "public_contract_version": {
+      "default": "1",
+      "maxLength": 64,
+      "minLength": 1,
+      "title": "Public Contract Version",
+      "type": "string"
+    },
+    "schema_version": {
+      "default": "1",
+      "pattern": "^1$",
+      "title": "Schema Version",
+      "type": "string"
+    },
+    "source_fingerprint": {
+      "maxLength": 256,
+      "minLength": 1,
+      "title": "Source Fingerprint",
+      "type": "string"
+    },
+    "source_plan_digest": {
+      "pattern": "^[0-9a-f]{64}$",
+      "title": "Source Plan Digest",
+      "type": "string"
+    },
+    "source_plan_id": {
+      "pattern": "^[a-zA-Z0-9][a-zA-Z0-9_.:/@+-]{0,255}$",
+      "title": "Source Plan Id",
+      "type": "string"
+    },
+    "work_items": {
+      "items": {
+        "$ref": "#/$defs/WorkItem"
+      },
+      "title": "Work Items",
+      "type": "array"
+    },
+    "work_plan_id": {
+      "pattern": "^[a-zA-Z0-9][a-zA-Z0-9_.:/@+-]{0,255}$",
+      "title": "Work Plan Id",
+      "type": "string"
+    }
+  },
+  "required": [
+    "work_plan_id",
+    "source_plan_id",
+    "source_plan_digest",
+    "source_fingerprint",
+    "work_items"
+  ],
+  "title": "WorkPlan",
+  "type": "object"
+}

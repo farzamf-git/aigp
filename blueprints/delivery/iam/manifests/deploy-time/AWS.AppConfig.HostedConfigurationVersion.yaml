@@ -1,0 +1,10 @@
+# AWS::AppConfig::HostedConfigurationVersion: deploy-time permissions (registry handlers + overlay), IAM module (README.md).
+type: AWS::AppConfig::HostedConfigurationVersion
+doc: https://docs.aws.amazon.com/AWSCloudFormation/latest/TemplateReference/aws-resource-appconfig-hostedconfigurationversion.html
+registry: {schema_sha256: 1baabddd43f2a2b8b2c73b0a628289c266a8c2932679553e9f0545acdfeb9e38, time_created: '2024-01-16T22:04:40.611000+00:00',
+  fetched: '2026-11-11'}
+deploy:
+  create: ['appconfig:CreateHostedConfigurationVersion']
+  read: ['appconfig:GetHostedConfigurationVersion']
+  delete: ['appconfig:DeleteHostedConfigurationVersion']
+  list: ['appconfig:ListHostedConfigurationVersions']

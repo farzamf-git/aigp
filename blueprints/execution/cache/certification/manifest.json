@@ -1,0 +1,81 @@
+{
+  "schema_version": "1",
+  "capability": "cache",
+  "owner": "aigp-agentic-harness",
+  "catalog_ref": "cache",
+  "fingerprint_paths": [
+    "blueprints/execution/cache/**",
+    "sdk/runtime/src/agentic_harness/execution/cache/**",
+    "tests/unit/agentic_caching/**"
+  ],
+  "probes": [
+    {
+      "probe_id": "cache.contracts",
+      "title": "Cache scope, key, authorization, and evidence contracts",
+      "owner": "aigp-agentic-harness",
+      "phase": "contracts",
+      "runner_kind": "adapter",
+      "runner_ref": "blueprints.execution.cache.certification.adapters:contracts"
+    },
+    {
+      "probe_id": "cache.architecture",
+      "title": "Cache ownership, profiles, and backend boundaries",
+      "owner": "aigp-agentic-harness",
+      "phase": "architecture",
+      "dependencies": [
+        "cache.contracts"
+      ],
+      "runner_kind": "adapter",
+      "runner_ref": "blueprints.execution.cache.certification.adapters:architecture"
+    },
+    {
+      "probe_id": "cache.local",
+      "title": "Cache local exact, semantic, prompt, and tool behavior",
+      "owner": "aigp-agentic-harness",
+      "phase": "local",
+      "dependencies": [
+        "cache.architecture"
+      ],
+      "runner_kind": "adapter",
+      "runner_ref": "blueprints.execution.cache.certification.adapters:local"
+    }
+  ],
+  "integration_edges": [
+    {
+      "edge_id": "cache.identity.scope",
+      "provider": "identity",
+      "consumer": "cache",
+      "contract": "agentic.identity.context@v1",
+      "probe_id": "cache.contracts"
+    },
+    {
+      "edge_id": "cache.contracts.validation",
+      "provider": "contracts",
+      "consumer": "cache",
+      "contract": "agentic.contracts.validation@v1",
+      "probe_id": "cache.contracts"
+    },
+    {
+      "edge_id": "cache.observability.instrumentation",
+      "provider": "observability",
+      "consumer": "cache",
+      "contract": "agentic.observability.instrumentation@v1",
+      "probe_id": "cache.contracts"
+    },
+    {
+      "edge_id": "cache.prompts.reference",
+      "provider": "prompts",
+      "consumer": "cache",
+      "contract": "agentic.prompts.reference@v1",
+      "probe_id": "cache.contracts"
+    }
+  ],
+  "provider_live_requirements": [
+    {
+      "requirement_id": "provider-live.cache",
+      "evidence_contract": "agentic.testing.provider-live-evidence@v1",
+      "description": "The adopting workload must prove cache behavior against its selected live provider through content-bound certification evidence.",
+      "required": true
+    }
+  ]
+}

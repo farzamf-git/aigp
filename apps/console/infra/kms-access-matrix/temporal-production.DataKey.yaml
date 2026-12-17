@@ -1,0 +1,13 @@
+template: temporal-production.yaml
+key: DataKey
+rows:
+  - principal: {AWS: {"Fn::Sub": "arn:${AWS::Partition}:iam::${AWS::AccountId}:root"}}
+    path_kind: account-identity-policies
+    operations: ["kms:*"]
+    evidence: https://docs.aws.amazon.com/kms/latest/developerguide/key-policy-default.html
+  - principal: {Service: {"Fn::Sub": "logs.${AWS::Region}.amazonaws.com"}}
+    path_kind: service-log-encryption
+    operations: ["kms:Encrypt", "kms:Decrypt", "kms:ReEncrypt*", "kms:GenerateDataKey*", "kms:DescribeKey"]
+    conditions:
+      ArnEquals: {"kms:EncryptionContext:aws:logs:arn": {"Fn::Sub": "arn:${AWS::Partition}:logs:${AWS::Region}:${AWS::AccountId}:log-group:/aigp/${AWS::StackName}/temporal"}}
+    evidence: https://docs.aws.amazon.com/AmazonCloudWatch/latest/logs/encrypt-log-data-kms.html

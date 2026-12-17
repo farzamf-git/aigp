@@ -1,0 +1,11 @@
+# AWS::SQS::Queue: deploy-time permissions (registry handlers + overlay), IAM module (README.md).
+type: AWS::SQS::Queue
+doc: https://docs.aws.amazon.com/AWSCloudFormation/latest/TemplateReference/aws-resource-sqs-queue.html
+registry: {schema_sha256: 6cc5a80ebe846019ec866d3f499788c48090352e834e308ec6bcf39523051784, time_created: '2021-05-05T19:06:09.022000+00:00',
+  fetched: '2026-11-11'}
+deploy:
+  create: ['sqs:CreateQueue', 'sqs:GetQueueAttributes', 'sqs:GetQueueUrl', 'sqs:ListQueueTags', 'sqs:TagQueue']
+  read: ['sqs:GetQueueAttributes', 'sqs:ListQueueTags']
+  update: ['sqs:GetQueueAttributes', 'sqs:ListQueueTags', 'sqs:SetQueueAttributes', 'sqs:TagQueue', 'sqs:UntagQueue']
+  delete: ['sqs:DeleteQueue', 'sqs:GetQueueAttributes']
+  list: ['sqs:ListQueues']

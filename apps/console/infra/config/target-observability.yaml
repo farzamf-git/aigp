@@ -1,0 +1,93 @@
+# The e2e observability mandate (owner rule, 14 Nov 2026): logs and traces cover every hop of a conversation,
+# including what was sent back to the user, for every AgentCore Gateway target type. One entry per target type.
+# A use case's targets follow their type's entry with the established keys and identities; making the kit comply is
+# the developer's job. Build refuses a kit that does not (use_case_kit.py preflight, DR21 check "observability", one
+# refusal code per rule: preflight-modes.yaml use_case_onboarding). Execution emits its own part (the interceptor's
+# aigp.call and aigp.call.response join lines, "Try the agent"'s answer line). np_acceptance.py e2e-trace proves it live.
+schema_version: aigp.target-observability.v1
+# The established keys every hop joins on. No PII beyond these pseudonymous IDs in AIGP's own lines.
+keys:
+  session.id: the conversation; also the policy session, the Runtime session and the Memory session
+  enduser.id: the verified user (Cognito sub), set by the interceptor
+  aigp.client.id: the verified client, set by the interceptor
+  aigp.job.id: the caller's job, optional, never used to allow anything
+  trace_id: the W3C trace (traceparent)
+  request_id: the Gateway request ID
+# Execution's own part, the same for every target type (shared_gateway.py).
+execution:
+  request: aigp.call (session.id, enduser.id, trace_id, request_id, reservations, amounts)
+  response: aigp.call.response (outcome, status, response_bytes, settled_amount, session.id, trace_id, request_id)
+  body: the response body stays in the Gateway's vended APPLICATION_LOGS, masked (shared-services.yaml GatewayLogGroup)
+# Prompt-log masking (T-obs-2, decision S5): the managed data identifiers the Control masking route
+# (POST /v1/control/log-masking) audits and masks on the platform's prompt log groups. The templates set no policy.
+masking:
+  log_groups: [/aigp/platform/bedrock/model-invocations]
+  identifiers:
+    - arn:aws:dataprotection::aws:data-identifier/EmailAddress
+    - arn:aws:dataprotection::aws:data-identifier/Name
+    - arn:aws:dataprotection::aws:data-identifier/Address
+# Rules the preflight checks (rule -> refusal code). A target type's `requires` names them.
+rules:
+  envelope_headers: target_envelope_headers_missing
+  runtime_envelope_headers: runtime_envelope_headers_missing
+  aigp_argument: lambda_tool_aigp_missing
+  runtime_log_delivery: runtime_log_delivery_missing
+  runtime_trace_delivery: runtime_trace_delivery_missing
+  # T-obs-4: not a target type; every kit Memory (AWS::BedrockAgentCore::Memory) delivers APPLICATION_LOGS to a kit log group.
+  memory_log_delivery: memory_log_delivery_missing
+  lambda_active_tracing: lambda_tracing_missing
+  lambda_log_group: lambda_log_group_missing
+  log_retention: log_retention_missing
+  log_masking: log_masking_missing
+# Target types, matched in order on GatewayTarget TargetConfiguration (dotted key path); the first match wins. A kit
+# target that matches none is refused (target_type_unmapped): a new type needs its entry here first.
+targets:
+  - type: runtime
+    match: Http.AgentcoreRuntime
+    protocols: [HTTP, MCP, A2A]
+    carrier: allowlisted envelope headers (ENVELOPE_HEADERS) on the target's MetadataConfiguration and the Runtime's RequestHeaderConfiguration
+    delivery: the Runtime's vended APPLICATION_LOGS (log group on the use-case key, retention, masking) and TRACES (X-Ray) delivery
+    requires: [envelope_headers, runtime_envelope_headers, runtime_log_delivery, runtime_trace_delivery, log_retention, log_masking]
+    response: the agent's answer on its Runtime span and APPLICATION_LOGS with session.id, enduser.id, aigp.client.id, trace_id
+  - type: lambda
+    match: Mcp.Lambda
+    carrier: an optional `_aigp` object in the tool arguments (user, client, session, job, trace), set by the interceptor
+    delivery: Active tracing and a kit log group (LoggingConfig.LogGroup) with retention and masking
+    requires: [aigp_argument, lambda_active_tracing, lambda_log_group, log_retention, log_masking]
+    response: one JSON line per call with the `_aigp` keys, session.id and trace_id (no argument values), and the result size
+  - type: openapi
+    match: Mcp.OpenApiSchema
+    carrier: allowlisted envelope headers on the target's MetadataConfiguration
+    delivery: the Gateway's vended logs and traces (Execution); the API's own access log keyed by trace_id
+    requires: [envelope_headers]
+    response: the API's access log line with trace_id and the HTTP status
+  - type: mcp_server
+    match: Mcp.McpServer
+    carrier: allowlisted envelope headers on the target's MetadataConfiguration
+    delivery: the Gateway's vended logs and traces (Execution); the server's own log keyed by trace_id
+    requires: [envelope_headers]
+    response: the server's tool-result log line with trace_id and Mcp-Session-Id
+  - type: api_gateway
+    match: Mcp.ApiGateway
+    carrier: allowlisted envelope headers on the target's MetadataConfiguration
+    delivery: the Gateway's vended logs and traces (Execution); the stage's access log keyed by trace_id
+    requires: [envelope_headers]
+    response: the stage's access log line with trace_id and the status
+  - type: smithy
+    match: Mcp.SmithyModel
+    carrier: none; joined through the Gateway request_id (AWS APIs take no custom headers)
+    delivery: the Gateway's vended logs and traces (Execution); CloudTrail for the AWS call
+    requires: []
+    response: the Gateway's response record (aigp.call.response) by request_id
+  - type: http_passthrough
+    match: Http
+    carrier: allowlisted envelope headers on the target's MetadataConfiguration
+    delivery: the Gateway's vended logs and traces (Execution); the endpoint's own log keyed by trace_id
+    requires: [envelope_headers]
+    response: the endpoint's response log line with trace_id and the status
+  - type: inference
+    match: Inference
+    carrier: requestMetadata {aigp_session, aigp_trace, aigp_job} on every model call (the agent's job)
+    delivery: Bedrock model invocation logging (bedrock-invocation-logging.yaml) and the interceptor ledger
+    requires: []
+    response: the invocation log's output token count and the interceptor's aigp.call.response settled amount

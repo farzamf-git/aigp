@@ -1,0 +1,151 @@
+AWSTemplateFormatVersion: "2010-09-09"
+Description: AIGP dedicated Gateway execution authority; closed short-lived bootstrap then exact ARN pinning.
+Parameters:
+  PermissionsBoundaryArn:
+    Type: String
+    Default: ""
+    AllowedPattern: "^$|^arn:aws:iam::[0-9]{12}:policy/[A-Za-z0-9+=,.@_/-]+$"
+    Description: Permissions boundary for every role in this stack; np sets aigp-np-boundary (plan X-2, G16).
+  Stage:
+    Type: String
+    Default: pinned
+    AllowedValues: [bootstrap, pinned, final]
+  GatewayName:
+    Type: String
+    Default: aigp-shared-gateway
+    MaxLength: 48
+    AllowedPattern: "^[a-z0-9]+(-[a-z0-9]+)*$"
+  ExactGatewayArn:
+    Type: String
+    Default: ""
+    AllowedPattern: "^$|^arn:aws:bedrock-agentcore:[a-z0-9-]+:[0-9]{12}:gateway/[a-z0-9-]+$"
+  PolicyEngineArn:
+    Type: String
+    AllowedPattern: "^arn:aws:bedrock-agentcore:[a-z0-9-]+:[0-9]{12}:policy-engine/[A-Za-z0-9_-]+$"
+  NextPolicyEngineName:
+    Type: String
+    Default: ""
+    AllowedPattern: "^$|^[A-Za-z][A-Za-z0-9_]{0,47}$"
+    Description: Engine switch only (np 15 Nov, stuck temporal state); empty grants no second engine.
+  PlatformEncryptionKeyArn:
+    Type: String
+    AllowedPattern: "^arn:aws:kms:[a-z0-9-]+:[0-9]{12}:key/[a-f0-9-]{36}$"
+  BootstrapReceiptDigest:
+    Type: String
+    Default: ""
+    AllowedPattern: "^$|^sha256:[a-f0-9]{64}$"
+  BootstrapExpiresAt:
+    Type: String
+    Default: ""
+    AllowedPattern: "^$|^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z$"
+  # DR35: the unqualified interceptor functions (interceptor stack Request/ResponseFunctionArn). Final grants their
+  # versions (<function>:*), so a code roll never updates this role; the Gateway foundation pins the exact version.
+  RequestInterceptorLambdaArn:
+    Type: String
+    Default: ""
+    AllowedPattern: "^$|^arn:aws:lambda:[a-z0-9-]+:[0-9]{12}:function:[A-Za-z0-9_-]+$"
+  ResponseInterceptorLambdaArn:
+    Type: String
+    Default: ""
+    AllowedPattern: "^$|^arn:aws:lambda:[a-z0-9-]+:[0-9]{12}:function:[A-Za-z0-9_-]+$"
+  # The identity stack's Gateway runtime credential provider (shared-identity.yaml GatewayRuntimeCredentialProvider):
+  # the OAUTH CLIENT_CREDENTIALS provider of the Gateway's AgentCore Runtime targets. Empty: no OAUTH target.
+  RuntimeTargetCredentialProviderArn:
+    Type: String
+    Default: ""
+    AllowedPattern: "^$|^arn:aws:bedrock-agentcore:[a-z0-9-]+:[0-9]{12}:token-vault/default/oauth2credentialprovider/[A-Za-z0-9_-]+$"
+Conditions:
+  HasPermissionsBoundary: !Not [!Equals [!Ref PermissionsBoundaryArn, ""]]
+  Bootstrap: !Equals [!Ref Stage, bootstrap]
+  Pinned: !Not [!Equals [!Ref Stage, bootstrap]]
+  Final: !Equals [!Ref Stage, final]
+  # Only Final can set it (ClosedBootstrap and NoInvocationBeforeFinal assert it empty before).
+  RuntimeTargetOauth: !Not [!Equals [!Ref RuntimeTargetCredentialProviderArn, ""]]
+  HasNextPolicyEngine: !Not [!Equals [!Ref NextPolicyEngineName, ""]]
+Rules:
+  ClosedBootstrap:
+    RuleCondition: !Equals [!Ref Stage, bootstrap]
+    Assertions:
+      - Assert: !Not [!Equals [!Ref BootstrapReceiptDigest, ""]]
+        AssertDescription: A reviewed account/region/name/policy-engine zero-target zero-permit receipt is required.
+      - Assert: !Not [!Equals [!Ref BootstrapExpiresAt, ""]]
+        AssertDescription: Bootstrap trust requires a bounded UTC expiration; operator preflight limits this to 15 minutes.
+      - Assert: !Equals [!Ref ExactGatewayArn, ""]
+        AssertDescription: Bootstrap is only for discovering the first native Gateway ARN.
+      - Assert: !And [!Equals [!Ref RequestInterceptorLambdaArn, ""], !Equals [!Ref ResponseInterceptorLambdaArn, ""]]
+        AssertDescription: Bootstrap grants no Lambda effects.
+      - Assert: !Equals [!Ref RuntimeTargetCredentialProviderArn, ""]
+        AssertDescription: Bootstrap grants no outbound token.
+  ExactPinRequired:
+    RuleCondition: !Not [!Equals [!Ref Stage, bootstrap]]
+    Assertions:
+      - Assert: !Not [!Equals [!Ref ExactGatewayArn, ""]]
+        AssertDescription: Pinned/final execution trusts only the independently observed exact native Gateway ARN.
+  NoInvocationBeforeFinal:
+    RuleCondition: !Equals [!Ref Stage, pinned]
+    Assertions:
+      - Assert: !And [!Equals [!Ref RequestInterceptorLambdaArn, ""], !Equals [!Ref ResponseInterceptorLambdaArn, ""]]
+        AssertDescription: Exact pinning alone grants no interceptor invocation.
+      - Assert: !Equals [!Ref RuntimeTargetCredentialProviderArn, ""]
+        AssertDescription: Exact pinning alone grants no outbound token.
+  QualifiedFinalInterceptors:
+    RuleCondition: !Equals [!Ref Stage, final]
+    Assertions:
+      - Assert: !Not [!Equals [!Ref RequestInterceptorLambdaArn, ""]]
+        AssertDescription: Final requires the REQUEST interceptor function (its versions only).
+      - Assert: !Not [!Equals [!Ref ResponseInterceptorLambdaArn, ""]]
+        AssertDescription: Final requires the RESPONSE interceptor function (its versions only).
+Resources:
+  GatewayExecutionRole:
+    Type: AWS::IAM::Role
+    DeletionPolicy: Retain
+    UpdateReplacePolicy: Retain
+    Properties:
+      PermissionsBoundary: !If [HasPermissionsBoundary, !Ref PermissionsBoundaryArn, !Ref "AWS::NoValue"]
+      MaxSessionDuration: 3600
+      AssumeRolePolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Effect: Allow
+            Principal: {Service: bedrock-agentcore.amazonaws.com}
+            Action: sts:AssumeRole
+            Condition: !If
+              - Bootstrap
+              - StringEquals: {"aws:SourceAccount": !Ref "AWS::AccountId"}
+                ArnLike:
+                  aws:SourceArn: !Sub "arn:${AWS::Partition}:bedrock-agentcore:${AWS::Region}:${AWS::AccountId}:gateway/${GatewayName}-*"
+                DateLessThan: {"aws:CurrentTime": !Ref BootstrapExpiresAt}
+              - StringEquals: {"aws:SourceAccount": !Ref "AWS::AccountId"}
+                ArnEquals: {"aws:SourceArn": !Ref ExactGatewayArn}
+      Policies:
+        - PolicyName: reviewed-gateway-execution
+        - PolicyName: reviewed-gateway-execution-denies
+          PolicyDocument:
+            Version: "2012-10-17"
+            Statement:
+              - !If
+                - Bootstrap
+                - Sid: BootstrapCannotInvokeEffects
+                  Effect: Deny
+                  Action: [lambda:InvokeFunction, execute-api:Invoke, bedrock:InvokeModel, bedrock:InvokeModelWithResponseStream, sts:AssumeRole, secretsmanager:GetSecretValue, dynamodb:PutItem, dynamodb:UpdateItem, dynamodb:DeleteItem]
+                  Resource: "*"
+                - !Ref "AWS::NoValue"
+              # Last, so the guard's statement positions hold: the user identity comes from the inbound JWT only,
+              # never from a caller-asserted user ID.
+              - Sid: NoInvokeForUser
+                Effect: Deny
+                Action: [bedrock-agentcore:InvokeAgentRuntimeForUser]
+                Resource: "*"
+      Tags:
+        - {Key: aigp:system, Value: aigp}
+        - {Key: aigp:component, Value: gateway-execution-role}
+        - {Key: aigp:asset-group, Value: shared}
+        - {Key: aigp:gateway-stage, Value: !Ref Stage}
+        - {Key: aigp:bootstrap-receipt, Value: !Ref BootstrapReceiptDigest}
+Outputs:
+  GatewayExecutionRoleArn:
+    Value: !GetAtt GatewayExecutionRole.Arn
+  Stage:
+    Value: !Ref Stage
+  BootstrapReceiptDigest:
+    Value: !Ref BootstrapReceiptDigest

@@ -1,0 +1,17 @@
+# AWS::CloudTrail::Trail: deploy-time permissions (registry handlers + overlay), IAM module (README.md).
+type: AWS::CloudTrail::Trail
+doc: https://docs.aws.amazon.com/AWSCloudFormation/latest/TemplateReference/aws-resource-cloudtrail-trail.html
+registry: {schema_sha256: dfd4e940bdd7cb65a832ccf9e881232169ebb5e2348ff60c6ea5b962127a18f8, time_created: '2019-10-28T22:29:30.952000+00:00',
+  fetched: '2026-11-14'}
+deploy:
+  create: ['CloudTrail:AddTags', 'CloudTrail:CreateTrail', 'CloudTrail:PutEventConfiguration', 'CloudTrail:PutEventSelectors',
+    'CloudTrail:PutInsightSelectors', 'CloudTrail:StartLogging', 'iam:CreateServiceLinkedRole', 'iam:GetRole', 'iam:PassRole',
+    'organizations:DescribeOrganization', 'organizations:ListAWSServiceAccessForOrganization']
+  read: ['CloudTrail:DescribeTrails', 'CloudTrail:GetEventConfiguration', 'CloudTrail:GetEventSelectors', 'CloudTrail:GetInsightSelectors',
+    'CloudTrail:GetTrail', 'CloudTrail:GetTrailStatus', 'CloudTrail:ListTags']
+  update: ['CloudTrail:AddTags', 'CloudTrail:DescribeTrails', 'CloudTrail:GetTrail', 'CloudTrail:PutEventConfiguration', 'CloudTrail:PutEventSelectors',
+    'CloudTrail:PutInsightSelectors', 'CloudTrail:RemoveTags', 'CloudTrail:StartLogging', 'CloudTrail:StopLogging', 'CloudTrail:UpdateTrail',
+    'iam:CreateServiceLinkedRole', 'iam:GetRole', 'iam:PassRole', 'organizations:DescribeOrganization', 'organizations:ListAWSServiceAccessForOrganization']
+  delete: ['CloudTrail:DeleteTrail']
+  list: ['CloudTrail:DescribeTrails', 'CloudTrail:GetEventSelectors', 'CloudTrail:GetInsightSelectors', 'CloudTrail:GetTrail',
+    'CloudTrail:GetTrailStatus', 'CloudTrail:ListTags', 'CloudTrail:ListTrails']

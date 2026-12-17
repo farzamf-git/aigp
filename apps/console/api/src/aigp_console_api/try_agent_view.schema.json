@@ -1,0 +1,37 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "aigp:try-agent-view",
+  "title": "POST /v1/build/try-agent 200 response (try_agent_routes.TryAgentView)",
+  "description": "A Gateway error passes through unchanged (not this shape). On 200, answer is the agent's own body as a JSON string; a Gateway refusal of the agent's model call is inside it (#403).",
+  "type": "object",
+  "required": ["use_case_ref", "status_code", "answer"],
+  "additionalProperties": false,
+  "properties": {
+    "use_case_ref": {"type": "string"},
+    "status_code": {"type": "integer"},
+    "answer": {
+      "type": "string",
+      "contentMediaType": "application/json",
+      "contentSchema": {"$ref": "#/$defs/agent_body"}
+    },
+    "request_id": {"type": ["string", "null"]},
+    "session_id": {"type": ["string", "null"]}
+  },
+  "$defs": {
+    "agent_body": {
+      "description": "The onboarding agent's reply (onboarding-agent agent.py ask): an answer, or the platform refusal unchanged.",
+      "type": "object",
+      "additionalProperties": false,
+      "oneOf": [{"required": ["answer", "citations", "request_id"]}, {"required": ["refusal", "error_type", "request_id"]}],
+      "properties": {
+        "answer": {"type": "string"},
+        "citations": {"type": "array", "items": {"type": "string"}},
+        "fact": {"type": ["string", "null"]},
+        "prompt_version": {"type": "string"},
+        "request_id": {"type": "string"},
+        "refusal": {"type": "string"},
+        "error_type": {"type": "string"}
+      }
+    }
+  }
+}

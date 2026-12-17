@@ -1,0 +1,37 @@
+# Which KMS key a template parameter passes in, so IAM-side kms:* statements resolve to a matrix key
+# (docs/aigp-iam-kms-model.md). Keys created in a template resolve by logical id (<template>.<LogicalId>).
+# external:<Key> collects the rows of every external/*.yaml file with that key. null = a key with no matrix
+# file yet; each use is a finding in iam-catalog/findings-baseline.yaml until the key gets rows.
+parameters:
+  PlatformEncryptionKeyArn: external:PlatformEncryptionKey
+  PlatformEncryptionKeyId: external:PlatformEncryptionKey
+  GatewayPolicyEngineKeyArn: external:PlatformEncryptionKey
+  NpGatewayKeyArn: np-gateway-key.GatewayKey
+  KitKeyArn: console.ConsoleCandidateKey
+  ConsoleKeyArn: console.ConsoleKey  # hookup-flow.yaml: the Console state table's key
+  # The one use-case key (owner rule, prod option A): created by use-case-key.yaml, passed into every stage stack.
+  UseCaseKeyArn: use-case-key.UseCaseKey
+  ConsoleKeyArn: console.ConsoleKey  # shared-interceptors.yaml: the approved configuration and client tables (T8.11)
+  MaterialKmsKeyArn: null
+  SourceBucketKeyArn: null
+  ReleaseSigningKeyArn: external:ReleaseSigningKey
+  SharedGatewayKeyArn: null
+  RulesKeyArn: null
+  # np: the hook-up table key is the platform key (T9.9); matches the EXE-1 row on console.ConsoleKey.
+  HookupTableKeyArn: console.ConsoleKey
+  # np: the stage registries' key is the np Gateway key (agent-registry.yaml PlatformEncryptionKeyArn); registry rows there.
+  StageRegistryKeyArn: np-gateway-key.GatewayKey
+# A key class bound by tag, for statements whose key ARN cannot exist before the create (CreateKey, and the
+# CloudFormation roles that create and then administer the key): Resource "*" or key/* resolves to the key's
+# matrix only when the statement's StringEquals binds aws:ResourceTag/ or aws:RequestTag/ to this tag (KMS-4).
+# A tag that several keys of one template share binds all of them; each key needs the role's row.
+tags:
+  aigp:component=use-case-key: use-case-key.UseCaseKey
+  # host.py stack tags on aigp-np-console (aigp:capability=console); the live-check role creates these keys.
+  aigp:capability=console: [console.ConsoleKey, console.ConsoleApprovalKey, console.ConsoleCandidateKey,
+                            console.ControlBundleSigningKey]
+# AWS managed keys: AWS owns their key policies, so they have no matrix file. A statement bound to them by
+# ForAnyValue:StringLike kms:ResourceAliases on this pattern is outside the matrix by design (KMS-4).
+aws_managed_aliases: alias/aws/*
+# KMS actions with no resource type (Resource "*" is the only form); they name no key.
+resourceless_actions: [kms:ListAliases, kms:ListKeys]

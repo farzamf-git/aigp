@@ -1,0 +1,6 @@
+# Playwright isVisible()-in-a-condition ratchet (plan X-1). Counts may only go down.
+[files]
+"apps/console/web/e2e/all-controls.spec.ts" = 4
+"apps/console/web/e2e/control-configuration.spec.ts" = 2
+"apps/console/web/e2e/enterprise.spec.ts" = 5
+"apps/console/web/hosted-e2e/ui.spec.ts" = 3

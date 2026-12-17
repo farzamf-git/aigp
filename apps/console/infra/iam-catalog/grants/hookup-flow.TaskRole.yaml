@@ -1,0 +1,148 @@
+# TaskRole grants (hookup-flow.yaml), rendered by tools/iam_render.py when host.py plans the stack (T3.5). Owners as
+# in console.ConsoleApiRole.yaml: actions from the IAM catalog, Sid, Resource, Condition and If here; KMS
+# statements from their kms-access-matrix row (KeyRow). Trust policy and boundary stay in the template.
+role: hookup-flow.TaskRole
+policies:
+  HookupTask:
+    - Sid: ApprovalsLeasesBindings
+      Requirement: harness.console.state
+      Action: [dynamodb:GetItem, dynamodb:PutItem, dynamodb:DeleteItem]
+      Resource: !GetAtt HookupTable.Arn
+    - Sid: TableKey
+      Requirement: harness.config.kms-use
+      KeyRow: external/platform-encryption-hookup
+      Resource: !Ref PlatformEncryptionKeyArn
+    - Sid: UseCaseRecords  # T8.5: the stage service roles from the approved records (hookup_lambda.RecordStageRoles)
+      Requirement: harness.console.state
+      Action: dynamodb:Query
+      Resource: !Sub "arn:${AWS::Partition}:dynamodb:${AWS::Region}:${AWS::AccountId}:table/${ConsoleStateTableName}"
+      Condition:
+        ForAllValues:StringEquals:
+          dynamodb:LeadingKeys: [use_cases]
+    - Sid: HubHead  # T10.4: the hub head whose edition holds the switches (control_bundle_outbox.committed_hub_head)
+      Requirement: harness.console.state
+      Action: dynamodb:GetItem
+      Resource: !Sub "arn:${AWS::Partition}:dynamodb:${AWS::Region}:${AWS::AccountId}:table/${ConsoleStateTableName}"
+      Condition:
+        ForAllValues:StringEquals:
+          dynamodb:LeadingKeys: [control-bundle-head]
+    - Sid: HubBundleObjects  # T10.4: the bundle the head pins; SSE-S3 (console.yaml ControlBundleBucket), no key grant
+      Requirement: harness.console.state
+      Action: s3:GetObject
+      Resource: !Sub "arn:${AWS::Partition}:s3:::${ControlBundleBucketName}/control-bundles/*"
+    - Sid: UseCaseRecordsKey
+      Requirement: harness.config.kms-use
+      KeyRow: console.ConsoleKey
+      Resource: !Ref ConsoleKeyArn
+    - Sid: PinnedKitObjects
+      Requirement: harness.console.state
+      Action: s3:GetObjectVersion
+      Resource: !Sub "arn:${AWS::Partition}:s3:::${KitBucket}/*"
+      Condition:
+        StringEquals:
+          s3:ResourceAccount: !Ref AWS::AccountId
+    - Sid: VerifyKitSignature
+      Requirement: harness.packages.promote-release
+      KeyRow: console.ConsoleCandidateKey
+      Resource: !Ref KitKeyArn
+    - Sid: SpokeMcpTargets
+      Requirement: aigp.execution.task-role.hookup-task
+      Action: bedrock-agentcore:CreateGatewayTarget
+      Resource: !Sub "arn:${AWS::Partition}:bedrock-agentcore:${AWS::Region}:${AWS::AccountId}:gateway/${GatewayId}"
+    - Sid: ModelRouteTargetRemoval  # T10.12: the model route's removal, from its receipt
+      Requirement: aigp.execution.task-role.hookup-task
+      Action: bedrock-agentcore:DeleteGatewayTarget
+      Resource:
+        - !Sub "arn:${AWS::Partition}:bedrock-agentcore:${AWS::Region}:${AWS::AccountId}:gateway/${GatewayId}"
+        - !Sub "arn:${AWS::Partition}:bedrock-agentcore:${AWS::Region}:${AWS::AccountId}:gateway/${GatewayId}/*"
+    - Sid: OwnedGatewayRateLimits  # CTL-7, T10.7: owned entries merged under a lease, never BatchPut (it replaces every limit)
+      Requirement: harness.policies.materialize
+      Action:
+        - bedrock-agentcore:CreateGatewayRateLimit
+        - bedrock-agentcore:UpdateGatewayRateLimit
+        - bedrock-agentcore:GetGatewayRateLimit
+        - bedrock-agentcore:ListGatewayRateLimits
+      Resource:
+        - !Sub "arn:${AWS::Partition}:bedrock-agentcore:${AWS::Region}:${AWS::AccountId}:gateway/${GatewayId}"
+        - !Sub "arn:${AWS::Partition}:bedrock-agentcore:${AWS::Region}:${AWS::AccountId}:gateway/${GatewayId}/*"
+    - Sid: PublishedGatewayClients  # T10.7: a record's gateway_client_from_ssm, read by RateLimitFunction
+      Requirement: aigp.execution.task-role.hookup-task  # np.toml ssm_prefix spelled out: a ${Prefix} token cannot show the ARN gate its leading /
+      Action: ssm:GetParameter
+      Resource: !Sub "arn:${AWS::Partition}:ssm:${AWS::Region}:${AWS::AccountId}:parameter/aigp/np/*"
+    - Sid: OrphanedLeaseHolder  # AcquireLease reads the run that left a lease (no ARN: TaskRole precedes HookupFlow)
+      Requirement: aigp.execution.task-role.hookup-task
+      Action: states:DescribeExecution
+      Resource: !Sub "arn:${AWS::Partition}:states:${AWS::Region}:${AWS::AccountId}:execution:HookupFlow-*:*"
+    - Sid: OrphanedLeaseStack
+      Requirement: aigp.execution.task-role.hookup-task
+      Action: cloudformation:DescribeStacks
+      Resource: !Sub "arn:${AWS::Partition}:cloudformation:${AWS::Region}:${AWS::AccountId}:stack/aigp-hookup-*/*"
+    - Sid: FailedStackEvidence  # cleanup, receipt and doctor read the hook-up's own stacks only
+      Requirement: aigp.execution.task-role.hookup-task
+      Action: [cloudformation:ListStackResources, cloudformation:DescribeStackEvents]
+      Resource: !Sub "arn:${AWS::Partition}:cloudformation:${AWS::Region}:${AWS::AccountId}:stack/aigp-hookup-*/*"
+    - Sid: AsyncResourceStates  # Cloud Control GetResource has no resource-level permission
+      Requirement: aigp.execution.task-role.hookup-task
+      Action: cloudformation:GetResource
+      Resource: "*"
+    - Sid: GatewayTargetStates  # Cloud Control's read handler, and the doctor's model-target check
+      Requirement: aigp.execution.task-role.hookup-task
+      Action: bedrock-agentcore:GetGatewayTarget
+      Resource:
+        - !Sub "arn:${AWS::Partition}:bedrock-agentcore:${AWS::Region}:${AWS::AccountId}:gateway/${GatewayId}"
+        - !Sub "arn:${AWS::Partition}:bedrock-agentcore:${AWS::Region}:${AWS::AccountId}:gateway/${GatewayId}/*"
+    # S3: the use case and ResourcePrefix of each stage role are its own tags (hookup_lambda.stage_service_roles).
+    - Sid: ReadTheStageServiceRoleTags
+      Requirement: aigp.execution.task-role.hookup-task
+      Action: iam:ListRoleTags
+      Resource: !Sub "arn:${AWS::Partition}:iam::${AWS::AccountId}:role/aigp-np-stage-*"
+    - Sid: StageRoleCloudTrail  # LookupEvents has no resource-level permission
+      Requirement: aigp.execution.task-role.hookup-task
+      Action: cloudtrail:LookupEvents
+      Resource: "*"
+    - Sid: DoctorReads
+      Requirement: aigp.execution.task-role.hookup-task
+      Action: [bedrock-agentcore:GetAgentRuntime, bedrock-agentcore:GetMemory]
+      Resource:
+        - !Sub "arn:${AWS::Partition}:bedrock-agentcore:${AWS::Region}:${AWS::AccountId}:runtime/*"
+        - !Sub "arn:${AWS::Partition}:bedrock-agentcore:${AWS::Region}:${AWS::AccountId}:memory/*"
+    - Sid: DoctorMemoryEvent  # one event written, read back and deleted per successful run
+      Requirement: aigp.execution.task-role.hookup-task
+      Action: [bedrock-agentcore:CreateEvent, bedrock-agentcore:GetEvent, bedrock-agentcore:DeleteEvent]
+      Resource: !Sub "arn:${AWS::Partition}:bedrock-agentcore:${AWS::Region}:${AWS::AccountId}:memory/*"
+    - Sid: DoctorMemoryKey  # the Memory's encryption key, only through AgentCore
+      Requirement: harness.config.kms-use
+      KeyRow: use-case-key.UseCaseKey  # T8.11: every use-case key by its tags (matrix row conditions)
+      Resource: !Sub "arn:${AWS::Partition}:kms:${AWS::Region}:${AWS::AccountId}:key/*"
+    - Sid: UseCaseKeyTags  # the key rule reads the kit key's aigp:use-case-ref (decision 14, no hub key list)
+      Requirement: aigp.execution.task-role.hookup-task
+      KeyRow: use-case-key.UseCaseKey  # use-case keys only, by their tags (matrix row conditions)
+      Resource: !Sub "arn:${AWS::Partition}:kms:${AWS::Region}:${AWS::AccountId}:key/*"
+    - Sid: DoctorKnowledgeBaseQuery
+      Requirement: aigp.execution.task-role.hookup-task
+      Action: bedrock:Retrieve
+      Resource: !Sub "arn:${AWS::Partition}:bedrock:${AWS::Region}:${AWS::AccountId}:knowledge-base/*"
+    - Sid: KnowledgeBaseIngestion  # Ingest starts one job per attempt; the doctor reads the latest
+      Requirement: aigp.execution.task-role.hookup-task  # and counts the indexed documents against the kit's docs manifest (DR26)
+      Action: [bedrock:StartIngestionJob, bedrock:GetIngestionJob, bedrock:ListIngestionJobs,
+               bedrock:ListKnowledgeBaseDocuments]
+      Resource: !Sub "arn:${AWS::Partition}:bedrock:${AWS::Region}:${AWS::AccountId}:knowledge-base/*"
+    - Sid: OwnLogStreams
+      Requirement: harness.observability.emit
+      Action: [logs:CreateLogStream, logs:PutLogEvents]
+      Resource: !GetAtt TaskLog.Arn
+  StageRegistryRecordsPolicy:
+    - Sid: StageRegistryRecords
+      Requirement: aigp.execution.task-role.stage-registry-records
+      Action: agent-registry:GetRegistryRecord
+      Resource: !Split [",", !Sub ["${Arns}/record/*", {Arns: !Join ["/record/*,", !Ref StageRegistryArns]}]]
+    - Sid: StageRegistryTags
+      Requirement: aigp.execution.task-role.stage-registry-records
+      Action: agent-registry:ListTagsForResource
+      Resource: !Ref StageRegistryArns
+    # GetRegistryRecord decrypts the record descriptors with the caller's credentials (FAS).
+    # kms-access-matrix np-gateway-key.GatewayKey.yaml TaskRole registry row.
+    - Sid: StageRegistryKey
+      Requirement: harness.config.kms-use
+      KeyRow: np-gateway-key.GatewayKey
+      Resource: !Ref StageRegistryKeyArn

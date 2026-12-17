@@ -1,0 +1,179 @@
+# Key actions per CloudFormation resource type (KMS module): what a deploying principal does on a key while
+# CloudFormation runs the type's handlers. ``registry``: the kms:* actions of the registry handler permissions
+# (aws cloudformation describe-type; written only by apps/console/infra/tools/permissions.py refresh --write);
+# ``overlay``: key actions the registry does not list, each with its evidence. The rows of this matrix that list
+# ``consumes:`` derive their operations from here (tests/unit/test_deploy_coverage.py). Non-key deploy-time
+# permissions live in the IAM module (blueprints/delivery/iam/manifests/deploy-time/).
+# ``conditions``: condition keys the type's key calls carry (encryption context), each with what the value is.
+types:
+  AWS::AppConfig::Deployment:
+    registry:
+      create: ['kms:GenerateDataKey']
+  AWS::Bedrock::DataSource:
+    registry:
+      create: ['kms:Decrypt', 'kms:GenerateDataKey']
+      update: ['kms:Decrypt', 'kms:GenerateDataKey']
+  AWS::Bedrock::Guardrail:
+    registry:
+      create: ['kms:CreateGrant', 'kms:Decrypt', 'kms:DescribeKey', 'kms:GenerateDataKey']
+      read: ['kms:Decrypt']
+      update: ['kms:CreateGrant', 'kms:Decrypt', 'kms:DescribeKey', 'kms:GenerateDataKey']
+      delete: ['kms:Decrypt', 'kms:RetireGrant']
+    overlay:
+    - handlers: [create, update]
+      actions: ['kms:CreateGrant', 'kms:Decrypt', 'kms:DescribeKey', 'kms:GenerateDataKey']
+      evidence: https://docs.aws.amazon.com/bedrock/latest/userguide/guardrails-permissions-kms.html
+  AWS::Bedrock::GuardrailVersion:
+    registry:
+      create: ['kms:CreateGrant', 'kms:Decrypt']
+      read: ['kms:Decrypt']
+      delete: ['kms:RetireGrant']
+  AWS::Bedrock::KnowledgeBase:
+    registry:
+      create: ['kms:CreateGrant', 'kms:Decrypt', 'kms:DescribeKey', 'kms:Encrypt', 'kms:GenerateDataKey', 'kms:GenerateDataKeyWithoutPlaintext',
+        'kms:RetireGrant']
+      update: ['kms:CreateGrant', 'kms:Decrypt', 'kms:DescribeKey', 'kms:Encrypt', 'kms:GenerateDataKey', 'kms:GenerateDataKeyWithoutPlaintext',
+        'kms:RetireGrant']
+  AWS::BedrockAgentCore::Gateway:
+    registry:
+      create: ['kms:CreateGrant', 'kms:Decrypt', 'kms:DescribeKey', 'kms:GenerateDataKey']
+      update: ['kms:Decrypt', 'kms:DescribeKey', 'kms:GenerateDataKey', 'kms:ListGrants']
+  AWS::BedrockAgentCore::GatewayTarget:
+    registry:
+      create: ['kms:Decrypt', 'kms:GenerateDataKey', 'kms:ListGrants']
+      update: ['kms:Decrypt', 'kms:GenerateDataKey', 'kms:ListGrants']
+      delete: ['kms:Decrypt', 'kms:GenerateDataKey', 'kms:ListGrants']
+  AWS::BedrockAgentCore::Memory:
+    registry:
+      create: ['kms:CreateGrant', 'kms:Decrypt', 'kms:DescribeKey', 'kms:GenerateDataKey', 'kms:GenerateDataKeyWithoutPlaintext',
+        'kms:ReEncryptFrom', 'kms:ReEncryptTo']
+      read: ['kms:Decrypt', 'kms:DescribeKey', 'kms:GenerateDataKey']
+      update: ['kms:Decrypt', 'kms:DescribeKey', 'kms:GenerateDataKey', 'kms:GenerateDataKeyWithoutPlaintext', 'kms:ReEncryptFrom',
+        'kms:ReEncryptTo']
+      delete: ['kms:Decrypt', 'kms:DescribeKey', 'kms:GenerateDataKey']
+    overlay:
+    - handlers: [create, update]
+      actions: ['kms:GenerateDataKeyWithoutPlaintext']
+      evidence: CloudTrail, np hook-up attempt 5 (probe stack, dev stage service role aigp-np-stage-dev-StageServiceRole-*)
+        2026-11-11T02:58:07Z kms GenerateDataKeyWithoutPlaintext AccessDenied on the use-case key, called by the deploying
+        role during CreateMemory
+    - handlers: [create, update]
+      actions: ['kms:CreateGrant', 'kms:Decrypt', 'kms:DescribeKey', 'kms:GenerateDataKey']
+      evidence: https://docs.aws.amazon.com/bedrock-agentcore/latest/devguide/storage-encryption.html (CloudTrail attempt
+        5, 02:58:07Z, Decrypt and CreateGrant dry runs by the deploying role)
+  AWS::BedrockAgentCore::PolicyEngine:
+    registry:
+      create: ['kms:CreateGrant', 'kms:Decrypt', 'kms:DescribeKey', 'kms:GenerateDataKey']
+      read: ['kms:Decrypt']
+      update: ['kms:Decrypt', 'kms:GenerateDataKey']
+      delete: ['kms:Decrypt', 'kms:GenerateDataKey']
+      list: ['kms:Decrypt']
+  AWS::BedrockAgentCore::Runtime:
+    registry:
+      create: ['kms:Decrypt']
+      update: ['kms:Decrypt']
+  AWS::Cognito::UserPool:
+    registry:
+      create: ['kms:CreateGrant', 'kms:Decrypt', 'kms:DescribeKey', 'kms:Encrypt', 'kms:GenerateDataKey', 'kms:GenerateDataKeyWithoutPlaintext',
+        'kms:ReEncryptFrom', 'kms:ReEncryptTo']
+      read: ['kms:Decrypt', 'kms:DescribeKey']
+      update: ['kms:CreateGrant', 'kms:Decrypt', 'kms:DescribeKey', 'kms:Encrypt', 'kms:GenerateDataKey', 'kms:GenerateDataKeyWithoutPlaintext',
+        'kms:ReEncryptFrom', 'kms:ReEncryptTo']
+  AWS::Cognito::UserPoolDomain:
+    registry:
+      create: ['kms:CreateGrant', 'kms:Decrypt', 'kms:DescribeKey', 'kms:Encrypt', 'kms:GenerateDataKeyWithoutPlaintext',
+        'kms:ReEncryptFrom', 'kms:ReEncryptTo']
+      read: ['kms:CreateGrant', 'kms:Decrypt', 'kms:DescribeKey', 'kms:Encrypt', 'kms:GenerateDataKeyWithoutPlaintext', 'kms:ReEncryptFrom',
+        'kms:ReEncryptTo']
+      update: ['kms:CreateGrant', 'kms:Decrypt', 'kms:DescribeKey', 'kms:Encrypt', 'kms:GenerateDataKeyWithoutPlaintext',
+        'kms:ReEncryptFrom', 'kms:ReEncryptTo']
+      delete: ['kms:CreateGrant', 'kms:Decrypt', 'kms:DescribeKey', 'kms:Encrypt', 'kms:GenerateDataKeyWithoutPlaintext',
+        'kms:ReEncryptFrom', 'kms:ReEncryptTo']
+  AWS::DynamoDB::Table:
+    registry:
+      create: ['kms:CreateGrant', 'kms:Decrypt', 'kms:DescribeKey', 'kms:Encrypt', 'kms:ListAliases', 'kms:RevokeGrant']
+      update: ['kms:CreateGrant', 'kms:DescribeKey', 'kms:ListAliases', 'kms:RevokeGrant']
+  AWS::ECR::Repository:
+    registry:
+      create: ['kms:CreateGrant', 'kms:DescribeKey', 'kms:RetireGrant']
+      update: ['kms:CreateGrant', 'kms:DescribeKey', 'kms:RetireGrant']
+      delete: ['kms:RetireGrant']
+  AWS::ECS::Cluster:
+    registry:
+      create: ['kms:DescribeKey']
+      read: ['kms:DescribeKey']
+      update: ['kms:DescribeKey']
+      delete: ['kms:DescribeKey']
+  AWS::Events::EventBus:
+    registry:
+      create: ['kms:Decrypt', 'kms:DescribeKey', 'kms:Encrypt', 'kms:GenerateDataKey', 'kms:GenerateDataKeyWithoutPlaintext',
+        'kms:ReEncrypt', 'kms:ReEncryptFrom', 'kms:ReEncryptTo']
+      update: ['kms:Decrypt', 'kms:DescribeKey', 'kms:Encrypt', 'kms:GenerateDataKey', 'kms:GenerateDataKeyWithoutPlaintext',
+        'kms:ReEncrypt', 'kms:ReEncryptFrom', 'kms:ReEncryptTo']
+  AWS::KMS::Alias:
+    registry:
+      create: ['kms:CreateAlias']
+      read: ['kms:ListAliases']
+      update: ['kms:UpdateAlias']
+      delete: ['kms:DeleteAlias']
+      list: ['kms:ListAliases']
+  AWS::KMS::Key:
+    registry:
+      create: ['kms:CreateKey', 'kms:DisableKey', 'kms:EnableKeyRotation', 'kms:PutKeyPolicy', 'kms:TagResource']
+      read: ['kms:DescribeKey', 'kms:GetKeyPolicy', 'kms:GetKeyRotationStatus', 'kms:ListResourceTags']
+      update: ['kms:DescribeKey', 'kms:DisableKey', 'kms:DisableKeyRotation', 'kms:EnableKey', 'kms:EnableKeyRotation', 'kms:ListResourceTags',
+        'kms:PutKeyPolicy', 'kms:TagResource', 'kms:UntagResource', 'kms:UpdateKeyDescription']
+      delete: ['kms:DescribeKey', 'kms:ScheduleKeyDeletion']
+      list: ['kms:DescribeKey', 'kms:ListKeys']
+  AWS::Lambda::EventSourceMapping:
+    registry:
+      create: ['kms:Decrypt', 'kms:DescribeKey', 'kms:GenerateDataKey']
+      read: ['kms:Decrypt']
+      update: ['kms:Decrypt', 'kms:DescribeKey', 'kms:GenerateDataKey']
+      delete: ['kms:Decrypt']
+  AWS::Lambda::Function:
+    registry:
+      create: ['kms:CreateGrant', 'kms:Decrypt', 'kms:DescribeKey', 'kms:Encrypt', 'kms:GenerateDataKey']
+      read: ['kms:Decrypt']
+      update: ['kms:CreateGrant', 'kms:Decrypt', 'kms:DescribeKey', 'kms:GenerateDataKey']
+  AWS::Logs::LogGroup:
+    registry: {}  # the registry handlers list no key action
+    overlay:
+    - handlers: [create, update]
+      actions: ['kms:DescribeKey']
+      evidence: CloudWatch Logs calls DescribeKey on KmsKeyId as the caller (forward access session), which the registry
+        handlers do not list; CloudTrail 2026-11-06T08:18:52Z CreateLogGroup with KmsKeyId then DescribeKey invokedBy
+        logs.amazonaws.com; https://docs.aws.amazon.com/AmazonCloudWatch/latest/logs/encrypt-log-data-kms.html
+  AWS::RDS::DBInstance:
+    registry:
+      create: ['kms:CreateGrant', 'kms:DescribeKey']
+      update: ['kms:CreateGrant', 'kms:DescribeKey']
+  AWS::S3Vectors::Index:
+    registry:
+      create: ['kms:Decrypt', 'kms:GenerateDataKey']
+  AWS::S3Vectors::VectorBucket:
+    registry:
+      create: ['kms:GenerateDataKey']
+    overlay:
+    - handlers: [create]
+      actions: ['kms:GenerateDataKey']
+      evidence: https://docs.aws.amazon.com/AmazonS3/latest/userguide/s3-vectors-data-encryption.html
+    conditions:
+      kms:EncryptionContext:aws:s3vectors:arn: the vector bucket ARN
+  AWS::StepFunctions::StateMachine:
+    registry:
+      create: ['kms:DescribeKey', 'kms:GenerateDataKey']
+      read: ['kms:Decrypt']
+      update: ['kms:DescribeKey', 'kms:GenerateDataKey']
+  AWS::BedrockAgentCore::OAuth2CredentialProvider:
+    registry:
+      create: ['kms:DescribeKey', 'kms:GetPublicKey', 'kms:Sign']
+      update: ['kms:DescribeKey', 'kms:GetPublicKey', 'kms:Sign']
+  AWS::AgentRegistry::Registry:
+    registry:
+      create: ['kms:CreateGrant', 'kms:Decrypt', 'kms:DescribeKey', 'kms:GenerateDataKey', 'kms:GenerateDataKeyWithoutPlaintext',
+        'kms:ReEncryptFrom', 'kms:ReEncryptTo']
+      read: ['kms:Decrypt']
+      update: ['kms:Decrypt', 'kms:GenerateDataKey']
+    conditions:
+      kms:EncryptionContext:aws:agent-registry:registry-arn: the registry ARN

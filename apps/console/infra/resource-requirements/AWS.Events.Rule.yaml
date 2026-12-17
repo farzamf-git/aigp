@@ -1,0 +1,2 @@
+# AWS::Events::Rule: resource requirements, non-IAM facts only (tools/resource_requirements.py, README.md).
+type: AWS::Events::Rule

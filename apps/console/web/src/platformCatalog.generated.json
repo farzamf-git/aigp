@@ -1,0 +1,1654 @@
+{
+  "schemaVersion": 1,
+  "authority": {
+    "path": "sdk/runtime/src/agentic_harness/core/capabilities.py",
+    "sha256": "51c1a37235e082f60f3be27a20cf9c5e4331219b47511ea9f9ae2d3430bfa3e6",
+    "canonicalCapabilityCount": 27
+  },
+  "entries": [
+    {
+      "name": "contracts",
+      "folder": "shared/contracts",
+      "domain": "shared",
+      "distribution": "aigp-agentic-harness",
+      "import_name": "agentic_harness.shared.contracts",
+      "package_requires": [],
+      "profile_requires": [],
+      "integrates_with": [],
+      "required": true,
+      "sourcePath": "sdk/runtime/src/agentic_harness/shared/contracts/__init__.py",
+      "blueprintPath": "blueprints/shared/contracts/README.md",
+      "certificationPath": "blueprints/shared/contracts/certification/manifest.json",
+      "declaredProbes": [
+        {
+          "id": "shared.contracts.local",
+          "title": "Contracts deterministic local behavior",
+          "phase": "local"
+        },
+        {
+          "id": "shared.contracts.architecture",
+          "title": "Contracts architecture boundaries",
+          "phase": "architecture"
+        },
+        {
+          "id": "shared.contracts.contracts",
+          "title": "Contracts public contract conformance",
+          "phase": "contracts"
+        }
+      ],
+      "providerLiveRequirements": [
+        {
+          "requirement_id": "provider-live.contracts",
+          "evidence_contract": "agentic.testing.provider-live-evidence@v1",
+          "description": "The adopting workload must prove contracts behavior against its selected live provider through content-bound certification evidence.",
+          "required": true
+        }
+      ]
+    },
+    {
+      "name": "config",
+      "folder": "shared/config",
+      "domain": "shared",
+      "distribution": "aigp-agentic-harness",
+      "import_name": "agentic_harness.shared.config",
+      "package_requires": [
+        "contracts"
+      ],
+      "profile_requires": [],
+      "integrates_with": [],
+      "required": true,
+      "sourcePath": "sdk/runtime/src/agentic_harness/shared/config/__init__.py",
+      "blueprintPath": "blueprints/shared/config/README.md",
+      "certificationPath": "blueprints/shared/config/certification/manifest.json",
+      "declaredProbes": [
+        {
+          "id": "shared.config.local",
+          "title": "Config deterministic local behavior",
+          "phase": "local"
+        },
+        {
+          "id": "shared.config.architecture",
+          "title": "Config architecture boundaries",
+          "phase": "architecture"
+        },
+        {
+          "id": "shared.config.contracts",
+          "title": "Config and Contracts integration conformance",
+          "phase": "contracts"
+        }
+      ],
+      "providerLiveRequirements": [
+        {
+          "requirement_id": "provider-live.config",
+          "evidence_contract": "agentic.testing.provider-live-evidence@v1",
+          "description": "The adopting workload must prove config behavior against its selected live provider through content-bound certification evidence.",
+          "required": true
+        }
+      ]
+    },
+    {
+      "name": "aws",
+      "folder": "shared/aws",
+      "domain": "shared",
+      "distribution": "aigp-agentic-harness",
+      "import_name": "agentic_harness.shared.aws",
+      "package_requires": [
+        "config"
+      ],
+      "profile_requires": [],
+      "integrates_with": [],
+      "required": false,
+      "sourcePath": "sdk/runtime/src/agentic_harness/shared/aws/__init__.py",
+      "blueprintPath": "blueprints/shared/aws/README.md",
+      "certificationPath": "blueprints/shared/aws/certification/manifest.json",
+      "declaredProbes": [
+        {
+          "id": "shared.aws.local",
+          "title": "AWS foundation deterministic local behavior",
+          "phase": "local"
+        },
+        {
+          "id": "shared.aws.architecture",
+          "title": "AWS foundation architecture boundaries",
+          "phase": "architecture"
+        },
+        {
+          "id": "shared.aws.contracts",
+          "title": "AWS foundation and Config integration conformance",
+          "phase": "contracts"
+        }
+      ],
+      "providerLiveRequirements": [
+        {
+          "requirement_id": "provider-live.aws",
+          "evidence_contract": "agentic.testing.provider-live-evidence@v1",
+          "description": "The adopting workload must prove aws behavior against its selected live provider through content-bound certification evidence.",
+          "required": true
+        }
+      ]
+    },
+    {
+      "name": "identity",
+      "folder": "shared/identity",
+      "domain": "shared",
+      "distribution": "aigp-agentic-harness",
+      "import_name": "agentic_harness.shared.identity",
+      "package_requires": [
+        "contracts",
+        "config"
+      ],
+      "profile_requires": [
+        "config"
+      ],
+      "integrates_with": [
+        "policies",
+        "gateway",
+        "hitl"
+      ],
+      "required": true,
+      "sourcePath": "sdk/runtime/src/agentic_harness/shared/identity/__init__.py",
+      "blueprintPath": "blueprints/shared/identity/README.md",
+      "certificationPath": "blueprints/shared/identity/certification/manifest.json",
+      "declaredProbes": [
+        {
+          "id": "shared.identity.local",
+          "title": "Identity deterministic local behavior",
+          "phase": "local"
+        },
+        {
+          "id": "shared.identity.architecture",
+          "title": "Identity architecture and trust boundaries",
+          "phase": "architecture"
+        },
+        {
+          "id": "shared.identity.contracts",
+          "title": "Identity shared-foundation contract conformance",
+          "phase": "contracts"
+        }
+      ],
+      "providerLiveRequirements": [
+        {
+          "requirement_id": "provider-live.identity",
+          "evidence_contract": "agentic.testing.provider-live-evidence@v1",
+          "description": "The adopting workload must prove identity behavior against its selected live provider through content-bound certification evidence.",
+          "required": true
+        }
+      ]
+    },
+    {
+      "name": "observability",
+      "folder": "shared/observability",
+      "domain": "shared",
+      "distribution": "aigp-agentic-harness",
+      "import_name": "agentic_harness.shared.observability",
+      "package_requires": [
+        "contracts",
+        "config"
+      ],
+      "profile_requires": [],
+      "integrates_with": [],
+      "required": true,
+      "sourcePath": "sdk/runtime/src/agentic_harness/shared/observability/__init__.py",
+      "blueprintPath": "blueprints/shared/observability/README.md",
+      "certificationPath": "blueprints/shared/observability/certification/manifest.json",
+      "declaredProbes": [
+        {
+          "id": "shared.observability.local",
+          "title": "Observability deterministic local behavior",
+          "phase": "local"
+        },
+        {
+          "id": "shared.observability.architecture",
+          "title": "Observability architecture boundaries",
+          "phase": "architecture"
+        },
+        {
+          "id": "shared.observability.contracts",
+          "title": "Observability shared-foundation contract conformance",
+          "phase": "contracts"
+        }
+      ],
+      "providerLiveRequirements": [
+        {
+          "requirement_id": "provider-live.observability",
+          "evidence_contract": "agentic.testing.provider-live-evidence@v1",
+          "description": "The adopting workload must prove observability behavior against its selected live provider through content-bound certification evidence.",
+          "required": true
+        }
+      ]
+    },
+    {
+      "name": "context",
+      "folder": "shared/context",
+      "domain": "shared",
+      "distribution": "aigp-agentic-harness",
+      "import_name": "agentic_harness.shared.context",
+      "package_requires": [
+        "contracts",
+        "config",
+        "identity",
+        "observability"
+      ],
+      "profile_requires": [],
+      "integrates_with": [
+        "cache",
+        "durable",
+        "evaluation",
+        "hitl",
+        "inference",
+        "memory",
+        "orchestration",
+        "prompts",
+        "rag",
+        "registry"
+      ],
+      "required": true,
+      "sourcePath": "sdk/runtime/src/agentic_harness/shared/context/__init__.py",
+      "blueprintPath": "blueprints/shared/context/README.md",
+      "certificationPath": "blueprints/shared/context/certification/manifest.json",
+      "declaredProbes": [
+        {
+          "id": "shared.context.local",
+          "title": "Context compilation and source acquisition deterministic local behavior",
+          "phase": "local"
+        },
+        {
+          "id": "shared.context.architecture",
+          "title": "Context compilation and source acquisition architecture boundaries",
+          "phase": "architecture"
+        },
+        {
+          "id": "shared.context.contracts",
+          "title": "Context compilation and source acquisition shared contract conformance",
+          "phase": "contracts"
+        }
+      ],
+      "providerLiveRequirements": [
+        {
+          "requirement_id": "provider-live.context",
+          "evidence_contract": "agentic.testing.provider-live-evidence@v1",
+          "description": "The adopting workload must prove source authorization, identity scope, citations, source guardrails, prompt assembly, cache revocation, and trace correlation against each selected live provider.",
+          "required": true
+        }
+      ]
+    },
+    {
+      "name": "prompts",
+      "folder": "shared/prompts",
+      "domain": "shared",
+      "distribution": "aigp-agentic-harness",
+      "import_name": "agentic_harness.shared.prompts",
+      "package_requires": [
+        "contracts",
+        "config",
+        "context"
+      ],
+      "profile_requires": [],
+      "integrates_with": [
+        "evaluation",
+        "inference",
+        "rag",
+        "registry"
+      ],
+      "required": true,
+      "sourcePath": "sdk/runtime/src/agentic_harness/shared/prompts/__init__.py",
+      "blueprintPath": "blueprints/shared/prompts/README.md",
+      "certificationPath": "blueprints/shared/prompts/certification/manifest.json",
+      "declaredProbes": [
+        {
+          "id": "shared.prompts.local",
+          "title": "Prompts deterministic local behavior",
+          "phase": "local"
+        },
+        {
+          "id": "shared.prompts.architecture",
+          "title": "Prompts architecture boundaries",
+          "phase": "architecture"
+        },
+        {
+          "id": "shared.prompts.contracts",
+          "title": "Prompts shared-foundation contract conformance",
+          "phase": "contracts"
+        }
+      ],
+      "providerLiveRequirements": [
+        {
+          "requirement_id": "provider-live.prompts",
+          "evidence_contract": "agentic.testing.provider-live-evidence@v1",
+          "description": "The adopting workload must prove prompts behavior against its selected live provider through content-bound certification evidence.",
+          "required": true
+        }
+      ]
+    },
+    {
+      "name": "policies",
+      "folder": "governance/policies",
+      "domain": "governance",
+      "distribution": "aigp-agentic-harness",
+      "import_name": "agentic_harness.governance.policies",
+      "package_requires": [
+        "contracts"
+      ],
+      "profile_requires": [
+        "identity"
+      ],
+      "integrates_with": [
+        "gateway",
+        "rag",
+        "routing"
+      ],
+      "required": false,
+      "sourcePath": "sdk/runtime/src/agentic_harness/governance/policies/__init__.py",
+      "blueprintPath": "blueprints/governance/policies/README.md",
+      "certificationPath": "blueprints/governance/policies/certification/manifest.json",
+      "declaredProbes": [
+        {
+          "id": "policies.local",
+          "title": "Policies deterministic local behavior",
+          "phase": "local"
+        },
+        {
+          "id": "policies.architecture",
+          "title": "Policies ownership and import boundaries",
+          "phase": "architecture"
+        },
+        {
+          "id": "policies.contracts",
+          "title": "Policies public contract compatibility",
+          "phase": "contracts"
+        },
+        {
+          "id": "policies.integration.contracts",
+          "title": "Policies consumes immutable contracts and evidence ports",
+          "phase": "integration"
+        },
+        {
+          "id": "policies.integration.identity",
+          "title": "Policies consumes trusted identity dimensions",
+          "phase": "integration"
+        },
+        {
+          "id": "policies.integration.observability",
+          "title": "Policies emits bounded evidence through an injected telemetry sink",
+          "phase": "integration"
+        }
+      ],
+      "providerLiveRequirements": [
+        {
+          "requirement_id": "provider-live.policies",
+          "evidence_contract": "agentic.testing.provider-live-evidence@v1",
+          "description": "The adopting workload must prove policies behavior against its selected live provider through content-bound certification evidence.",
+          "required": true
+        }
+      ]
+    },
+    {
+      "name": "guardrails",
+      "folder": "governance/guardrails",
+      "domain": "governance",
+      "distribution": "aigp-agentic-harness",
+      "import_name": "agentic_harness.governance.guardrails",
+      "package_requires": [
+        "contracts",
+        "config"
+      ],
+      "profile_requires": [
+        "observability"
+      ],
+      "integrates_with": [
+        "inference",
+        "rag",
+        "routing",
+        "deployment"
+      ],
+      "required": false,
+      "sourcePath": "sdk/runtime/src/agentic_harness/governance/guardrails/__init__.py",
+      "blueprintPath": "blueprints/governance/guardrails/README.md",
+      "certificationPath": "blueprints/governance/guardrails/certification/manifest.json",
+      "declaredProbes": [
+        {
+          "id": "guardrails.local",
+          "title": "Guardrails deterministic local behavior",
+          "phase": "local"
+        },
+        {
+          "id": "guardrails.architecture",
+          "title": "Guardrails ownership and import boundaries",
+          "phase": "architecture"
+        },
+        {
+          "id": "guardrails.contracts",
+          "title": "Guardrails public contract compatibility",
+          "phase": "contracts"
+        },
+        {
+          "id": "guardrails.integration.config",
+          "title": "Guardrails consumes reusable configuration contracts",
+          "phase": "integration"
+        },
+        {
+          "id": "guardrails.integration.contracts",
+          "title": "Guardrails consumes safety and evidence contracts",
+          "phase": "integration"
+        },
+        {
+          "id": "guardrails.integration.observability",
+          "title": "Guardrails emits content-free telemetry through an injected sink",
+          "phase": "integration"
+        }
+      ],
+      "providerLiveRequirements": [
+        {
+          "requirement_id": "provider-live.guardrails",
+          "evidence_contract": "agentic.testing.provider-live-evidence@v1",
+          "description": "The adopting workload must prove guardrails behavior against its selected live provider through content-bound certification evidence.",
+          "required": true
+        }
+      ]
+    },
+    {
+      "name": "hitl",
+      "folder": "governance/hitl",
+      "domain": "governance",
+      "distribution": "aigp-agentic-harness",
+      "import_name": "agentic_harness.governance.hitl",
+      "package_requires": [
+        "config",
+        "context"
+      ],
+      "profile_requires": [
+        "identity",
+        "observability",
+        "policies"
+      ],
+      "integrates_with": [
+        "durable"
+      ],
+      "required": false,
+      "sourcePath": "sdk/runtime/src/agentic_harness/governance/hitl/__init__.py",
+      "blueprintPath": "blueprints/governance/hitl/README.md",
+      "certificationPath": "blueprints/governance/hitl/certification/manifest.json",
+      "declaredProbes": [
+        {
+          "id": "hitl.local",
+          "title": "HITL deterministic local behavior",
+          "phase": "local"
+        },
+        {
+          "id": "hitl.architecture",
+          "title": "HITL ownership and import boundaries",
+          "phase": "architecture"
+        },
+        {
+          "id": "hitl.contracts",
+          "title": "HITL public contract compatibility",
+          "phase": "contracts"
+        },
+        {
+          "id": "hitl.integration.config",
+          "title": "HITL consumes reusable configuration contracts",
+          "phase": "integration"
+        },
+        {
+          "id": "hitl.integration.contracts",
+          "title": "HITL consumes immutable evidence contracts",
+          "phase": "integration"
+        },
+        {
+          "id": "hitl.integration.identity",
+          "title": "HITL passes trusted caller context to authorization",
+          "phase": "integration"
+        },
+        {
+          "id": "hitl.integration.policies",
+          "title": "HITL consumes resource-aware authorization decisions",
+          "phase": "integration"
+        },
+        {
+          "id": "hitl.integration.observability",
+          "title": "HITL emits content-free lifecycle evidence",
+          "phase": "integration"
+        },
+        {
+          "id": "hitl.integration.durable",
+          "title": "HITL resumes durable work through the public continuation port",
+          "phase": "integration"
+        }
+      ],
+      "providerLiveRequirements": [
+        {
+          "requirement_id": "provider-live.hitl",
+          "evidence_contract": "agentic.testing.provider-live-evidence@v1",
+          "description": "The adopter must label focused synthetic review-boundary evidence separately from any causally connected full application journey and must not promote the former into the latter.",
+          "required": true
+        }
+      ]
+    },
+    {
+      "name": "evaluation",
+      "folder": "governance/evaluation",
+      "domain": "governance",
+      "distribution": "aigp-agentic-harness",
+      "import_name": "agentic_harness.governance.evaluation",
+      "package_requires": [
+        "contracts",
+        "config"
+      ],
+      "profile_requires": [
+        "observability",
+        "prompts"
+      ],
+      "integrates_with": [
+        "ci",
+        "cd",
+        "rag",
+        "routing"
+      ],
+      "required": false,
+      "sourcePath": "sdk/runtime/src/agentic_harness/governance/evaluation/__init__.py",
+      "blueprintPath": "blueprints/governance/evaluation/README.md",
+      "certificationPath": "blueprints/governance/evaluation/certification/manifest.json",
+      "declaredProbes": [
+        {
+          "id": "evaluation.local",
+          "title": "Evaluation deterministic local behavior",
+          "phase": "local"
+        },
+        {
+          "id": "evaluation.architecture",
+          "title": "Evaluation ownership and import boundaries",
+          "phase": "architecture"
+        },
+        {
+          "id": "evaluation.contracts",
+          "title": "Evaluation public contract compatibility",
+          "phase": "contracts"
+        },
+        {
+          "id": "evaluation.integration.config",
+          "title": "Evaluation consumes reusable configuration contracts",
+          "phase": "integration"
+        },
+        {
+          "id": "evaluation.integration.contracts",
+          "title": "Evaluation consumes immutable evidence references",
+          "phase": "integration"
+        },
+        {
+          "id": "evaluation.integration.identity",
+          "title": "Evaluation consumes least-privilege identity scope",
+          "phase": "integration"
+        },
+        {
+          "id": "evaluation.integration.observability",
+          "title": "Evaluation consumes bounded lifecycle observation",
+          "phase": "integration"
+        },
+        {
+          "id": "evaluation.integration.health",
+          "title": "Evaluation publishes expiring quality health",
+          "phase": "integration"
+        },
+        {
+          "id": "evaluation.integration.finops",
+          "title": "Evaluation records bounded provider usage",
+          "phase": "integration"
+        },
+        {
+          "id": "evaluation.integration.inference",
+          "title": "Evaluation delegates model judging through Inference",
+          "phase": "integration"
+        },
+        {
+          "id": "evaluation.integration.routing",
+          "title": "Evaluation consumes normalized routing evidence",
+          "phase": "integration"
+        }
+      ],
+      "providerLiveRequirements": [
+        {
+          "requirement_id": "provider-live.evaluation",
+          "evidence_contract": "agentic.testing.provider-live-evidence@v1",
+          "description": "The adopting workload must prove evaluation behavior against its selected live provider through content-bound certification evidence.",
+          "required": true
+        }
+      ]
+    },
+    {
+      "name": "health",
+      "folder": "governance/health",
+      "domain": "governance",
+      "distribution": "aigp-agentic-harness",
+      "import_name": "agentic_harness.governance.health",
+      "package_requires": [
+        "contracts",
+        "config",
+        "observability"
+      ],
+      "profile_requires": [
+        "config",
+        "identity",
+        "registry"
+      ],
+      "integrates_with": [
+        "agentcore_runtime",
+        "rag",
+        "routing",
+        "cd"
+      ],
+      "required": false,
+      "sourcePath": "sdk/runtime/src/agentic_harness/governance/health/__init__.py",
+      "blueprintPath": "blueprints/governance/health/README.md",
+      "certificationPath": "blueprints/governance/health/certification/manifest.json",
+      "declaredProbes": [
+        {
+          "id": "health.local",
+          "title": "Health deterministic local behavior",
+          "phase": "local"
+        },
+        {
+          "id": "health.architecture",
+          "title": "Health ownership and import boundaries",
+          "phase": "architecture"
+        },
+        {
+          "id": "health.contracts",
+          "title": "Health public contract compatibility",
+          "phase": "contracts"
+        },
+        {
+          "id": "health.integration.config",
+          "title": "Health consumes reusable configuration contracts",
+          "phase": "integration"
+        },
+        {
+          "id": "health.integration.contracts",
+          "title": "Health consumes immutable references and evidence ports",
+          "phase": "integration"
+        },
+        {
+          "id": "health.integration.observability",
+          "title": "Health emits bounded events and metrics",
+          "phase": "integration"
+        },
+        {
+          "id": "health.integration.registry",
+          "title": "Health consumes stable component inventory",
+          "phase": "integration"
+        },
+        {
+          "id": "health.integration.durable",
+          "title": "Health consumes durable worker and backlog facts",
+          "phase": "integration"
+        },
+        {
+          "id": "health.integration.finops",
+          "title": "Health consumes advisory budget pressure",
+          "phase": "integration"
+        }
+      ],
+      "providerLiveRequirements": [
+        {
+          "requirement_id": "provider-live.health",
+          "evidence_contract": "agentic.testing.provider-live-evidence@v1",
+          "description": "The adopting workload must prove health behavior against its selected live provider through content-bound certification evidence.",
+          "required": true
+        }
+      ]
+    },
+    {
+      "name": "finops",
+      "folder": "governance/finops",
+      "domain": "governance",
+      "distribution": "aigp-agentic-harness",
+      "import_name": "agentic_harness.governance.finops",
+      "package_requires": [
+        "config"
+      ],
+      "profile_requires": [
+        "contracts",
+        "identity",
+        "observability"
+      ],
+      "integrates_with": [
+        "cache",
+        "deployment",
+        "evaluation",
+        "inference",
+        "rag",
+        "routing"
+      ],
+      "required": false,
+      "sourcePath": "sdk/runtime/src/agentic_harness/governance/finops/__init__.py",
+      "blueprintPath": "blueprints/governance/finops/README.md",
+      "certificationPath": "blueprints/governance/finops/certification/manifest.json",
+      "declaredProbes": [
+        {
+          "id": "finops.local",
+          "title": "FinOps deterministic local behavior",
+          "phase": "local"
+        },
+        {
+          "id": "finops.architecture",
+          "title": "FinOps ownership and import boundaries",
+          "phase": "architecture"
+        },
+        {
+          "id": "finops.contracts",
+          "title": "FinOps public contract compatibility",
+          "phase": "contracts"
+        },
+        {
+          "id": "finops.integration.config",
+          "title": "FinOps consumes reusable configuration contracts",
+          "phase": "integration"
+        },
+        {
+          "id": "finops.integration.contracts",
+          "title": "FinOps consumes immutable evidence contracts",
+          "phase": "integration"
+        },
+        {
+          "id": "finops.integration.identity",
+          "title": "FinOps consumes privacy-safe allocation identity",
+          "phase": "integration"
+        },
+        {
+          "id": "finops.integration.observability",
+          "title": "FinOps emits bounded financial telemetry",
+          "phase": "integration"
+        }
+      ],
+      "providerLiveRequirements": [
+        {
+          "requirement_id": "provider-live.finops",
+          "evidence_contract": "agentic.testing.provider-live-evidence@v1",
+          "description": "The adopting workload must prove finops behavior against its selected live provider through content-bound certification evidence.",
+          "required": true
+        }
+      ]
+    },
+    {
+      "name": "agentcore_runtime",
+      "folder": "execution/agentcore_runtime",
+      "domain": "execution",
+      "distribution": "aigp-agentic-harness",
+      "import_name": "agentic_harness.execution.runtime.agentcore",
+      "package_requires": [
+        "contracts",
+        "config",
+        "observability"
+      ],
+      "profile_requires": [
+        "health",
+        "identity",
+        "memory",
+        "observability",
+        "orchestration"
+      ],
+      "integrates_with": [
+        "gateway",
+        "durable"
+      ],
+      "required": false,
+      "sourcePath": "sdk/runtime/src/agentic_harness/execution/runtime/agentcore/__init__.py",
+      "blueprintPath": "blueprints/execution/agentcore_runtime/README.md",
+      "certificationPath": "blueprints/execution/agentcore_runtime/certification/manifest.json",
+      "declaredProbes": [
+        {
+          "id": "agentcore_runtime.contracts",
+          "title": "AgentCore Runtime public contracts",
+          "phase": "contracts"
+        },
+        {
+          "id": "agentcore_runtime.architecture",
+          "title": "AgentCore Runtime ownership and safe specifications",
+          "phase": "architecture"
+        },
+        {
+          "id": "agentcore_runtime.local",
+          "title": "AgentCore Runtime local host and invocation adapters",
+          "phase": "local"
+        }
+      ],
+      "providerLiveRequirements": [
+        {
+          "requirement_id": "provider-live.agentcore_runtime",
+          "evidence_contract": "agentic.testing.provider-live-evidence@v1",
+          "description": "The adopting workload must prove agentcore_runtime behavior against its selected live provider through content-bound certification evidence.",
+          "required": true
+        }
+      ]
+    },
+    {
+      "name": "inference",
+      "folder": "execution/inference",
+      "domain": "execution",
+      "distribution": "aigp-agentic-harness",
+      "import_name": "agentic_harness.execution.inference",
+      "package_requires": [
+        "aws",
+        "config",
+        "contracts",
+        "guardrails",
+        "observability"
+      ],
+      "profile_requires": [
+        "gateway",
+        "routing"
+      ],
+      "integrates_with": [
+        "cache",
+        "finops",
+        "identity",
+        "prompts",
+        "rag"
+      ],
+      "required": false,
+      "sourcePath": "sdk/runtime/src/agentic_harness/execution/inference/__init__.py",
+      "blueprintPath": "blueprints/execution/inference/README.md",
+      "certificationPath": "blueprints/execution/inference/certification/manifest.json",
+      "declaredProbes": [
+        {
+          "id": "inference.contracts",
+          "title": "Inference normalized contracts and evidence",
+          "phase": "contracts"
+        },
+        {
+          "id": "inference.architecture",
+          "title": "Inference exact-target architecture",
+          "phase": "architecture"
+        },
+        {
+          "id": "inference.local",
+          "title": "Inference local provider normalization",
+          "phase": "local"
+        }
+      ],
+      "providerLiveRequirements": [
+        {
+          "requirement_id": "provider-live.inference",
+          "evidence_contract": "agentic.testing.provider-live-evidence@v1",
+          "description": "The adopting workload must prove inference behavior against its selected live provider through content-bound certification evidence.",
+          "required": true
+        }
+      ]
+    },
+    {
+      "name": "orchestration",
+      "folder": "execution/orchestration",
+      "domain": "execution",
+      "distribution": "aigp-agentic-harness",
+      "import_name": "agentic_harness.execution.orchestration",
+      "package_requires": [
+        "contracts",
+        "config"
+      ],
+      "profile_requires": [
+        "observability"
+      ],
+      "integrates_with": [
+        "durable",
+        "hitl",
+        "evaluation",
+        "rag"
+      ],
+      "required": false,
+      "sourcePath": "sdk/runtime/src/agentic_harness/execution/orchestration/__init__.py",
+      "blueprintPath": "blueprints/execution/orchestration/README.md",
+      "certificationPath": "blueprints/execution/orchestration/certification/manifest.json",
+      "declaredProbes": [
+        {
+          "id": "orchestration.contracts",
+          "title": "Orchestration typed boundaries and evidence",
+          "phase": "contracts"
+        },
+        {
+          "id": "orchestration.architecture",
+          "title": "Orchestration topology and ownership",
+          "phase": "architecture"
+        },
+        {
+          "id": "orchestration.local",
+          "title": "Orchestration deterministic local engines",
+          "phase": "local"
+        }
+      ],
+      "providerLiveRequirements": [
+        {
+          "requirement_id": "provider-live.orchestration",
+          "evidence_contract": "agentic.testing.provider-live-evidence@v1",
+          "description": "The adopting workload must prove orchestration behavior against its selected live provider through content-bound certification evidence.",
+          "required": true
+        }
+      ]
+    },
+    {
+      "name": "durable",
+      "folder": "execution/durable",
+      "domain": "execution",
+      "distribution": "aigp-agentic-harness",
+      "import_name": "agentic_harness.execution.durable",
+      "package_requires": [
+        "config",
+        "context",
+        "observability"
+      ],
+      "profile_requires": [
+        "identity",
+        "orchestration"
+      ],
+      "integrates_with": [
+        "agentcore_runtime",
+        "aws",
+        "cache",
+        "evaluation",
+        "finops",
+        "guardrails",
+        "health",
+        "hitl",
+        "memory",
+        "policies",
+        "prompts",
+        "rag",
+        "registry",
+        "routing"
+      ],
+      "required": false,
+      "sourcePath": "sdk/runtime/src/agentic_harness/execution/durable/__init__.py",
+      "blueprintPath": "blueprints/execution/durable/README.md",
+      "certificationPath": "blueprints/execution/durable/certification/manifest.json",
+      "declaredProbes": [
+        {
+          "id": "durable.contracts",
+          "title": "Durable authority and continuation contracts",
+          "phase": "contracts"
+        },
+        {
+          "id": "durable.architecture",
+          "title": "Durable lifecycle, replay, and fencing architecture",
+          "phase": "architecture"
+        },
+        {
+          "id": "durable.local",
+          "title": "Durable local checkpoint and replay engine",
+          "phase": "local"
+        }
+      ],
+      "providerLiveRequirements": [
+        {
+          "requirement_id": "provider-live.durable",
+          "evidence_contract": "agentic.testing.provider-live-evidence@v1",
+          "description": "The adopting workload must prove durable behavior against its selected live provider through content-bound certification evidence.",
+          "required": true
+        }
+      ]
+    },
+    {
+      "name": "memory",
+      "folder": "execution/memory",
+      "domain": "execution",
+      "distribution": "aigp-agentic-harness",
+      "import_name": "agentic_harness.execution.memory",
+      "package_requires": [
+        "aws",
+        "contracts",
+        "config",
+        "context"
+      ],
+      "profile_requires": [
+        "identity",
+        "observability"
+      ],
+      "integrates_with": [
+        "cache",
+        "rag"
+      ],
+      "required": false,
+      "sourcePath": "sdk/runtime/src/agentic_harness/execution/memory/__init__.py",
+      "blueprintPath": "blueprints/execution/memory/README.md",
+      "certificationPath": "blueprints/execution/memory/certification/manifest.json",
+      "declaredProbes": [
+        {
+          "id": "memory.contracts",
+          "title": "Memory tenancy, authority, and evidence contracts",
+          "phase": "contracts"
+        },
+        {
+          "id": "memory.architecture",
+          "title": "Memory provider boundaries and resource specifications",
+          "phase": "architecture"
+        },
+        {
+          "id": "memory.local",
+          "title": "Memory local retrieval and revision lifecycle",
+          "phase": "local"
+        }
+      ],
+      "providerLiveRequirements": [
+        {
+          "requirement_id": "provider-live.memory",
+          "evidence_contract": "agentic.testing.provider-live-evidence@v1",
+          "description": "The adopting workload must prove memory behavior against its selected live provider through content-bound certification evidence.",
+          "required": true
+        }
+      ]
+    },
+    {
+      "name": "cache",
+      "folder": "execution/cache",
+      "domain": "execution",
+      "distribution": "aigp-agentic-harness",
+      "import_name": "agentic_harness.execution.cache",
+      "package_requires": [
+        "config"
+      ],
+      "profile_requires": [
+        "contracts",
+        "config",
+        "identity",
+        "observability",
+        "policies",
+        "prompts"
+      ],
+      "integrates_with": [
+        "durable",
+        "evaluation",
+        "finops",
+        "gateway",
+        "guardrails",
+        "health",
+        "inference",
+        "memory",
+        "rag",
+        "routing"
+      ],
+      "required": false,
+      "sourcePath": "sdk/runtime/src/agentic_harness/execution/cache/__init__.py",
+      "blueprintPath": "blueprints/execution/cache/README.md",
+      "certificationPath": "blueprints/execution/cache/certification/manifest.json",
+      "declaredProbes": [
+        {
+          "id": "cache.contracts",
+          "title": "Cache scope, key, authorization, and evidence contracts",
+          "phase": "contracts"
+        },
+        {
+          "id": "cache.architecture",
+          "title": "Cache ownership, profiles, and backend boundaries",
+          "phase": "architecture"
+        },
+        {
+          "id": "cache.local",
+          "title": "Cache local exact, semantic, prompt, and tool behavior",
+          "phase": "local"
+        }
+      ],
+      "providerLiveRequirements": [
+        {
+          "requirement_id": "provider-live.cache",
+          "evidence_contract": "agentic.testing.provider-live-evidence@v1",
+          "description": "The adopting workload must prove cache behavior against its selected live provider through content-bound certification evidence.",
+          "required": true
+        }
+      ]
+    },
+    {
+      "name": "rag",
+      "folder": "execution/rag",
+      "domain": "execution",
+      "distribution": "aigp-agentic-harness",
+      "import_name": "agentic_harness.execution.rag",
+      "package_requires": [
+        "config",
+        "context",
+        "contracts"
+      ],
+      "profile_requires": [
+        "guardrails",
+        "identity",
+        "observability",
+        "policies"
+      ],
+      "integrates_with": [
+        "cache",
+        "durable",
+        "evaluation",
+        "finops",
+        "gateway",
+        "health",
+        "hitl",
+        "inference",
+        "memory",
+        "orchestration",
+        "prompts",
+        "registry",
+        "routing"
+      ],
+      "required": false,
+      "sourcePath": "sdk/runtime/src/agentic_harness/execution/rag/__init__.py",
+      "blueprintPath": "blueprints/execution/rag/README.md",
+      "certificationPath": "blueprints/execution/rag/certification/manifest.json",
+      "declaredProbes": [
+        {
+          "id": "rag.contracts",
+          "title": "RAG public contracts and provider-neutral boundaries",
+          "phase": "contracts"
+        },
+        {
+          "id": "rag.architecture",
+          "title": "RAG authorization, tenancy, lifecycle, and ownership architecture",
+          "phase": "architecture"
+        },
+        {
+          "id": "rag.local",
+          "title": "RAG deterministic retrieval, evidence, denial, and lifecycle",
+          "phase": "local"
+        }
+      ],
+      "providerLiveRequirements": [
+        {
+          "requirement_id": "provider-live.rag",
+          "evidence_contract": "agentic.testing.provider-live-evidence@v1",
+          "description": "The adopting workload must prove authorized retrieval, citation provenance, zero leakage, abstention, and correlated content-free evidence against its selected live provider.",
+          "required": true
+        }
+      ]
+    },
+    {
+      "name": "gateway",
+      "folder": "control_plane/gateway",
+      "domain": "control_plane",
+      "distribution": "aigp-agentic-harness",
+      "import_name": "agentic_harness.control_plane.gateway",
+      "package_requires": [
+        "config",
+        "contracts",
+        "identity",
+        "observability",
+        "policies"
+      ],
+      "profile_requires": [
+        "registry"
+      ],
+      "integrates_with": [
+        "routing",
+        "cache",
+        "inference",
+        "rag"
+      ],
+      "required": false,
+      "sourcePath": "sdk/runtime/src/agentic_harness/control_plane/gateway/__init__.py",
+      "blueprintPath": "blueprints/control_plane/gateway/README.md",
+      "certificationPath": "blueprints/control_plane/gateway/certification/manifest.json",
+      "declaredProbes": [
+        {
+          "id": "control_plane.gateway.local",
+          "title": "Gateway deterministic local behavior",
+          "phase": "local"
+        },
+        {
+          "id": "control_plane.gateway.architecture",
+          "title": "Gateway transport-boundary architecture",
+          "phase": "architecture"
+        },
+        {
+          "id": "control_plane.gateway.contracts",
+          "title": "Gateway target, identity, policy, and evidence contracts",
+          "phase": "contracts"
+        }
+      ],
+      "providerLiveRequirements": [
+        {
+          "requirement_id": "provider-live.gateway",
+          "evidence_contract": "agentic.testing.provider-live-evidence@v1",
+          "description": "The adopting workload must prove gateway behavior against its selected live provider through content-bound certification evidence.",
+          "required": true
+        }
+      ]
+    },
+    {
+      "name": "registry",
+      "folder": "control_plane/registry",
+      "domain": "control_plane",
+      "distribution": "aigp-agentic-harness",
+      "import_name": "agentic_harness.control_plane.registry",
+      "package_requires": [
+        "config",
+        "context",
+        "contracts",
+        "identity",
+        "prompts"
+      ],
+      "profile_requires": [
+        "observability"
+      ],
+      "integrates_with": [
+        "gateway",
+        "routing",
+        "health",
+        "evaluation",
+        "policies",
+        "rag"
+      ],
+      "required": false,
+      "sourcePath": "sdk/runtime/src/agentic_harness/control_plane/registry/__init__.py",
+      "blueprintPath": "blueprints/control_plane/registry/README.md",
+      "certificationPath": "blueprints/control_plane/registry/certification/manifest.json",
+      "declaredProbes": [
+        {
+          "id": "control_plane.registry.local",
+          "title": "Registry deterministic local behavior",
+          "phase": "local"
+        },
+        {
+          "id": "control_plane.registry.architecture",
+          "title": "Registry description-only architecture",
+          "phase": "architecture"
+        },
+        {
+          "id": "control_plane.registry.contracts",
+          "title": "Registry admission, identity-requirement, and prompt-reference contracts",
+          "phase": "contracts"
+        }
+      ],
+      "providerLiveRequirements": [
+        {
+          "requirement_id": "provider-live.registry",
+          "evidence_contract": "agentic.testing.provider-live-evidence@v1",
+          "description": "The adopting workload must prove registry behavior against its selected live provider through content-bound certification evidence.",
+          "required": true
+        }
+      ]
+    },
+    {
+      "name": "routing",
+      "folder": "control_plane/routing",
+      "domain": "control_plane",
+      "distribution": "aigp-agentic-harness",
+      "import_name": "agentic_harness.control_plane.routing",
+      "package_requires": [
+        "config",
+        "contracts",
+        "observability"
+      ],
+      "profile_requires": [
+        "gateway",
+        "registry",
+        "policies",
+        "health",
+        "cache",
+        "finops",
+        "guardrails",
+        "identity"
+      ],
+      "integrates_with": [
+        "inference",
+        "prompts",
+        "evaluation",
+        "rag"
+      ],
+      "required": false,
+      "sourcePath": "sdk/runtime/src/agentic_harness/control_plane/routing/__init__.py",
+      "blueprintPath": "blueprints/control_plane/routing/README.md",
+      "certificationPath": "blueprints/control_plane/routing/certification/manifest.json",
+      "declaredProbes": [
+        {
+          "id": "control_plane.routing.local",
+          "title": "Routing deterministic local behavior",
+          "phase": "local"
+        },
+        {
+          "id": "control_plane.routing.architecture",
+          "title": "Routing selection and resilience architecture",
+          "phase": "architecture"
+        },
+        {
+          "id": "control_plane.routing.contracts",
+          "title": "Routing plan, Gateway, Registry, policy, and evidence contracts",
+          "phase": "contracts"
+        }
+      ],
+      "providerLiveRequirements": [
+        {
+          "requirement_id": "provider-live.routing",
+          "evidence_contract": "agentic.testing.provider-live-evidence@v1",
+          "description": "The adopting workload must prove routing behavior against its selected live provider through content-bound certification evidence.",
+          "required": true
+        }
+      ]
+    },
+    {
+      "name": "deployment",
+      "folder": "delivery/deployment",
+      "domain": "delivery",
+      "distribution": "aigp-agentic-harness-delivery",
+      "import_name": "agentic_harness_delivery.deployment",
+      "package_requires": [
+        "config"
+      ],
+      "profile_requires": [
+        "observability"
+      ],
+      "integrates_with": [
+        "rag"
+      ],
+      "required": false,
+      "sourcePath": "sdk/delivery/src/agentic_harness_delivery/deployment/__init__.py",
+      "blueprintPath": "blueprints/delivery/deployment/README.md",
+      "certificationPath": "blueprints/delivery/deployment/certification/manifest.json",
+      "declaredProbes": [
+        {
+          "id": "deployment.contracts",
+          "title": "Deployment public contracts and immutable plan schemas",
+          "phase": "contracts"
+        },
+        {
+          "id": "deployment.architecture",
+          "title": "Deployment ownership and dependency-direction architecture",
+          "phase": "architecture"
+        },
+        {
+          "id": "deployment.local",
+          "title": "Deployment plans, ordering, and guarded teardown semantics",
+          "phase": "local"
+        },
+        {
+          "id": "deployment.lifecycle",
+          "title": "Deployment lifecycle and rollback behavior",
+          "phase": "local"
+        },
+        {
+          "id": "deployment.observability.edge",
+          "title": "Deployment consumes observability intent through public ports",
+          "phase": "local"
+        }
+      ],
+      "providerLiveRequirements": [
+        {
+          "requirement_id": "provider-live.deployment",
+          "evidence_contract": "agentic.testing.provider-live-evidence@v1",
+          "description": "The adopting workload must prove deployment behavior against its selected live provider through content-bound certification evidence.",
+          "required": true
+        }
+      ]
+    },
+    {
+      "name": "iam",
+      "folder": "delivery/iam",
+      "domain": "delivery",
+      "distribution": "aigp-agentic-harness-delivery",
+      "import_name": "agentic_harness_delivery.iam",
+      "package_requires": [
+        "aws",
+        "deployment"
+      ],
+      "profile_requires": [
+        "config",
+        "identity",
+        "observability",
+        "policies"
+      ],
+      "integrates_with": [
+        "cd",
+        "ci",
+        "gateway",
+        "agentcore_runtime",
+        "rag"
+      ],
+      "required": false,
+      "sourcePath": "sdk/delivery/src/agentic_harness_delivery/iam/__init__.py",
+      "blueprintPath": "blueprints/delivery/iam/README.md",
+      "certificationPath": "blueprints/delivery/iam/certification/manifest.json",
+      "declaredProbes": [
+        {
+          "id": "iam.contracts",
+          "title": "IAM public role, trust, plan, and simulation contracts",
+          "phase": "contracts"
+        },
+        {
+          "id": "iam.architecture",
+          "title": "IAM ownership and dependency-direction architecture",
+          "phase": "architecture"
+        },
+        {
+          "id": "iam.local",
+          "title": "IAM documents and deterministic desired-state plans",
+          "phase": "local"
+        },
+        {
+          "id": "iam.least-privilege",
+          "title": "IAM least-privilege and escalation validation",
+          "phase": "local"
+        },
+        {
+          "id": "iam.deployment.edge",
+          "title": "IAM lifecycle is composed through Deployment",
+          "phase": "local"
+        },
+        {
+          "id": "iam.identity.edge",
+          "title": "IAM attributed sessions consume trusted Identity evidence",
+          "phase": "local"
+        },
+        {
+          "id": "iam.policies.edge",
+          "title": "IAM policy-management roles consume governed Policy intent",
+          "phase": "local"
+        },
+        {
+          "id": "iam.observability.edge",
+          "title": "IAM emits privacy-safe operation evidence",
+          "phase": "local"
+        }
+      ],
+      "providerLiveRequirements": [
+        {
+          "requirement_id": "provider-live.iam",
+          "evidence_contract": "agentic.testing.provider-live-evidence@v1",
+          "description": "The adopting workload must prove iam behavior against its selected live provider through content-bound certification evidence.",
+          "required": true
+        }
+      ]
+    },
+    {
+      "name": "ci",
+      "folder": "delivery/ci",
+      "domain": "delivery",
+      "distribution": "aigp-agentic-harness-delivery",
+      "import_name": "agentic_harness_delivery.ci",
+      "package_requires": [
+        "config",
+        "contracts",
+        "evaluation"
+      ],
+      "profile_requires": [
+        "observability"
+      ],
+      "integrates_with": [
+        "rag"
+      ],
+      "required": false,
+      "sourcePath": "sdk/delivery/src/agentic_harness_delivery/ci/__init__.py",
+      "blueprintPath": "blueprints/delivery/ci/README.md",
+      "certificationPath": "blueprints/delivery/ci/certification/manifest.json",
+      "declaredProbes": [
+        {
+          "id": "ci.contracts",
+          "title": "CI evidence, profile, and release-candidate contracts",
+          "phase": "contracts"
+        },
+        {
+          "id": "ci.architecture",
+          "title": "CI ownership and dependency-direction architecture",
+          "phase": "architecture"
+        },
+        {
+          "id": "ci.local",
+          "title": "CI profiles, evidence, and release-candidate gates",
+          "phase": "local"
+        },
+        {
+          "id": "ci.supply-chain",
+          "title": "CI supply-chain and immutable artifact standards",
+          "phase": "local"
+        },
+        {
+          "id": "ci.evaluation.edge",
+          "title": "CI consumes normalized Evaluation evidence",
+          "phase": "local"
+        },
+        {
+          "id": "ci.observability.edge",
+          "title": "CI projects privacy-safe release evidence",
+          "phase": "local"
+        }
+      ],
+      "providerLiveRequirements": [
+        {
+          "requirement_id": "provider-live.ci",
+          "evidence_contract": "agentic.testing.provider-live-evidence@v1",
+          "description": "The adopting workload must prove ci behavior against its selected live provider through content-bound certification evidence.",
+          "required": true
+        }
+      ]
+    },
+    {
+      "name": "cd",
+      "folder": "delivery/cd",
+      "domain": "delivery",
+      "distribution": "aigp-agentic-harness-delivery",
+      "import_name": "agentic_harness_delivery.cd",
+      "package_requires": [
+        "config",
+        "contracts"
+      ],
+      "profile_requires": [
+        "ci",
+        "deployment",
+        "evaluation",
+        "health",
+        "identity",
+        "observability",
+        "policies"
+      ],
+      "integrates_with": [
+        "agentcore_runtime",
+        "cache",
+        "durable",
+        "finops",
+        "gateway",
+        "guardrails",
+        "iam",
+        "inference",
+        "memory",
+        "orchestration",
+        "prompts",
+        "rag",
+        "registry",
+        "routing"
+      ],
+      "required": false,
+      "sourcePath": "sdk/delivery/src/agentic_harness_delivery/cd/__init__.py",
+      "blueprintPath": "blueprints/delivery/cd/README.md",
+      "certificationPath": "blueprints/delivery/cd/certification/manifest.json",
+      "declaredProbes": [
+        {
+          "id": "cd.contracts",
+          "title": "CD promotion, deployable, gate, and rollback contracts",
+          "phase": "contracts"
+        },
+        {
+          "id": "cd.architecture",
+          "title": "CD ownership and dependency-direction architecture",
+          "phase": "architecture"
+        },
+        {
+          "id": "cd.local",
+          "title": "CD promotion policy, state machine, and rollback behavior",
+          "phase": "local"
+        },
+        {
+          "id": "cd.artifact-binding",
+          "title": "CD enforces exact certification and CI-approved deployable binding",
+          "phase": "local"
+        },
+        {
+          "id": "cd.ci.edge",
+          "title": "CD consumes signed CI release and certification evidence",
+          "phase": "local"
+        },
+        {
+          "id": "cd.deployment.edge",
+          "title": "CD delegates provider lifecycle to Deployment",
+          "phase": "local"
+        },
+        {
+          "id": "cd.evaluation.edge",
+          "title": "CD consumes deployment Evaluation gates",
+          "phase": "local"
+        },
+        {
+          "id": "cd.health.edge",
+          "title": "CD consumes Health readiness and observation gates",
+          "phase": "local"
+        },
+        {
+          "id": "cd.identity.edge",
+          "title": "CD consumes trusted promotion identity",
+          "phase": "local"
+        },
+        {
+          "id": "cd.observability.edge",
+          "title": "CD emits privacy-safe promotion evidence",
+          "phase": "local"
+        },
+        {
+          "id": "cd.policies.edge",
+          "title": "CD consumes governed promotion authorization",
+          "phase": "local"
+        }
+      ],
+      "providerLiveRequirements": [
+        {
+          "requirement_id": "provider-live.cd",
+          "evidence_contract": "agentic.testing.provider-live-evidence@v1",
+          "description": "The adopting workload must prove cd behavior against its selected live provider through content-bound certification evidence.",
+          "required": true
+        }
+      ]
+    },
+    {
+      "name": "core",
+      "domain": "platform",
+      "distribution": "aigp-agentic-harness",
+      "import_name": "agentic_harness.core",
+      "folder": "shared/core",
+      "package_requires": [],
+      "profile_requires": [],
+      "integrates_with": [],
+      "required": false,
+      "sourcePath": "sdk/runtime/src/agentic_harness/core/__init__.py",
+      "blueprintPath": "blueprints/shared/core/README.md",
+      "certificationPath": null,
+      "declaredProbes": [],
+      "providerLiveRequirements": []
+    },
+    {
+      "name": "testing",
+      "domain": "platform",
+      "distribution": "aigp-agentic-harness-testing",
+      "import_name": "agentic_harness_testing",
+      "folder": "testing",
+      "package_requires": [],
+      "profile_requires": [],
+      "integrates_with": [],
+      "required": false,
+      "sourcePath": "sdk/testing/src/agentic_harness_testing/__init__.py",
+      "blueprintPath": "blueprints/testing/README.md",
+      "certificationPath": null,
+      "declaredProbes": [],
+      "providerLiveRequirements": []
+    }
+  ]
+}

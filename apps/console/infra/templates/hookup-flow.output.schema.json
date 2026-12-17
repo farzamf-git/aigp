@@ -1,0 +1,29 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "aigp:hookup-flow.output",
+  "title": "HookupFlow execution output (DescribeExecution output of a SUCCEEDED run)",
+  "description": "The flow's state at HookedUp. StageEvidence lifts the ReadBack receipt digest to the top (#408); the Console's prepare of the next stage (promotion.stage_evidence) reads it there. Other state keys are the flow's working data and no contract.",
+  "type": "object",
+  "required": ["receipt_digest", "read_back", "use_case_ref", "stage"],
+  "properties": {
+    "receipt_digest": {"type": "string", "pattern": "^sha256:[0-9a-f]{64}$"},
+    "read_back": {
+      "type": "object",
+      "required": ["receipt"],
+      "properties": {
+        "receipt": {
+          "description": "The ReadBack Lambda step's payload (hookup_lambda.step_read_back).",
+          "type": "object",
+          "required": ["receipt_digest", "binding_state"],
+          "additionalProperties": false,
+          "properties": {
+            "receipt_digest": {"type": "string", "pattern": "^sha256:[0-9a-f]{64}$"},
+            "binding_state": {"type": "string"}
+          }
+        }
+      }
+    },
+    "use_case_ref": {"type": "string"},
+    "stage": {"type": "string"}
+  }
+}

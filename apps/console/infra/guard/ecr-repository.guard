@@ -1,0 +1,13 @@
+# Build image repository: immutable tags, scan on push, encrypted, retained.
+let repositories = Resources.*[ Type == 'AWS::ECR::Repository' ]
+
+rule repositories_are_immutable_scanned_encrypted_and_retained {
+    %repositories !empty
+    %repositories[*] {
+        Properties.ImageTagMutability == 'IMMUTABLE'
+        Properties.ImageScanningConfiguration.ScanOnPush == true
+        Properties.EncryptionConfiguration.EncryptionType in ['AES256', 'KMS']
+        DeletionPolicy in ['Retain', 'RetainExceptOnCreate']
+        Properties.RepositoryPolicyText !exists
+    }
+}

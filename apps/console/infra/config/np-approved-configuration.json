@@ -1,0 +1,144 @@
+{
+  "profile": {
+    "allocation_policy": {
+      "policy_ref": "policy:aigp-np-probe-registration",
+      "organisation_ref": "organisation:aigp",
+      "environment": "environment:np",
+      "security_domain_ref": "security-domain:aigp-console",
+      "permitted_owner_refs": ["owner:aigp-platform"],
+      "permitted_repository_refs": ["repository:onboarding-agent"],
+      "permitted_data_classification_refs": ["classification:synthetic"],
+      "platform_baseline_ref": "control:aigp-np-gateway-client",
+      "platform_baseline_version": 1,
+      "source_policy_ref": "source-policy:approved-registration-metadata",
+      "application_ref": "application:probe",
+      "scope_ref": "application-environment:probe-np"
+    },
+    "sdk_release_ref": "sdk:aigp-python@0.4.0",
+    "services": [
+      {"service_ref": "service:gateway", "owner": "gateway", "display_name": "AIGP demo Gateway aigp-np-gw",
+       "policy_ref": "policy:gateway"},
+      {"service_ref": "service:finops", "owner": "finops", "display_name": "Gateway budget ledger",
+       "policy_ref": "policy:finops"},
+      {"service_ref": "service:observability", "owner": "observability", "display_name": "Gateway observations",
+       "policy_ref": "policy:observability"}
+    ]
+  },
+  "client": {
+    "application_ref": "application:probe",
+    "environment": "environment:np",
+    "scope_ref": "application-environment:probe-np",
+    "spoke_ref": "spoke:probe",
+    "agent_ref": "agent:probe",
+    "owner_ref": "owner:aigp-platform",
+    "release_ref": "release:probe-1",
+    "billing_class": "validation-canary",
+    "allocation": {"application": "application:probe", "environment": "environment:np", "use_case": "use-case:probe",
+                   "agent_ref": "agent:probe", "policy_ref": "policy:aigp-np-probe"},
+    "projection": {"binding_ref": "projection:aigp-np-probe", "application_ref": "application:probe",
+                   "environment": "environment:np", "scope_ref": "application-environment:probe-np",
+                   "partition_value": "application-environment:probe-np", "permitted_sources": ["aws:shared-gateway"],
+                   "permitted_operations": ["initialize", "notifications.initialized", "ping", "tools.list", "tools.call",
+                                            "http.invocations", "http.inference"]},
+    "gateway_component": {"component_ref": "component:gateway", "kind": "gateway", "service": "bedrock-agentcore",
+                          "operation": "InvokeGateway", "price_version": "price:gateway:1",
+                          "price_source_ref": "https://aws.amazon.com/bedrock/agentcore/pricing/",
+                          "unit_price_usd": "0.000005"},
+    "tools": [
+      {"name": "probe-runtime", "target_id": "probe-runtime", "route_kind": "a2a",
+       "metadata_schema_by_argument": {"fault": {"type": "string", "maxLength": 32, "enum": ["primary_server_error"]}},
+       "argument_schema": {"type": "object", "properties": {"prompt": {"type": "string", "maxLength": 4096}},
+                           "required": ["prompt"], "additionalProperties": false},
+       "components": [
+         {"component_ref": "component:probe-invoke", "kind": "tool", "service": "bedrock-agentcore",
+          "operation": "InvokeAgentRuntime", "price_version": "price:probe-invoke:1",
+          "price_source_ref": "https://aws.amazon.com/bedrock/agentcore/pricing/", "unit_price_usd": "0.01",
+          "receipt_pointer": "/usage", "amount_pointer": "/usage/amount",
+          "receipt_schema": {"type": "object", "properties": {
+            "calls": {"type": "integer", "minimum": 1, "maximum": 1},
+            "amount": {"type": "string", "maxLength": 64},
+            "basis": {"type": "string", "maxLength": 64, "const": "reviewed-api-price"},
+            "provider_billing_final": {"type": "boolean", "const": false}},
+            "required": ["calls", "amount", "basis", "provider_billing_final"], "additionalProperties": false},
+          "factors": [{"pointer": "/usage/calls", "maximum": 1}]}
+       ]}
+    ]
+  },
+  "model_route": {
+    "comment": "The prices of every model route; host.py approved-configuration derives each kit stage's routes: the alias (the active catalog's model_alias_pattern), the target (the stage ResourcePrefix), a drill route where the catalog has a fallback drill and the hardening profile allows one, and the request schema and token maxima from the active Control bundle's model_request. Priced at the fallback model every stage names (SecondaryModelId).",
+    "priced_model": "us.anthropic.claude-opus-5-5",
+    "components": [
+      {"component_ref": "component:{route}-opus-5-5-input", "kind": "tool", "service": "bedrock",
+       "operation": "InvokeModel", "price_version": "price:claude-opus-5-5-input:20261109224312",
+       "price_source_ref": "AmazonBedrockFoundationModels:USW2-MP:USW2_input_tokens_standard-Units",
+       "unit_price_usd": "0.0000044", "receipt_pointer": "/usage", "amount_pointer": "/usage/amount",
+       "counts": "input_tokens"},
+      {"component_ref": "component:{route}-opus-5-5-output", "kind": "tool", "service": "bedrock",
+       "operation": "InvokeModel", "price_version": "price:claude-opus-5-5-output:20261109224312",
+       "price_source_ref": "AmazonBedrockFoundationModels:USW2-MP:USW2_output_tokens_standard-Units",
+       "unit_price_usd": "0.000022", "receipt_pointer": "/usage", "amount_pointer": "/usage/amount",
+       "counts": "output_tokens"}
+    ]
+  },
+  "tool_route": {
+    "comment": "The prices of the kit's search_docs tool (Build: onboarding-agent kit/search-docs.yaml, a Gateway Lambda target per stage); host.py approved_tool_routes derives each stage's route: the Gateway tool name <target name>___<tool name> and target (the stage ResourcePrefix), the argument types from the kit's ToolSchema, the duration and memory maxima from the function's Timeout and MemorySize, and the query-token maximum from the query bound (one token per character at most). ToolSchema carries no bounds, so argument_bounds repeats the handler's own checks (query 1 to 2000 characters, top_k 1 to 10); every argument is required (the agent always sends top_k).",
+    "argument_bounds": {"query": {"minLength": 1, "maxLength": 2000}, "top_k": {"minimum": 1, "maximum": 10}},
+    "embedding_model": "amazon.titan-embed-text-v2:0",
+    "components": [
+      {"component_ref": "component:{route}-lambda-requests", "kind": "tool", "service": "lambda", "operation": "Invoke",
+       "price_version": "price:lambda-requests:20261001", "price_source_ref": "AWSLambda:USW2-Request",
+       "unit_price_usd": "0.0000002", "receipt_pointer": "/usage", "amount_pointer": "/usage/amount",
+       "counts": {"calls": 1}},
+      {"component_ref": "component:{route}-lambda-duration", "kind": "tool", "service": "lambda", "operation": "Invoke",
+       "price_version": "price:lambda-gb-second:20261001", "price_source_ref": "AWSLambda:USW2-Lambda-GB-Second",
+       "unit_price_usd": "0.00000000001627607421875", "receipt_pointer": "/usage", "amount_pointer": "/usage/amount",
+       "counts": {"duration_ms": "kit", "memory_mb": "kit"}},
+      {"component_ref": "component:{route}-embedding", "kind": "tool", "service": "bedrock", "operation": "Retrieve",
+       "price_version": "price:titan-embed-text-v2-input:20261101",
+       "price_source_ref": "AmazonBedrock:USW2-TitanEmbeddingV2-Text-input-tokens",
+       "unit_price_usd": "0.00000002", "receipt_pointer": "/usage", "amount_pointer": "/usage/amount",
+       "counts": {"query_tokens": "kit"}},
+      {"component_ref": "component:{route}-vector-requests", "kind": "tool", "service": "s3vectors",
+       "operation": "QueryVectors", "price_version": "price:s3-vectors-requests:20261001",
+       "price_source_ref": "AmazonS3:USW2-Vectors-Request-Tier1",
+       "unit_price_usd": "0.000055", "receipt_pointer": "/usage", "amount_pointer": "/usage/amount",
+       "counts": {"vector_queries": 1}},
+      {"component_ref": "component:{route}-vector-processed", "kind": "tool", "service": "s3vectors",
+       "operation": "QueryVectors", "price_version": "price:s3-vectors-processed:20261001",
+       "price_source_ref": "AmazonS3:USW2-Vectors-Query-ProcessedBytes-Tier1",
+       "unit_price_usd": "0.000003906", "receipt_pointer": "/usage", "amount_pointer": "/usage/amount",
+       "counts": {"processed_gb": 1}},
+      {"component_ref": "component:{route}-vector-returned", "kind": "tool", "service": "s3vectors",
+       "operation": "QueryVectors", "price_version": "price:s3-vectors-returned:20261001",
+       "price_source_ref": "AmazonS3:USW2-Vectors-Query-Returned-Bytes",
+       "unit_price_usd": "0.000009765625", "receipt_pointer": "/usage", "amount_pointer": "/usage/amount",
+       "counts": {"returned_mb": 1}}
+    ]
+  },
+  "price_evidence": {
+    "comment": "AWS Price List API, read-only: aws pricing get-products --region us-east-1 --service-code AmazonBedrockFoundationModels --filters Type=TERM_MATCH,Field=regionCode,Value=us-west-2. US cross-Region profiles (us.) bill the *_standard usagetypes, not *_global_standard. unit_price_usd above is the per-1M price / 1,000,000; a model route settles at the provider token usage times these prices (headers, else the body usage block), and at its ceiling only when the response carries no usage. Each model route is a stage alias (hub model_alias_pattern) that its GatewayRule pins to the primary model and may fall back to the secondary, so it is priced at the secondary (fallback) rates: the hold covers whichever model serves. The request maxima (and so each route's token ceiling) and the per-request and per-window caps are Control's (hub catalog model_request and gateway_budget), never this file.",
+    "service_code": "AmazonBedrockFoundationModels", "region": "us-west-2", "fetched": "2026-11-11",
+    "price_list_version": "20261109224312",
+    "models": [
+      {"model": "us.anthropic.claude-haiku-5-5", "servicename": "Claude Haiku 5.5 (Amazon Bedrock Edition)",
+       "input": {"usagetype": "USW2-MP:USW2_input_tokens_standard-Units", "usd_per_1m_tokens": "0.11",
+                 "sku": "YFJFCJK7V8UETGJH", "effective": "2026-10-01"},
+       "output": {"usagetype": "USW2-MP:USW2_output_tokens_standard-Units", "usd_per_1m_tokens": "0.55",
+                  "sku": "A9PPYZC2UMF58BNX", "effective": "2026-10-01"}},
+      {"model": "us.anthropic.claude-opus-5-5", "servicename": "Claude Opus 5.5 (Amazon Bedrock Edition)",
+       "input": {"usagetype": "USW2-MP:USW2_input_tokens_standard-Units", "usd_per_1m_tokens": "4.40",
+                 "sku": "23TWXMPQHCH4RC55", "effective": "2026-09-01"},
+       "output": {"usagetype": "USW2-MP:USW2_output_tokens_standard-Units", "usd_per_1m_tokens": "22.00",
+                  "sku": "7AHYGQHA98PABGYW", "effective": "2026-09-01"}}
+    ],
+    "tool_rows_comment": "search_docs (tool_route), the same Price List read-only as aigp-np-live-check on 2026-11-11, us-west-2, OnDemand tier 1: aws pricing get-products --region us-east-1 --service-code <service_code> --filters Type=TERM_MATCH,Field=usagetype,Value=<usagetype>. A Knowledge Base Retrieve has no per-call usagetype: it bills the query embedding (the kit's EmbeddingModelId) and the S3 Vectors query of the kit's index (StorageConfiguration S3_VECTORS). Units: per GB-second / 1,024,000 = per MB-ms (x86_64; the kit names no Architectures); per 1K tokens / 1,000; returned per GB / 1,024 = per MB. shortcut: processed bytes are held at 1 GB and returned bytes at 1 MB (top_k 10 over a synthetic index); raise them if the index or the results grow.",
+    "tool_rows": [
+      {"service_code": "AWSLambda", "usagetype": "USW2-Request", "sku": "ZWHFK83WS2P4WZR6", "usd": "0.0000002000", "unit": "Request", "effective": "2026-10-01"},
+      {"service_code": "AWSLambda", "usagetype": "USW2-Lambda-GB-Second", "sku": "XCU6U9G4FCKZQWG9", "usd": "0.0000166667", "unit": "Lambda-GB-Second", "effective": "2026-10-01"},
+      {"service_code": "AmazonBedrock", "usagetype": "USW2-TitanEmbeddingV2-Text-input-tokens", "sku": "4DKBSWT3EN64D397", "usd": "0.0000200000", "unit": "1K tokens", "effective": "2026-11-01"},
+      {"service_code": "AmazonS3", "usagetype": "USW2-Vectors-Request-Tier1", "sku": "789B2AV3JT528V3A", "usd": "0.0000550000", "unit": "Requests", "effective": "2026-10-01"},
+      {"service_code": "AmazonS3", "usagetype": "USW2-Vectors-Query-ProcessedBytes-Tier1", "sku": "F73TMHVAXXC5RYBH", "usd": "0.0000039060", "unit": "GB", "effective": "2026-10-01"},
+      {"service_code": "AmazonS3", "usagetype": "USW2-Vectors-Query-Returned-Bytes", "sku": "Z6ESARVVDC67WU3H", "usd": "0.0100000000", "unit": "GB", "effective": "2026-10-01"}
+    ]
+  }
+}

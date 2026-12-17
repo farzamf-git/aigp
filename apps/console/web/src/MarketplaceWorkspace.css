@@ -1,0 +1,59 @@
+.marketplace-journey {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 20px;
+  padding: 12px 16px;
+  margin: 0;
+  list-style-position: inside;
+  color: var(--aigp-teal, #006b70);
+  background: var(--aigp-teal-soft, #e9f5f5);
+  border: 1px solid var(--aigp-teal-border, #9acbd0);
+  border-radius: 4px;
+}
+.marketplace-journey li {
+  font-weight: 600;
+}
+.marketplace-inspect-layout {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  gap: 20px;
+  align-items: start;
+}
+.marketplace-inspect-layout > * {
+  min-width: 0;
+}
+.marketplace-filters {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 16px;
+}
+.marketplace-version,
+.marketplace-binding-list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: center;
+}
+.marketplace-code {
+  padding: 12px;
+  background: var(--aigp-summary, #f1f3f3);
+  color: var(--aigp-text, #161d26);
+  border: 1px solid var(--aigp-divider, #d5dbdb);
+  border-radius: 4px;
+  font-size: 12px;
+  overflow: auto;
+  max-height: 480px;
+}
+@media (max-width: 1080px) {
+  .marketplace-inspect-layout {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+@media (max-width: 640px) {
+  .marketplace-filters {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .marketplace-journey {
+    gap: 8px 12px;
+  }
+}

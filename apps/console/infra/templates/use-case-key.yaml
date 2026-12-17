@@ -1,0 +1,143 @@
+AWSTemplateFormatVersion: "2010-09-09"
+Description: >-
+  AIGP use-case key (owner rule, prod option A): the one customer managed key of a use case, rotation on,
+  created once before any stage and shared by every CD stage (dev, test, prod). The stage stacks
+  (use-case-dedicated-services.yaml) only take its ARN (UseCaseKeyArn); none creates a key. The key
+  policy is rendered from kms-access-matrix/use-case-key.UseCaseKey.yaml, one statement set per stage:
+  each stage's S3 Vectors data is bound to that stage's ResourcePrefix by encryption context. A stage
+  teardown never touches this stack; only the use-case teardown deletes it, after every stage stack.
+Parameters:
+  UseCaseRef:
+    Type: String
+    AllowedPattern: "^[A-Za-z0-9:._-]+$"
+  DevResourcePrefix:
+    Type: String
+    AllowedPattern: "^[a-z][a-z0-9]{2,15}$"
+    Description: The dev stage's ResourcePrefix in the kit manifest.
+  TestResourcePrefix:
+    Type: String
+    AllowedPattern: "^[a-z][a-z0-9]{2,15}$"
+    Description: The test stage's ResourcePrefix in the kit manifest.
+  ProdResourcePrefix:
+    Type: String
+    AllowedPattern: "^[a-z][a-z0-9]{2,15}$"
+    Description: The prod stage's ResourcePrefix in the kit manifest.
+Rules:
+  StagePrefixesDiffer:
+    Assertions:
+      - Assert: !Not [!Equals [!Ref DevResourcePrefix, !Ref TestResourcePrefix]]
+        AssertDescription: Each stage needs its own ResourcePrefix.
+      - Assert: !Not [!Equals [!Ref DevResourcePrefix, !Ref ProdResourcePrefix]]
+        AssertDescription: Each stage needs its own ResourcePrefix.
+      - Assert: !Not [!Equals [!Ref TestResourcePrefix, !Ref ProdResourcePrefix]]
+        AssertDescription: Each stage needs its own ResourcePrefix.
+Resources:
+  UseCaseKey:
+    Type: AWS::KMS::Key
+    # Deleted only with this stack (the use-case teardown), after a 30-day pending window that can be cancelled.
+    DeletionPolicy: Delete
+    UpdateReplacePolicy: Retain
+    Properties:
+      Description: !Sub "AIGP ${UseCaseRef} use-case key (data, memory and Guardrail of every stage)."
+      KeySpec: SYMMETRIC_DEFAULT
+      KeyUsage: ENCRYPT_DECRYPT
+      EnableKeyRotation: true
+      PendingWindowInDays: 30
+      KeyPolicy:
+        Version: "2012-10-17"
+        Statement:
+          - Sid: RootAdministration
+            Effect: Allow
+            Principal: {AWS: !Sub "arn:${AWS::Partition}:iam::${AWS::AccountId}:root"}
+            Action: "kms:*"
+            Resource: "*"
+          - Sid: S3VectorsIndexingDev
+            Effect: Allow
+            Principal: {Service: indexing.s3vectors.amazonaws.com}
+            Action: [kms:Decrypt]
+            Resource: "*"
+            Condition:
+              StringEquals: {aws:SourceAccount: !Ref AWS::AccountId}
+              ArnLike: {aws:SourceArn: !Sub "arn:${AWS::Partition}:s3vectors:${AWS::Region}:${AWS::AccountId}:bucket/${DevResourcePrefix}-vectors-*"}
+              ForAnyValue:StringEquals: {kms:EncryptionContextKeys: ["aws:s3vectors:arn", "aws:s3vectors:resource-id"]}
+          - Sid: S3VectorsIndexingTest
+            Effect: Allow
+            Principal: {Service: indexing.s3vectors.amazonaws.com}
+            Action: [kms:Decrypt]
+            Resource: "*"
+            Condition:
+              StringEquals: {aws:SourceAccount: !Ref AWS::AccountId}
+              ArnLike: {aws:SourceArn: !Sub "arn:${AWS::Partition}:s3vectors:${AWS::Region}:${AWS::AccountId}:bucket/${TestResourcePrefix}-vectors-*"}
+              ForAnyValue:StringEquals: {kms:EncryptionContextKeys: ["aws:s3vectors:arn", "aws:s3vectors:resource-id"]}
+          - Sid: S3VectorsIndexingProd
+            Effect: Allow
+            Principal: {Service: indexing.s3vectors.amazonaws.com}
+            Action: [kms:Decrypt]
+            Resource: "*"
+            Condition:
+              StringEquals: {aws:SourceAccount: !Ref AWS::AccountId}
+              ArnLike: {aws:SourceArn: !Sub "arn:${AWS::Partition}:s3vectors:${AWS::Region}:${AWS::AccountId}:bucket/${ProdResourcePrefix}-vectors-*"}
+              ForAnyValue:StringEquals: {kms:EncryptionContextKeys: ["aws:s3vectors:arn", "aws:s3vectors:resource-id"]}
+          - Sid: StageSeparationDev
+            Effect: Deny
+            Principal: {AWS: "*"}
+            Action: [kms:Decrypt, kms:Encrypt, kms:GenerateDataKey, kms:GenerateDataKeyWithoutPlaintext, kms:ReEncryptFrom, kms:ReEncryptTo]
+            Resource: "*"
+            Condition:
+              ArnLike: {aws:PrincipalArn: !Sub "arn:${AWS::Partition}:iam::${AWS::AccountId}:role/${DevResourcePrefix}-*"}
+              StringNotLike: {kms:EncryptionContext:aws:s3vectors:arn: !Sub "arn:${AWS::Partition}:s3vectors:${AWS::Region}:${AWS::AccountId}:bucket/${DevResourcePrefix}-vectors-*"}
+              "Null": {kms:EncryptionContext:aws:s3vectors:arn: "false"}
+          - Sid: StageSeparationTest
+            Effect: Deny
+            Principal: {AWS: "*"}
+            Action: [kms:Decrypt, kms:Encrypt, kms:GenerateDataKey, kms:GenerateDataKeyWithoutPlaintext, kms:ReEncryptFrom, kms:ReEncryptTo]
+            Resource: "*"
+            Condition:
+              ArnLike: {aws:PrincipalArn: !Sub "arn:${AWS::Partition}:iam::${AWS::AccountId}:role/${TestResourcePrefix}-*"}
+              StringNotLike: {kms:EncryptionContext:aws:s3vectors:arn: !Sub "arn:${AWS::Partition}:s3vectors:${AWS::Region}:${AWS::AccountId}:bucket/${TestResourcePrefix}-vectors-*"}
+              "Null": {kms:EncryptionContext:aws:s3vectors:arn: "false"}
+          - Sid: StageSeparationProd
+            Effect: Deny
+            Principal: {AWS: "*"}
+            Action: [kms:Decrypt, kms:Encrypt, kms:GenerateDataKey, kms:GenerateDataKeyWithoutPlaintext, kms:ReEncryptFrom, kms:ReEncryptTo]
+            Resource: "*"
+            Condition:
+              ArnLike: {aws:PrincipalArn: !Sub "arn:${AWS::Partition}:iam::${AWS::AccountId}:role/${ProdResourcePrefix}-*"}
+              StringNotLike: {kms:EncryptionContext:aws:s3vectors:arn: !Sub "arn:${AWS::Partition}:s3vectors:${AWS::Region}:${AWS::AccountId}:bucket/${ProdResourcePrefix}-vectors-*"}
+              "Null": {kms:EncryptionContext:aws:s3vectors:arn: "false"}
+          - Sid: CloudWatchLogsEncryptsStageLogGroupsDev
+            Effect: Allow
+            Principal: {Service: !Sub "logs.${AWS::Region}.amazonaws.com"}
+            Action: ["kms:Encrypt", "kms:Decrypt", "kms:ReEncrypt*", "kms:GenerateDataKey*", "kms:Describe*"]
+            Resource: "*"
+            Condition:
+              ArnLike:
+                kms:EncryptionContext:aws:logs:arn:
+                  - !Sub "arn:${AWS::Partition}:logs:${AWS::Region}:${AWS::AccountId}:log-group:/aws/vendedlogs/bedrock-agentcore/runtime/APPLICATION_LOGS/${DevResourcePrefix}_*"
+                  - !Sub "arn:${AWS::Partition}:logs:${AWS::Region}:${AWS::AccountId}:log-group:/aigp/use-case/${DevResourcePrefix}/*"
+          - Sid: CloudWatchLogsEncryptsStageLogGroupsTest
+            Effect: Allow
+            Principal: {Service: !Sub "logs.${AWS::Region}.amazonaws.com"}
+            Action: ["kms:Encrypt", "kms:Decrypt", "kms:ReEncrypt*", "kms:GenerateDataKey*", "kms:Describe*"]
+            Resource: "*"
+            Condition:
+              ArnLike:
+                kms:EncryptionContext:aws:logs:arn:
+                  - !Sub "arn:${AWS::Partition}:logs:${AWS::Region}:${AWS::AccountId}:log-group:/aws/vendedlogs/bedrock-agentcore/runtime/APPLICATION_LOGS/${TestResourcePrefix}_*"
+                  - !Sub "arn:${AWS::Partition}:logs:${AWS::Region}:${AWS::AccountId}:log-group:/aigp/use-case/${TestResourcePrefix}/*"
+          - Sid: CloudWatchLogsEncryptsStageLogGroupsProd
+            Effect: Allow
+            Principal: {Service: !Sub "logs.${AWS::Region}.amazonaws.com"}
+            Action: ["kms:Encrypt", "kms:Decrypt", "kms:ReEncrypt*", "kms:GenerateDataKey*", "kms:Describe*"]
+            Resource: "*"
+            Condition:
+              ArnLike:
+                kms:EncryptionContext:aws:logs:arn:
+                  - !Sub "arn:${AWS::Partition}:logs:${AWS::Region}:${AWS::AccountId}:log-group:/aws/vendedlogs/bedrock-agentcore/runtime/APPLICATION_LOGS/${ProdResourcePrefix}_*"
+                  - !Sub "arn:${AWS::Partition}:logs:${AWS::Region}:${AWS::AccountId}:log-group:/aigp/use-case/${ProdResourcePrefix}/*"
+      Tags:
+        - {Key: aigp:system, Value: aigp}
+        - {Key: aigp:component, Value: {"Aigp::KeyTag": aigp:component}}  # the matrix file owns it (iam_render)
+        - {Key: aigp:use-case-ref, Value: !Ref UseCaseRef}
+Outputs:
+  UseCaseKeyArn: {Value: !GetAtt UseCaseKey.Arn}

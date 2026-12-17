@@ -1,0 +1,4 @@
+{"_provenance": "documented-shape",
+ "mcp": {"gatewayResponse": {"statusCode": 200, "body": {"jsonrpc": "2.0", "id": "rpc-1", "result": {
+   "isError": false, "structuredContent": {"total_usd": "1234567", "usage": {
+     "calls": 2, "sources": 1, "amount": "0.02", "basis": "reviewed-api-price", "provider_billing_final": false}}}}}}}

@@ -1,0 +1,7 @@
+# AWS::Lambda::Function: resource requirements, non-IAM facts only (tools/resource_requirements.py, README.md).
+type: AWS::Lambda::Function
+limits:
+  # Read by deploy_preflight.lambda_environment_failures (T2.4).
+  environment_bytes:
+    value: 4096
+    evidence: "Lambda quotas (gettingstarted-limits.html): 4 KB for all environment variables of one function, measured as the Variables map in JSON"

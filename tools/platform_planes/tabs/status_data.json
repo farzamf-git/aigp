@@ -1,0 +1,3197 @@
+[
+ {
+  "view": "journeys",
+  "persona": "Owner (platform)",
+  "journey": "Run the Console",
+  "step": "Host the Console",
+  "status": "✅ Works",
+  "today": "**Choose profile:** Set `mode` in `production/hardening.toml`, commit it, then re-run `uv run --no-sync pytest -q` and `python3 tools/local_ci.py`. Restart any local Console with the generated env. `switch.sh` writes `production/generated/console.env` (local Console) and `production/generated/parameters/<template>.txt` (override files for the other templates). Every switchable difference lives as data in `hardening.toml`; code reads the values, not the mode name. **Host the Console:** Create the artifact bucket, review the plan, deploy the Console stack, then configure it. `bootstrap` creates the artifact bucket (always `Retain`). `plan` and `deploy` pass the profile values to `console.yaml` and pin every deploy artifact by S3 VersionId. `configure` installs only a signed, published SDK release (`verified_release` and `codeartifact-outputs.json`) in both profiles; a local run does not need it. · Screen: Terminal, outside the Console: `production/switch.sh demo|production` · Terminal: `uv run python apps/console/infra/tools/host.py bootstrap | plan | deploy | configure --account ID` · Evidence: Committed `hardening.toml`, the generated env and parameter files, and a gate run. Stack plan, deploy result and the verified SDK release. · The repository is set to `mode = \"demo\"` today. · Today the demo profile also skips 13 test paths and 4 gate steps, uses the HMAC demo key and an unsigned approval proof (items 1, 2, 4, D): a defect, to fix to the production behaviour (v23). · Two contributor rules (items 3 and E) live in `CONTRIBUTING.md`, not in the profile file. · The Console never shows which profile is active: no profile banner (gap 24). · Hosting needs a signed SDK release in both profiles; there is no profile value that accepts pinned local wheels (gap 27). · `host.py` maps only `AIGP_CONSOLE_APPROVAL_ISSUER` to a stack parameter. A hosted stack needs its `OnboardingFactory` parameter set by hand (`console.yaml:180`). · The downgrade guard (`refuse_protection_downgrade`, `host.py:127-139,973`) covers only the Console stack. · Demo: `switch.sh demo` lowers only retention: `Delete` policy, PITR off, 7-day logs. Every test path and gate step and KMS-signed approvals are as in production (v23); demo KMS-signs the kit and bundles without the SLSA release chain, uses one key per use case without rotation, and leaves evaluations off by default (v24). `host.py` passes the demo values. It refuses to lower `Retain`, PITR or deletion protection on an existing stack: deploy the demo profile to a new stack. · Production: `switch.sh production`: the hook points to the KMS approval issuer. `Retain`, PITR on, versioning `Enabled`, 30-day logs, table deletion protection, KMS-signed approvals, KMS/DSSE/SLSA provenance. Same commands with production values: `Retain`, PITR on, 30-day logs, versioning `Enabled`. · Evidence in code: `production/switch.sh`, `hardening.toml:4`; `host.py:465-490,888-903,1070-1074`, `build_bundle.py:45`",
+  "gaps": [
+   24,
+   27
+  ],
+  "targets": [
+   "The np Console stack `aigp-np-console` uses the existing AIGP pool (`CreateCognito=false`). Live checks run as the restricted np live-check role, never as Admin; every role it creates carries the `aigp-np-boundary` permissions boundary (G16)."
+  ]
+ },
+ {
+  "view": "journeys",
+  "persona": "Owner (platform)",
+  "journey": "Run the Console",
+  "step": "Connect sign-in",
+  "status": "🟡 Partial (Cognito only)",
+  "today": "Choose the built-in Console Cognito pool (`CreateCognito=true`) or connect the shared AIGP pool. `shared_identity.py plan/deploy` adds the Console client and groups to the shared pool. The pool itself is never edited. · Screen: Terminal: `shared_identity.py plan` / `deploy`, or the built-in pool · Evidence: The `shared-identity` stack with its client and groups. · Demo: Built-in Console Cognito pool or the shared pool. · Production: Shared AIGP pool through `shared_identity.py plan/deploy`. · Evidence in code: `shared_identity.py:1-4,118`, `console.yaml:98`",
+  "gaps": [],
+  "targets": [
+   "P0",
+   "The existing AIGP Cognito pool only (v5, v13); every other IdP is \"to be implemented\". The pool is guarded: a snapshot and a drift check before every live batch, Add-only np changes (one np app client, `spoke-*` groups, the `aigp-np` resource server) through a service role, and `CODEOWNERS` owner review on the pool-protecting files (`shared-identity*.yaml`, `np-live-check-role.yaml`); P0 imports the pool into a `Retain` stack (X-11)."
+  ]
+ },
+ {
+  "view": "journeys",
+  "persona": "Owner (platform)",
+  "journey": "Run the Console",
+  "step": "Manage users",
+  "status": "🟡 Partial (terminal only)",
+  "today": "`account.py` creates each person in Cognito from a terminal. The Console has no Users and access screen. · Screen: Terminal: `account.py` · Evidence: Cognito users. · Demo vs prod: Same in both profiles. · Evidence in code: `account.py:65`",
+  "gaps": [],
+  "targets": [
+   "P7",
+   "A Users and access screen in the Console, owned by the Admin (P7)."
+  ]
+ },
+ {
+  "view": "journeys",
+  "persona": "Owner (platform)",
+  "journey": "Run the Console",
+  "step": "Assign personas",
+  "status": "🟡 Partial (today's role names)",
+  "today": "Create each person with a group and explicit scopes. Groups map to server-owned action and scope pairs. The Console builds each person's menu from those grants. · Screen: Terminal: `account.py --group admin|builder|operator|observer|viewer|sandbox-operator` · Evidence: Group membership in Cognito, and the menu each person sees. · Two role tables disagree: the hosted table gives `console-operator` `execute:retire` and `hitl:decide`; the shared-pool table does not (gap 18). · No standard role sees the onboarding screen (`/onboarding`), Blueprint catalogue or Durable workflows (they need `onboarding:read`, `marketplace:read`, `temporal:read`) (gap 18). · `console-operator` holds `execute:resilience` (CON-1); overrides are still not enforced (gap 1). · Demo vs prod: Same in both profiles. · Hand-off note: Shared-pool groups: `aigp-console-admin`, `-builder`, `-operator`, `-observer`, `-viewer`, `-sandbox-operator`. The built-in pool uses `console-*` names without `sandbox-operator`. · Hand-off note: There is no Monitor role and no Observer group: `console-observer` and `console-viewer` are removed (#822), their reads run in Execute (`console-operator`), and Super user (`console-superuser`) reads everything. · Evidence in code: `account.py:65`, `shared-identity.yaml:41-58`, `console.yaml:1391-1409`",
+  "gaps": [
+   1,
+   18
+  ],
+  "targets": [
+   "P7",
+   "P8",
+   "Before #822 the plan had Admin, Platform Controller, Builder, Executor and Observer (P7, P8). On main (#822, #823, #832): Control (`console-admin`), Build (`console-builder`), Execute (`console-operator`, Observer merged in), Owner (platform) (`console-identity-admin`) and Super user (`console-superuser`)."
+  ]
+ },
+ {
+  "view": "journeys",
+  "persona": "Owner (platform)",
+  "journey": "Run the Console",
+  "step": "Assign spokes",
+  "status": "🟡 Partial (per person, terminal)",
+  "today": "`account.py` grants explicit scopes per person, and groups map to server-owned action and scope pairs. An optional Verified Permissions policy store can authorize Console calls (`AvpPolicyStoreId`). No spokes exist yet (gap 13). · Screen: Terminal: `account.py` · Evidence: Scopes on each person's grants. · Demo vs prod: Same in both profiles. · Evidence in code: `console.yaml:55,643`, `auth.py:160-163`",
+  "gaps": [
+   13
+  ],
+  "targets": [
+   "P7",
+   "Assignments of users and groups to personas and spokes in the Users and access screen; the Controller creates the spokes (P7, v10)."
+  ]
+ },
+ {
+  "view": "journeys",
+  "persona": "Owner (platform)",
+  "journey": "Run the Console",
+  "step": "Console settings",
+  "status": "🎯 Target",
+  "today": "No settings screen. The profile and its retention values come from `production/hardening.toml` through `switch.sh` and `host.py`. · Screen: No screen today. · Evidence: None today. · Demo vs prod: Same in both profiles. · Evidence in code: `hardening.toml:4`",
+  "gaps": [],
+  "targets": [
+   "P7",
+   "A Console settings screen backed by AppConfig and Parameter Store (P7)."
+  ]
+ },
+ {
+  "view": "journeys",
+  "persona": "Control",
+  "journey": "C1 · Set up the hub",
+  "step": "Identity",
+  "status": "🟡 Partial",
+  "today": "The enterprise baseline holds an `identity_profile_ref`. Sign-in is Cognito. The trace ID is a hash of the request ID, so a call does not carry user, agent, use case and request end to end (gap 15). · Screen: Control (`/control`) › Configure controls › Enterprise baseline · Evidence: None today. · Demo vs prod: Same in both profiles. · Evidence in code: `enterprise_contracts.py:13-27`",
+  "gaps": [
+   15
+  ],
+  "targets": []
+ },
+ {
+  "view": "journeys",
+  "persona": "Control",
+  "journey": "C1 · Set up the hub",
+  "step": "Models",
+  "status": "❌ Lacking",
+  "today": "The control profile has no model, Region or endpoint field, and no screen takes a model ARN. Bedrock models are the adopter's; direct Bedrock calls bypass the Gateway unless routed through Gateway inference targets. A direct call is a defect in demo and prod alike: every model call must go through Gateway inference targets (v23). · Screen: No screen today. · Evidence: None today. · Demo vs prod: Same in both profiles. · Evidence in code: `enterprise_contracts.py:13-27`",
+  "gaps": [],
+  "targets": [
+   "P4",
+   "Models entered by ARN and validated before Enforce (v7; registry lifecycle P4)."
+  ]
+ },
+ {
+  "view": "journeys",
+  "persona": "Control",
+  "journey": "C1 · Set up the hub",
+  "step": "Tools and agents",
+  "status": "❌ Lacking",
+  "today": "The Agent Registry is an SDK adapter only, not provisioned. The baseline holds `contract_profile_refs`; no catalog entry carries a signature, and no screen takes a tool ARN (only the shared Gateway and Policy Engine ARNs are format-checked, in the templates). · Screen: No screen today. · Evidence: None today. · Demo vs prod: Same in both profiles. · Evidence in code: `enterprise_contracts.py:13-27`",
+  "gaps": [],
+  "targets": [
+   "P4",
+   "Registry lifecycle: publish, curate, approve, deprecate (P4)."
+  ]
+ },
+ {
+  "view": "journeys",
+  "persona": "Control",
+  "journey": "C1 · Set up the hub",
+  "step": "MCP servers",
+  "status": "❌ Lacking",
+  "today": "No MCP server catalog entry type, build path or Gateway target attachment exists; the Agent Registry is an SDK adapter only (P4). · Screen: No screen today. · Evidence: None today. · Demo vs prod: Same in both profiles. · Evidence in code: `enterprise_contracts.py:13-27`",
+  "gaps": [],
+  "targets": [
+   "P4",
+   "Shared MCP servers as a hub catalog entry type, attached as Gateway targets (v25; registry lifecycle P4)."
+  ]
+ },
+ {
+  "view": "journeys",
+  "persona": "Control",
+  "journey": "C1 · Set up the hub",
+  "step": "Memory",
+  "status": "🟡 Partial",
+  "today": "The baseline holds a `context_profile_ref`. A managed knowledge base is an optional per-use-case template. AgentCore Memory is SDK and adopter only: the memory package models namespaces, strategies, event expiry and KMS, but Control sets none of them, and there is no hub or use-case level (P5). · Screen: No screen today. · Evidence: None today. · Demo vs prod: Same in both profiles. · Evidence in code: `enterprise_contracts.py:13-27`",
+  "gaps": [],
+  "targets": [
+   "P5",
+   "Two-level memory: hub rules, then use-case strategies (v7)."
+  ]
+ },
+ {
+  "view": "journeys",
+  "persona": "Control",
+  "journey": "C1 · Set up the hub",
+  "step": "Storage and keys",
+  "status": "🟡 Partial",
+  "today": "Retention, PITR, versioning and deletion policies come from the profile in `production/hardening.toml`, not from Control. KMS keys stay `Retain` in both profiles. Each stack creates its own keys (Console, candidate, approval, one `SourceSigningKey` per binding, Temporal); Control sets no key policy baseline and no encryption rules. · Screen: No screen today. · Evidence: None today. · Demo: `Delete`, PITR off, 7-day logs. · Production: `Retain`, PITR on, 30-day logs, versioning `Enabled`. · Evidence in code: `hardening.toml:4`",
+  "gaps": [],
+  "targets": []
+ },
+ {
+  "view": "journeys",
+  "persona": "Control",
+  "journey": "C1 · Set up the hub",
+  "step": "Observability sinks",
+  "status": "🟡 Partial",
+  "today": "The baseline holds `observability_profile_ref` and `health_profile_ref`. Log retention comes from the profile; decision records have no audit retention (gap 7). · Screen: No screen today. · Evidence: None today. · Demo vs prod: Same in both profiles. · Evidence in code: `enterprise_contracts.py:13-27`",
+  "gaps": [
+   7
+  ],
+  "targets": []
+ },
+ {
+  "view": "journeys",
+  "persona": "Control",
+  "journey": "C1 · Set up the hub",
+  "step": "Policies and safety",
+  "status": "🟡 Partial",
+  "today": "Only the Policy Engine ships in `shared-services.yaml`; no AIGP code creates Cedar policies. The baseline holds `policy_profile_refs` and `guardrail_profile_refs`. `shared-interceptors.yaml` deploys only AIGP's own request and response Lambdas; no Lambda ARN can be entered. Dogwood appears only in the SDK guardrail package. **Set the universal baseline:** Click **Save universal controls**. The enterprise baseline narrows every profile: `assert_profile_governance` allows narrowing only. **Draft and simulate:** Click **Create draft** → **Resolve effective** → **Run simulation**. Creates `profile@version`; the enterprise baseline check narrows it; the simulation returns findings `BOUND`, `REQUIRED_PROFILE_MISSING`, `UNIVERSAL_CONTROL_REQUIRED`. **Check impact:** Ask which systems and candidates a change affects. The impact API returns affected systems and candidates to recertify. · Screen: Control (`/control`) › Configure controls › Enterprise baseline · Control › Configure controls › Application profile · No screen: the impact API exists (`main.py:1238`) but no client calls it · Evidence: Saved baseline in `ConsoleStateTable`. Builders see it as the locked \"Universal controls (locked)\" panel in Build. A versioned draft and its simulation findings. Impact list (API only). · No hub-and-spoke inheritance: any parent profile returns 422 (gap 13). · Evaluations are not Control-owned: they come from the Builder's manifest, which can set them to `()` (gap 5). · At least seven enforcement-mode vocabularies: `ControlMode` defaults to `enforce`; SDK settings default to `LOG_ONLY` or `observe` (gap 3). · \"Resolve effective\" is jargon on screen (gap 23). · The rollback, impact and events APIs exist; none is in `api.ts`, so the Platform Controller never sees them (gap 17). · Demo: Same logic; history is deleted with the stack. Same in both profiles. Same in both profiles. · Production: Same logic; history is retained with PITR. Same in both profiles. Same in both profiles. · Agent: today the Console assistant makes proposals at `/v1/assistant/proposals` (`main.py:905`); this agent is target P9. · Evidence in code: `enterprise.py:107-132`, `ControlBuild.tsx:244`; `services.py:64-185`, `ControlBuild.tsx:250-251`, `hosted-e2e/journey.spec.ts:87-96`; `main.py:1238`, `main.py:1263`, `main.py:1283`",
+  "gaps": [
+   3,
+   5,
+   13,
+   17,
+   23
+  ],
+  "targets": [
+   "P9",
+   "Hub baseline policies reach spokes through service-managed StackSets; the Agent Registry is shared with AWS RAM."
+  ]
+ },
+ {
+  "view": "journeys",
+  "persona": "Control",
+  "journey": "C1 · Set up the hub",
+  "step": "Guardrails",
+  "status": "🟡 Partial",
+  "today": "Bedrock Guardrails are used only through the SDK guardrail package (`governance/guardrails/managed/bedrock.py`); the baseline holds `guardrail_profile_refs`, and no Control setting defines a guardrail (gap 2). · Screen: No screen today. · Evidence: None today. · Demo vs prod: Same in both profiles.",
+  "gaps": [
+   2
+  ],
+  "targets": [
+   "Guardrails as a hub control in the signed bundle; Execution pins the version on every model route (v12)."
+  ]
+ },
+ {
+  "view": "journeys",
+  "persona": "Control",
+  "journey": "C1 · Set up the hub",
+  "step": "Interceptors",
+  "status": "❌ Lacking",
+  "today": "`shared-interceptors.yaml` deploys only AIGP's own request and response Lambdas; no Lambda ARN can be entered. · Screen: No screen today. · Evidence: None today. · Demo vs prod: Same in both profiles.",
+  "gaps": [],
+  "targets": [
+   "Custom interceptors by ARN, chained by AIGP (v8, v9)."
+  ]
+ },
+ {
+  "view": "journeys",
+  "persona": "Control",
+  "journey": "C1 · Set up the hub",
+  "step": "Cost and resilience",
+  "status": "🟡 Partial",
+  "today": "The baseline holds `finops_profile_ref` and `rate_limit_profile_refs`. Budget limits are set in per-use-case config; the request interceptor reserves against them and refuses with 403 `BUDGET_EXCEEDED`. · Screen: No screen today. · Evidence: None today. · Demo vs prod: Same in both profiles. · Evidence in code: `enterprise_contracts.py:13-27`, `shared_gateway.py:593`",
+  "gaps": [],
+  "targets": []
+ },
+ {
+  "view": "journeys",
+  "persona": "Control",
+  "journey": "C1 · Set up the hub",
+  "step": "Quality bars",
+  "status": "❌ Lacking",
+  "today": "Evaluations are not Control-owned: they come from the Builder's manifest, which can set them to `()` (gap 5). · Screen: No screen today. · Evidence: None today. · Demo vs prod: Same in both profiles.",
+  "gaps": [
+   5
+  ],
+  "targets": [
+   "Control sets the required evaluators, datasets and thresholds per risk tier; Build runs them (gap 5)."
+  ]
+ },
+ {
+  "view": "journeys",
+  "persona": "Control",
+  "journey": "C1 · Set up the hub",
+  "step": "Security standards",
+  "status": "🎯 Target",
+  "today": "Control holds no security standards today. · Screen: No screen today. · Evidence: None today. · Demo vs prod: Same in both profiles.",
+  "gaps": [],
+  "targets": [
+   "P12",
+   "AWS Security Agent checks the code against these standards in Build; the Evidence Review agent judges them in C3 (P12, to be built: BLD-4)."
+  ]
+ },
+ {
+  "view": "journeys",
+  "persona": "Control",
+  "journey": "C1 · Set up the hub",
+  "step": "CI/CD baseline",
+  "status": "🎯 Target",
+  "today": "Control does not hold a CI/CD baseline; the Builder's manifest chooses the gates (gap 5). · Screen: No screen today. · Evidence: None today. · Demo vs prod: Same in both profiles.",
+  "gaps": [
+   5
+  ],
+  "targets": [
+   "A hub CI/CD baseline in the signed bundle; Build runs the resolved CI and Execution runs the resolved CD (v26)."
+  ]
+ },
+ {
+  "view": "journeys",
+  "persona": "Control",
+  "journey": "C1 · Set up the hub",
+  "step": "AIGP best practices",
+  "status": "🎯 Target",
+  "today": "AIGP best practices are not a control area yet. · Screen: No screen today. · Evidence: None today. · Demo vs prod: Same in both profiles.",
+  "gaps": [],
+  "targets": [
+   "AIGP best practices as a control area; the Build Review agent checks the code against them (v5)."
+  ]
+ },
+ {
+  "view": "journeys",
+  "persona": "Control",
+  "journey": "C1 · Set up the hub",
+  "step": "Enforce hub bundle",
+  "status": "🟡 Partial (activates; publishes nothing)",
+  "today": "**Activate the profile:** Activate the exact digest. The screen warns: \"Existing builds must rebind and recertify.\" Fences the scope and writes the activation and a `ControlEvent`. A release is refused when its controls change. **Controls reach live traffic:** Expect the active profile to govern live traffic. Today nothing publishes the profile. Live traffic runs on whatever the shared stack was deployed with. · Screen: Control › Application profile › **Activate** · Nothing to click: this should follow activation automatically · Evidence: Activation record and a `ControlEvent` with the profile digest. None. Nothing proves a control is live (gap 14). · Activation records the profile; nothing publishes it to the runtime (gap 2). · No control bundle publication (gap 2). · At least seven enforcement-mode vocabularies (gap 3). · No control-health assurance (gap 14). · Demo: History is lost when the stack is deleted (`ConsoleStateTable` `Delete`, PITR off). ❌ Lacking in both profiles (gap 2). · Production: History retained (`Retain`, PITR on). ❌ Lacking in both profiles (gap 2). · Hand-off note: To Builder: the active profile digest. Every build binds it; existing builds rebind and recertify. · Evidence in code: `services.py:187-320`, `console.yaml:343-370`, `EnterpriseShell.tsx:112`; `services.py` `activate()` publishes nothing",
+  "gaps": [
+   2,
+   3,
+   14
+  ],
+  "targets": [
+   "On activation, publish a resolved bundle (profile ref, digest, mode, owner configurations) through AWS AppConfig hosted configuration with a JSON-schema validator and alarm-based rollback, or through S3 with a KMS-signed digest. The runtime refuses a digest mismatch. Keep the Gateway in `ENFORCE`, deny `UpdateGateway` by IAM policy, alarm on a mode change."
+  ]
+ },
+ {
+  "view": "journeys",
+  "persona": "Control",
+  "journey": "C1 · Set up the hub",
+  "step": "Propagate the change",
+  "status": "🎯 Target",
+  "today": "Nothing pushes approvals, updates or rejections to Build and Execution (gap 2). · Screen: No screen today. · Evidence: None today. · Demo vs prod: Same in both profiles.",
+  "gaps": [
+   2
+  ],
+  "targets": [
+   "Bundle versions plus events: Build re-checks and rejects with reasons; the Execution gate pins the version (v5)."
+  ]
+ },
+ {
+  "view": "journeys",
+  "persona": "Control",
+  "journey": "C1 · Set up the hub",
+  "step": "Re-check open use cases",
+  "status": "🎯 Target",
+  "today": "Nothing re-checks open candidates when a bundle changes (gap 2). · Screen: No screen today. · Evidence: None today. · Demo vs prod: Same in both profiles.",
+  "gaps": [
+   2
+  ],
+  "targets": [
+   "Build Review re-checks open use cases on every bundle event (v5)."
+  ]
+ },
+ {
+  "view": "journeys",
+  "persona": "Control",
+  "journey": "C2 · Set up a spoke",
+  "step": "Create the spoke",
+  "status": "❌ Lacking",
+  "today": "No spokes: hub-and-spoke inheritance does not exist and any parent profile returns 422 (gap 13). · Screen: No screen today. · Evidence: None today. · Demo vs prod: Same in both profiles. · Evidence in code: `enterprise.py:107-132`",
+  "gaps": [
+   13
+  ],
+  "targets": [
+   "P11",
+   "Spokes as Cognito groups with Console-enforced scope, and spoke bundles (P11, to be built: CTL-2)."
+  ]
+ },
+ {
+  "view": "journeys",
+  "persona": "Control",
+  "journey": "C2 · Set up a spoke",
+  "step": "Pick from hub Registry",
+  "status": "❌ Lacking",
+  "today": "No catalog exists to pick from (P4), and no spoke to hold the choice (gap 13). · Screen: No screen today. · Evidence: None today. · Demo vs prod: Same in both profiles.",
+  "gaps": [
+   13
+  ],
+  "targets": [
+   "P4",
+   "P11",
+   "Spokes as Cognito groups with Console-enforced scope, and spoke bundles (P11, to be built: CTL-2)."
+  ]
+ },
+ {
+  "view": "journeys",
+  "persona": "Control",
+  "journey": "C2 · Set up a spoke",
+  "step": "Expand the hub",
+  "status": "❌ Lacking",
+  "today": "No spokes: hub-and-spoke inheritance does not exist and any parent profile returns 422 (gap 13). Today a use-case profile draft is made in Control (`/control`). · Screen: No screen today. · Evidence: None today. · Demo vs prod: Same in both profiles. · Agent: today the Console assistant makes proposals at `/v1/assistant/proposals` (`main.py:905`); this agent is target P9. · Evidence in code: `enterprise.py:107-132`",
+  "gaps": [
+   13
+  ],
+  "targets": [
+   "P9",
+   "P11",
+   "Spoke rules that inherit the hub and never contradict it (P11, to be built: CTL-2; gap 13)."
+  ]
+ },
+ {
+  "view": "journeys",
+  "persona": "Control",
+  "journey": "C2 · Set up a spoke",
+  "step": "Set spoke budgets",
+  "status": "❌ Lacking",
+  "today": "Budget limits are set per use case today; there is no spoke level (gap 13). · Screen: No screen today. · Evidence: None today. · Demo vs prod: Same in both profiles.",
+  "gaps": [
+   13
+  ],
+  "targets": [
+   "P11",
+   "Spokes as Cognito groups with Console-enforced scope, and spoke bundles (P11, to be built: CTL-2)."
+  ]
+ },
+ {
+  "view": "journeys",
+  "persona": "Control",
+  "journey": "C2 · Set up a spoke",
+  "step": "Spoke guardrails",
+  "status": "❌ Lacking",
+  "today": "No spoke exists (gap 13), and guardrails are not a Control setting (gap 2). · Screen: No screen today. · Evidence: None today. · Demo vs prod: Same in both profiles.",
+  "gaps": [
+   2,
+   13
+  ],
+  "targets": [
+   "P11",
+   "Spoke guardrail additions in the signed spoke bundle (P11, to be built: CTL-2)."
+  ]
+ },
+ {
+  "view": "journeys",
+  "persona": "Control",
+  "journey": "C2 · Set up a spoke",
+  "step": "Spoke MCP servers",
+  "status": "❌ Lacking",
+  "today": "No MCP server catalog entry type, build path or Gateway target attachment exists; the Agent Registry is an SDK adapter only (P4). No spoke exists (gap 13). · Screen: No screen today. · Evidence: None today. · Demo vs prod: Same in both profiles.",
+  "gaps": [
+   13
+  ],
+  "targets": [
+   "P4",
+   "P11",
+   "Spoke MCP servers as spoke catalog additions (v25; P11, to be built: CTL-2)."
+  ]
+ },
+ {
+  "view": "journeys",
+  "persona": "Control",
+  "journey": "C2 · Set up a spoke",
+  "step": "Spoke CI/CD additions",
+  "status": "❌ Lacking",
+  "today": "No spoke exists (gap 13), and Control holds no CI/CD baseline (gap 5). · Screen: No screen today. · Evidence: None today. · Demo vs prod: Same in both profiles. · Agent: today the Console assistant makes proposals at `/v1/assistant/proposals` (`main.py:905`); this agent is target P9.",
+  "gaps": [
+   5,
+   13
+  ],
+  "targets": [
+   "P9",
+   "P11",
+   "Spoke CI/CD additions in the signed spoke bundle; Build and Execution run hub + spoke (v26; P11, to be built: CTL-2)."
+  ]
+ },
+ {
+  "view": "journeys",
+  "persona": "Control",
+  "journey": "C2 · Set up a spoke",
+  "step": "Enforce spoke bundle",
+  "status": "❌ Lacking",
+  "today": "Nothing publishes a bundle (gap 2), and no spoke exists (gap 13). · Screen: No screen today. · Evidence: None today. · Demo vs prod: Same in both profiles.",
+  "gaps": [
+   2,
+   13
+  ],
+  "targets": [
+   "P11",
+   "Signed, versioned spoke bundles that Build and Execution verify (P11, to be built: CTL-2)."
+  ]
+ },
+ {
+  "view": "journeys",
+  "persona": "Control",
+  "journey": "C3 · Approve use cases",
+  "step": "Receive the candidate",
+  "status": "❌ Lacking (goes to an Executor)",
+  "today": "No review step: the Builder nominates the signed candidate straight to an Executor (Execute › Nominated). · Screen: No screen today. · Evidence: None today. · Demo vs prod: Same in both profiles.",
+  "gaps": [],
+  "targets": [
+   "P1",
+   "The candidate and its conformance report go to the Platform Controller first (P1)."
+  ]
+ },
+ {
+  "view": "journeys",
+  "persona": "Control",
+  "journey": "C3 · Approve use cases",
+  "step": "Review and approve evidence",
+  "status": "❌ Lacking (not built)",
+  "today": "Control qualifies and registers the release. In the target, Control checks that the exact candidate passed the required gates and evals, then registers it as allowed. The release-manager role does not exist yet. · Screen: No screen: the step does not exist today · Evidence: None today. · No separate step: Build nominates straight to an Executor. · Evaluation requirements are Builder-set, not Control-owned (gap 5). · Demo vs prod: ❌ Missing in both profiles. · Hand-off note: From Builder: a signed candidate. · Hand-off note: To Executor: a qualified, registered release. · Agent: today the Console assistant makes proposals at `/v1/assistant/proposals` (`main.py:905`); this agent is target P9.",
+  "gaps": [
+   5
+  ],
+  "targets": [
+   "P1",
+   "P4",
+   "P9",
+   "🎯 Plane-model target P1: Builder submits → Control qualifies and registers → Executor approves deployment. The registry lifecycle (publish, curate, approve, deprecate) is P4."
+  ]
+ },
+ {
+  "view": "journeys",
+  "persona": "Control",
+  "journey": "C3 · Approve use cases",
+  "step": "Approve or reject",
+  "status": "❌ Lacking (not built)",
+  "today": "No approval step exists: Build nominates straight to an Executor. · Screen: No screen today. · Evidence: None today. · Demo vs prod: Same in both profiles. · Agent: today the Console assistant makes proposals at `/v1/assistant/proposals` (`main.py:905`); this agent is target P9.",
+  "gaps": [],
+  "targets": [
+   "P9",
+   "Control approves the release, evidence first, in demo and prod (CTL-4): the approver is not the submitter, and the approval fails with 409 if the bundle head moved."
+  ]
+ },
+ {
+  "view": "journeys",
+  "persona": "Control",
+  "journey": "C3 · Approve use cases",
+  "step": "Register the release",
+  "status": "❌ Lacking",
+  "today": "The Agent Registry is an SDK adapter only, not provisioned. The Catalogue keeps its own states (draft, submitted, quarantined, approved, deprecated, revoked), not the target stages. · Screen: No screen today. · Evidence: None today. · Demo vs prod: Same in both profiles.",
+  "gaps": [],
+  "targets": [
+   "Control registers the release through native AWS Agent Registry approval, in demo and prod (CTL-4), with the lifecycle stages on the registry record."
+  ]
+ },
+ {
+  "view": "journeys",
+  "persona": "Control",
+  "journey": "C3 · Approve use cases",
+  "step": "Accept or tighten",
+  "status": "❌ Lacking (dashboards only)",
+  "today": "**Respond to evidence:** Act on evidence: roll back, disable a route, revoke. In the target, Control collects traces, cost and policy decisions and acts on them. Today it has dashboards only. **History and rollback:** See earlier versions and roll back. Rollback works in the service (`services.py:187-320`); only the screen is missing. · Screen: No screen: Dashboards show evidence; no response actions exist · No screen (mock-up c in the UI tab). The rollback API exists (`main.py:1263`). · Evidence: Dashboards only; no audit retention (gap 7). Rollback activation and `ControlEvent` (API only). · No audit retention for decision records (gap 7). · Operator overrides are not enforced (gap 1). · No control version history or rollback screen (gap 17). · Demo: ❌ No response actions in both profiles. History is lost when the stack is deleted. · Production: ❌ No response actions in both profiles. History retained with PITR. · Agent: today the Console assistant makes proposals at `/v1/assistant/proposals` (`main.py:905`); this agent is target P9. · Evidence in code: `main.py:1263`; absent from `api.ts`",
+  "gaps": [
+   1,
+   7,
+   17
+  ],
+  "targets": [
+   "P6",
+   "P9",
+   "🎯 Plane-model target P6: response actions (roll back, disable route, revoke, tighten, record exception)."
+  ]
+ },
+ {
+  "view": "journeys",
+  "persona": "Build",
+  "journey": "Onboard a build",
+  "step": "Create the use case",
+  "status": "Demo: 🟡 Partial; Production: ✅ Works",
+  "today": "No spokes exist yet (gap 13). Bring in the first use case. Either the reference worker (SSM marker and encrypted SQS path) or the onboarding API. · Screen: Console › Govern and build › today's onboarding screen (`/onboarding`), or the reference worker · Evidence: A registered use case with its service binding. · Demo onboarding stops at compile (gap 11). · There is no hello-world onboarding path (gap 12). · Demo: Reference worker, or demo onboarding, which stops at compile (gap 11). · Production: Approved native adapters through `platform_onboarding:configure`. · Evidence in code: `apps/console/README.md` Boundaries, `platform-registration.md:144`, `native_acceptance.py:490-525`",
+  "gaps": [
+   11,
+   12,
+   13
+  ],
+  "targets": []
+ },
+ {
+  "view": "journeys",
+  "persona": "Build",
+  "journey": "Onboard a build",
+  "step": "Point the repository",
+  "status": "🟡 Partial",
+  "today": "Source is connected at onboarding through the signed source inventory. Write the agent, tools and adapters. The generator leaves an application-owned `compose` stub. · Screen: Team repository · Evidence: Team source code. · Teams hand-write adoption code; AIGP ships no runnable pattern (gap 10). · Demo vs prod: ❌ Hand-written by the team in both profiles. · Evidence in code: `generator.py:147-170`",
+  "gaps": [
+   10
+  ],
+  "targets": [
+   "Upload or link the code; Build checks it (rule 4)."
+  ]
+ },
+ {
+  "view": "journeys",
+  "persona": "Build",
+  "journey": "Onboard a build",
+  "step": "See hub-and-spoke rules",
+  "status": "🟡 Partial",
+  "today": "Builders see inherited controls as the locked \"Universal controls (locked)\" panel. There is no catalog of approved models, tools or MCP servers, and no spoke. Pick one of two guides and generate an editable project. The generator renders an editable project from locked assets and never deploys. Only two prose-only templates exist (`request-service`, `review-workflow`), each a single `GUIDE.md`. · Screen: Team repository: development CLI (SDK). Console › Blueprint catalogue (`/catalogue`) only with `marketplace:read`. · Evidence: A generated project in the team repository. · No runnable pattern templates or scaffold (gap 10). · The Blueprint catalogue is hidden from every standard role (gap 18). · Demo: Locked assets (\"deliberately unapproved\"). · Production: Same, with assets approved through the publisher review. · Evidence in code: `development/__main__.py:42`, `templates.py:1-5,30-35`, `generator.py:1-5`",
+  "gaps": [
+   10,
+   18
+  ],
+  "targets": [
+   "Templates for assistant, guided workflow, event automation and multi-agent, and a `--pattern` option on the development CLI (gap 10). Build reads hub + spoke and sees only the approved catalog, and inherits the enforcement types, interceptors and budgets, view only. The Builder may add memory strategies within the hub rules, never remove or weaken the Controller's (v7)."
+  ]
+ },
+ {
+  "view": "journeys",
+  "persona": "Build",
+  "journey": "Onboard a build",
+  "step": "Add memory strategies",
+  "status": "❌ Lacking",
+  "today": "AgentCore Memory is SDK and adopter only; no Build screen adds a strategy (P5). · Screen: No screen today. · Evidence: None today. · Demo vs prod: Same in both profiles.",
+  "gaps": [],
+  "targets": [
+   "P5",
+   "Builder-added memory strategies within the hub rules (v7)."
+  ]
+ },
+ {
+  "view": "journeys",
+  "persona": "Build",
+  "journey": "Onboard a build",
+  "step": "Agent review",
+  "status": "🟡 Partial (binding only)",
+  "today": "Today the Builder binds controls by hand; there is no agent review and no AWS Security Agent hook. **Compose and bind controls:** Bind the system to the active Control profile ref and digest. Inherited controls appear as \"Universal controls (locked)\". Console Build stores the manifest with the profile ref and digest. **Validate:** Validate. If it fails, go back to Compose. Checks the binding; returns `CONTROL_BINDING_STALE` when the profile changed. **Write evaluations:** Write the evaluation dataset and suite. SDK runner and evaluators; cases are written by the team. · Screen: Build (`/build`) › Use case and delivery: **Apply delivery setup** → Compose: **Bind active controls** · Build › CI and evaluations: **Validate system** · Team repository: SDK evaluation framework · Evidence: Saved manifest (**Save manifest**) bound to profile ref + digest. Validation result. Evaluation results attached to the candidate. · Users see the internal code name after each capability label on screen (gap 23). · The Builder chooses which evaluations are required (gap 5). · Demo vs prod: KMS + DSSE/SLSA provenance in both (v23). Today the demo uses the HMAC demo key (item 4): a defect, to fix to the production behaviour (v23). Same in both profiles. In-process suite plus managed AgentCore or Bedrock evaluation jobs owned by the team, in demo and production (v23). · Hand-off note: From Platform Controller: the active profile digest. · Agent: today the Console assistant makes proposals at `/v1/assistant/proposals` (`main.py:905`); this agent is target P9. · Evidence in code: `services.py:356,365-395`, `ControlBuild.tsx:347,527,578`; `services.py:356`, `ControlBuild.tsx:578,620`; `execution/suite.py:89`, `providers/agentcore/jobs.py:70`, `reference.py:166-172`",
+  "gaps": [
+   5,
+   23
+  ],
+  "targets": [
+   "P9",
+   "P12",
+   "Control sets the required evaluators, datasets and thresholds per risk tier; Build runs them (gap 5). Build Review agent with an AWS Security Agent hook (P12, to be built: BLD-4)."
+  ]
+ },
+ {
+  "view": "journeys",
+  "persona": "Build",
+  "journey": "Onboard a build",
+  "step": "Run CI (Build)",
+  "status": "Demo: 🟡 Partial (reference only); Production: ❌ Lacking (hand-written CI)",
+  "today": "**Try the agent:** Check the composition before CI. `api.testSystem` is defined (a local composition check only) but never called. **Submit to CI:** Submit the bound system to CI. CI dispatch: EventBridge → SQS → worker Lambda. The release gate refuses candidates without evaluation and checks. **CI worker builds:** Run tests, evaluations and the image build, then `produce_release_candidate`. The SDK release gate (`produce_release_candidate`) checks evaluations and checks before it makes a candidate. · Screen: No screen · Build › CI and evaluations: **Submit to CI** · Team CI (outside the Console) · Evidence: None. A CI job, or a local candidate when no dispatcher is configured. A release candidate with its evaluation results. · `api.testSystem` is never called; add a Builder \"Check composition\" button (gap 25). · Synthetic local pass: the local candidate claims `console-local-validation` passed 1/1 with score 1.0 (gap 4). · No generic CI worker: only the reference adoption can be certified (gap 9). · Weak artifact contract: `artifact_ref` and `artifact_digest` are optional and the hosted artifact is a JSON manifest (gap 6). · Demo: Same in both profiles. Dispatched to the team's CI worker and signed, in demo and production (v23). Today, with no dispatcher configured, Build makes an unsigned local candidate (`services.py:505`): a defect, to fix to the production behaviour (v23). Reference worker only (reference adoption). Every gate step and test path runs, as in production (v23); today's skip of 4 gate steps and 13 test paths (items 1, 2) is a defect. · Production: Same in both profiles. Dispatched to the team's CI worker and signed, in demo and production (v23). Today, with no dispatcher configured, Build makes an unsigned local candidate (`services.py:505`): a defect, to fix to the production behaviour (v23). ❌ Hand-written by the team (gap 9). Release receipts and package builds required. · Agent: today the Console assistant makes proposals at `/v1/assistant/proposals` (`main.py:905`); this agent is target P9. · Evidence in code: `api.ts:201`, `main.py:107-108`; `services.py:505-521`, `ci/release/candidates.py:50-118`, `console.yaml:422-457,1138`; `reference.py:225-251`, `deployment/ecr.py:23`, `oci.py:244-260`, `deployment/codebuild.py`",
+  "gaps": [
+   4,
+   6,
+   9,
+   25
+  ],
+  "targets": [
+   "P9",
+   "The gate refuses anything outside the catalog or a missing binding (rule 2)."
+  ]
+ },
+ {
+  "view": "journeys",
+  "persona": "Build",
+  "journey": "Onboard a build",
+  "step": "IAM analysis",
+  "status": "❌ Lacking",
+  "today": "No IAM Access Analyzer step exists in Build. · Screen: No screen today. · Evidence: None today. · Demo vs prod: Same in both profiles. · Agent: today the Console assistant makes proposals at `/v1/assistant/proposals` (`main.py:905`); this agent is target P9.",
+  "gaps": [],
+  "targets": [
+   "P9",
+   "IAM analysis as a Build gate, with the IAM Review agent (v13)."
+  ]
+ },
+ {
+  "view": "journeys",
+  "persona": "Build",
+  "journey": "Onboard a build",
+  "step": "Package and keys",
+  "status": "✅ Works",
+  "today": "Nothing; the candidate is signed and stored. The worker signs it with the KMS candidate key and writes `candidates/*` to `ConsoleManifestBucket` (shared Console storage). · Screen: Automatic at certify (worker) · Evidence: A KMS-signed candidate in the versioned store. · Demo: Manifest bucket versioning `Enabled`, `Delete` policy. · Production: Versioning `Enabled`, `Retain` policy. · Evidence in code: `console.yaml:373-376,390-391,949-980`, `reference.py:305-311`",
+  "gaps": [],
+  "targets": []
+ },
+ {
+  "view": "journeys",
+  "persona": "Build",
+  "journey": "Onboard a build",
+  "step": "Build an MCP server",
+  "status": "❌ Lacking",
+  "today": "No MCP server catalog entry type, build path or Gateway target attachment exists; the Agent Registry is an SDK adapter only (P4). · Screen: No screen today. · Evidence: None today. · Demo vs prod: Same in both profiles. · Agent: today the Console assistant makes proposals at `/v1/assistant/proposals` (`main.py:905`); this agent is target P9.",
+  "gaps": [],
+  "targets": [
+   "P4",
+   "P9",
+   "MCP servers built and proved through the same Build gates (v25)."
+  ]
+ },
+ {
+  "view": "journeys",
+  "persona": "Build",
+  "journey": "Onboard a build",
+  "step": "Submit to Control",
+  "status": "🟡 Partial (nominates to an Executor)",
+  "today": "Nominate the signed candidate to a target. `assert_candidate_governance`; requires a signed, certified candidate. · Screen: Build › Review bundle (**Save manifest** / **Download configuration bundle**) → Nominate: **Nominate for execution** · Evidence: A nomination record for the target. · The Builder cannot approve or activate (by design). · No qualification step: today the candidate goes straight to an Executor. · Demo vs prod: ✅ Requires a signed candidate in both profiles. · Hand-off note: Today, to Executor: the nominated candidate appears in Execute › Nominated. · Evidence in code: `enterprise.py:184-212`, `hosted-e2e/journey.spec.ts:110-151`, `hosted-e2e/ui.spec.ts:266`, `ControlBuild.tsx:613,628`",
+  "gaps": [],
+  "targets": [
+   "P1",
+   "Submit the candidate to Control for qualification, not straight to an Executor (P1)."
+  ]
+ },
+ {
+  "view": "journeys",
+  "persona": "Execute",
+  "journey": "Overview",
+  "step": "See what is enforced",
+  "status": "🎯 Target",
+  "today": "No Executor overview screen; Execute (`/execute`) lists nominated candidates and plans. · Screen: No screen today. · Evidence: None today. · Demo vs prod: Same in both profiles. · Today the gate checks the exact `plan_digest`, not the plan against the bundles (P10).",
+  "gaps": [],
+  "targets": [
+   "P10",
+   "An Executor Overview of enforced services, controls and pinned versions (v6)."
+  ]
+ },
+ {
+  "view": "journeys",
+  "persona": "Execute",
+  "journey": "Overview",
+  "step": "Create the views",
+  "status": "🎯 Target",
+  "today": "Dashboards (`/dashboard`) show the fleet. There is no LoB filter, because no spoke exists (gap 13), and no CloudWatch Omni. · Screen: No screen today. · Evidence: None today. · Demo vs prod: Same in both profiles. · Today the gate checks the exact `plan_digest`, not the plan against the bundles (P10).",
+  "gaps": [
+   13
+  ],
+  "targets": [
+   "P10",
+   "P13",
+   "One platform-wide view with LoB and use-case filters and click-through to CloudWatch, X-Ray and AgentCore Observability (P13, to be built: OBS-1)."
+  ]
+ },
+ {
+  "view": "journeys",
+  "persona": "Execute",
+  "journey": "Execute universal",
+  "step": "Deploy shared services",
+  "status": "🟡 Partial (Gateway, interceptors, Policy Engine)",
+  "today": "Deploy the Gateway execution role (bootstrap → pinned → final), then `shared-services.yaml` and `shared-interceptors.yaml`, each with its generated override file. AgentCore Gateway with the policy engine (Cedar) in `ENFORCE`, a request and a response interceptor, a reconciler every 5 minutes (expired holds are charged in full, never released) and the `RequestRouting` table. `shared_gateway_bootstrap.py` validates the receipt offline and makes no AWS calls. · Screen: Terminal: the reviewed bootstrap sequence (`shared-gateway-bootstrap.md`) · Evidence: A closed bootstrap receipt for each transition. · `host.py` applies the profile only to `console.yaml`. These templates take production defaults unless deployed with `--parameter-overrides $(cat production/generated/parameters/<template>.txt)`, and a hand deploy has no downgrade guard. · Guard files exist in `apps/console/infra/guard/`, but no gate step runs them. `shared-services.guard:14` requires TTL on, while `shared-services.yaml:125` keeps TTL off on purpose (gap 20). · Tiers are implicit: no template has an `aigp:lifecycle-tier` tag and there is no Guard rule per tier (gap 19). · Demo: Same sequence; the templates take demo values only through the generated override file (7-day logs, routing table PITR off). · Production: Same sequence; a fresh closed receipt for each transition; retained resources need an owned teardown plan. 30-day logs, PITR on. · Placement: Platform account today (shared Gateway). Only the Policy Engine ships; no AIGP code creates Cedar policies. Publishing route policy from Control is gap 2. · Today the gate checks the exact `plan_digest`, not the plan against the bundles (P10). · Agent: today the Console assistant makes proposals at `/v1/assistant/proposals` (`main.py:905`); this agent is target P9. · Evidence in code: `shared_gateway_bootstrap.py:1-5,128`, `shared-services.yaml:104-171`, `shared-interceptors.yaml:50-80,149-250,263-266`, `coordination-read-verifier.yaml:57,77`",
+  "gaps": [
+   2,
+   19,
+   20
+  ],
+  "targets": [
+   "P9",
+   "P10"
+  ]
+ },
+ {
+  "view": "journeys",
+  "persona": "Execute",
+  "journey": "Execute universal",
+  "step": "Attach shared MCP servers",
+  "status": "❌ Lacking",
+  "today": "No MCP server catalog entry type, build path or Gateway target attachment exists; the Agent Registry is an SDK adapter only (P4). · Screen: No screen today. · Evidence: None today. · Demo vs prod: Same in both profiles. · Today the gate checks the exact `plan_digest`, not the plan against the bundles (P10). · Agent: today the Console assistant makes proposals at `/v1/assistant/proposals` (`main.py:905`); this agent is target P9.",
+  "gaps": [],
+  "targets": [
+   "P4",
+   "P9",
+   "P10",
+   "Shared MCP servers attached as Gateway targets once per hub (v25)."
+  ]
+ },
+ {
+  "view": "journeys",
+  "persona": "Execute",
+  "journey": "Execute universal",
+  "step": "Load hub policies",
+  "status": "❌ Lacking",
+  "today": "No AIGP code creates Cedar policies; publishing from Control is gap 2. · Screen: No screen today. · Evidence: None today. · Demo vs prod: Same in both profiles. · Today the gate checks the exact `plan_digest`, not the plan against the bundles (P10). · Agent: today the Console assistant makes proposals at `/v1/assistant/proposals` (`main.py:905`); this agent is target P9.",
+  "gaps": [
+   2
+  ],
+  "targets": [
+   "P9",
+   "P10"
+  ]
+ },
+ {
+  "view": "journeys",
+  "persona": "Execute",
+  "journey": "Execute universal",
+  "step": "Enforce every call",
+  "status": "🟡 Partial (not profile-driven)",
+  "today": "Callers get a machine token and call the use case. The Gateway enforces Control's rules. Gateway checks the JWT → request interceptor admits (budget reservation) or denies (403 `BUDGET_EXCEEDED`, 409 `REQUEST_REPLAY`, else 403 `ADMISSION_DENIED`; the Gateway answers the caller) → Cedar policy decides (`ENFORCE`) → the target runs → response interceptor settles the ledger and writes observations → the reconciler (every 5 minutes) charges expired holds in full. · Screen: No screen: the use case's callers send requests through the shared Gateway · Evidence: Observations rows (read by Dashboards), interceptor logs and budget ledger entries. · Runs on the controls the shared stack was deployed with, not the active profile (gap 2). · Executor overrides change no traffic (gap 1). · No end-to-end correlation: the trace ID is a hash of the request ID (gap 15). · About 620 lines of SDK interceptors are not deployed (gap 26). · Gateway controls cover only Gateway traffic: direct Bedrock calls bypass them unless routed through Gateway inference targets. A direct call is a defect in demo and prod alike: every model call must go through Gateway inference targets (v23). · Demo: Interceptor logs 7 days (with the generated override file); binding tables `Delete`. · Production: 30-day logs; `Retain`. Decision records need audit retention (gap 7). · Today the gate checks the exact `plan_digest`, not the plan against the bundles (P10). · Evidence in code: `shared_gateway.py:419-545`, `shared-interceptors.yaml:45-77`, `application-service-binding.yaml:125-201`",
+  "gaps": [
+   1,
+   2,
+   7,
+   15,
+   26
+  ],
+  "targets": [
+   "P10"
+  ]
+ },
+ {
+  "view": "journeys",
+  "persona": "Execute",
+  "journey": "Execute universal",
+  "step": "Apply interventions",
+  "status": "❌ Lacking (stored only)",
+  "today": "Stop a misbehaving use case. The override is saved. The store's `active()` reader has no implementation and no caller, there is no read endpoint, and the Gateway Lambda roles cannot read the store. · Screen: No screen: the overrides API (drain, disable, probe, restore) has no UI · Evidence: A stored override that changes no traffic. · Operator overrides are not enforced (gap 1). · No \"Pause traffic\" screen; ship it only after gap 1 (gap 16). · `console-operator` holds `execute:resilience`; overrides are still not enforced (gap 1). · Demo vs prod: ❌ Same gap in both profiles. · Today the gate checks the exact `plan_digest`, not the plan against the bundles (P10). · Evidence in code: `main.py:1541-1564`, `fleet.py:20-24,78`",
+  "gaps": [
+   1,
+   16
+  ],
+  "targets": [
+   "P10",
+   "Agent: a Cedar `forbid`. Use case: an AWS AppConfig flag through the AppConfig Lambda extension cache. Platform: shared route closure plus an IAM policy. EXE-2: an interceptor check with a cached read (5 s refresh, 60 s staleness, then deny). A fail-closed read on every request risks an outage and adds latency."
+  ]
+ },
+ {
+  "view": "journeys",
+  "persona": "Execute",
+  "journey": "Execute spoke",
+  "step": "Load spoke policies",
+  "status": "❌ Lacking",
+  "today": "No spoke exists (gap 13), and no AIGP code creates Cedar policies; publishing from Control is gap 2. · Screen: No screen today. · Evidence: None today. · Demo vs prod: Same in both profiles. · Today the gate checks the exact `plan_digest`, not the plan against the bundles (P10). · Agent: today the Console assistant makes proposals at `/v1/assistant/proposals` (`main.py:905`); this agent is target P9.",
+  "gaps": [
+   2,
+   13
+  ],
+  "targets": [
+   "P9",
+   "P10"
+  ]
+ },
+ {
+  "view": "journeys",
+  "persona": "Execute",
+  "journey": "Execute spoke",
+  "step": "Attach spoke MCP servers",
+  "status": "❌ Lacking",
+  "today": "No MCP server catalog entry type, build path or Gateway target attachment exists; the Agent Registry is an SDK adapter only (P4). No spoke exists (gap 13). · Screen: No screen today. · Evidence: None today. · Demo vs prod: Same in both profiles. · Today the gate checks the exact `plan_digest`, not the plan against the bundles (P10). · Agent: today the Console assistant makes proposals at `/v1/assistant/proposals` (`main.py:905`); this agent is target P9.",
+  "gaps": [
+   13
+  ],
+  "targets": [
+   "P4",
+   "P9",
+   "P10",
+   "Spoke MCP servers attached as Gateway targets per spoke (v25)."
+  ]
+ },
+ {
+  "view": "journeys",
+  "persona": "Execute",
+  "journey": "Execute spoke",
+  "step": "Enforce spoke policies",
+  "status": "❌ Lacking",
+  "today": "No spoke exists (gap 13), so nothing enforces spoke policies. · Screen: No screen today. · Evidence: None today. · Demo vs prod: Same in both profiles. · Today the gate checks the exact `plan_digest`, not the plan against the bundles (P10).",
+  "gaps": [
+   13
+  ],
+  "targets": [
+   "P10"
+  ]
+ },
+ {
+  "view": "journeys",
+  "persona": "Execute",
+  "journey": "Deploy lifecycle",
+  "step": "Prepare plan and preflight",
+  "status": "❌ Lacking",
+  "today": "No IAM Access Analyzer item exists in any preflight. · Screen: No screen today. · Evidence: None today. · Demo vs prod: Same in both profiles. · Today the gate checks the exact `plan_digest`, not the plan against the bundles (P10). · Agent: today the Console assistant makes proposals at `/v1/assistant/proposals` (`main.py:905`); this agent is target P9.",
+  "gaps": [],
+  "targets": [
+   "P9",
+   "P10",
+   "IAM analysis as a preflight item on every plan, with the IAM Review agent (v13)."
+  ]
+ },
+ {
+  "view": "journeys",
+  "persona": "Execute",
+  "journey": "Deploy lifecycle",
+  "step": "Approve exact plan",
+  "status": "🟡 Partial (no separation of duties)",
+  "today": "**Prepare the plan:** Prepare a deployment plan for the nominated candidate. Queued to the worker Lambda (EventBridge → SQS), which creates a CloudFormation change set (`cloudformation_review.py`). **Approve deployment:** Approve deploying a qualified release to an environment: the exact `plan_digest`, valid for the stage window (4 h by default; retries reuse it; one-click re-approval on expiry). The Console API's approval issuer creates a proof bound to the digest; the worker only verifies it. · Screen: Execute (`/execute`) › Nominated tab: **Prepare deployment** → Readiness checks / Provider effects · Execute › **Approve exact plan** · Evidence: An exact plan with its `plan_digest`. An approval proof bound to `plan_digest`. · \"exact plan\" is jargon on screen (gap 23). · No separation of duties: hosted e2e prepares and approves with the same `console-operator` user. Refuse it in both profiles (gap 8). · The proof type is not shown in lineage (gap 24). · Demo: The reference adapter runs a CloudFormation change set. KMS-signed approval proof (`KmsApprovalIssuer`) on the same path in demo and production (v15, v23). Today's demo issuer (`issuer:aigp-demo-unsigned`, item D) is a defect. The screen does not show the proof type. · Production: The adopter's worker. KMS-signed approval proof (`KmsApprovalIssuer`) on the same path in demo and production (v15, v23). Today's demo issuer (`issuer:aigp-demo-unsigned`, item D) is a defect. The screen does not show the proof type. · Hand-off note: From Builder: the nominated, signed candidate. · Today the gate checks the exact `plan_digest`, not the plan against the bundles (P10). · Agent: today the Console assistant makes proposals at `/v1/assistant/proposals` (`main.py:905`); this agent is target P9. · Evidence in code: `work.py:159`, `cloudformation_review.py:83,142-379`, `Execution.tsx:368`; `work.py:219-243`, `console.yaml:981-991`, `demo_mode.py:33-42`, `reference.py:188-189`, `Execution.tsx:406-408`",
+  "gaps": [
+   8,
+   23,
+   24
+  ],
+  "targets": [
+   "P1",
+   "P9",
+   "P10",
+   "The approver is not the preparer (gap 8), and only a Control-qualified release can be approved (P1)."
+  ]
+ },
+ {
+  "view": "journeys",
+  "persona": "Execute",
+  "journey": "Deploy lifecycle",
+  "step": "Apply and bind",
+  "status": "Demo: 🟡 Partial (reference worker only); Production: ✅ Works (with host adapters)",
+  "today": "Onboarding **Apply approved plan** runs one execution grant for the plan's exact effects; **Reconcile through read-back** verifies the service binding (machine client, tables, secrets). In the demo, onboarding stops at compile (gap 11). · Screen: Today's onboarding screen (`/onboarding`) › 3 · Review and apply → 4 · Operations · Evidence: The verified service binding. · Demo: Reference worker only; demo onboarding does not reach apply (gap 11). · Production: Apply and bind with host adapters from `platform_onboarding:configure`. · Today the gate checks the exact `plan_digest`, not the plan against the bundles (P10). · Agent: today the Console assistant makes proposals at `/v1/assistant/proposals` (`main.py:905`); this agent is target P9. · Evidence in code: `service.py:688-738`, `native-acceptance.md`",
+  "gaps": [
+   11
+  ],
+  "targets": [
+   "P9",
+   "P10"
+  ]
+ },
+ {
+  "view": "journeys",
+  "persona": "Execute",
+  "journey": "Deploy lifecycle",
+  "step": "Deploy dedicated services",
+  "status": "🟡 Partial (binding only)",
+  "today": "The service binding deploys the use case's tables, machine client, its own KMS key (not a Control key) and secrets. The runtime is adopter-owned (AgentCore Runtime and Memory are SDK only), and there is no isolated network (P3). · Screen: No screen: the service binding stack (`application-service-binding.yaml`) · Evidence: The binding stack. · Demo vs prod: Same in both profiles. · Today the gate checks the exact `plan_digest`, not the plan against the bundles (P10). · Agent: today the Console assistant makes proposals at `/v1/assistant/proposals` (`main.py:905`); this agent is target P9. · Evidence in code: `application-service-binding.yaml:125-201`",
+  "gaps": [],
+  "targets": [
+   "P3",
+   "P9",
+   "P10"
+  ]
+ },
+ {
+  "view": "journeys",
+  "persona": "Execute",
+  "journey": "Deploy lifecycle",
+  "step": "Promote",
+  "status": "Demo: ✅ Works; Production: 🟡 Partial",
+  "today": "**Execute:** Run the approved plan. The queued worker re-checks the digest, then executes the change set; a stale or mismatched approval is refused. **Verify evidence:** Confirm the state is `verified`. The result must be `verified`, with plan and receipt unchanged. · Screen: Execute › **Execute approved plan** → Being executed: Execution timeline and evidence · Execute › Being executed; the Certified → Verified stage strip; Lineage cabinet · Evidence: Execution receipt and timeline. Verified state with plan and receipt. · Demo: Same in both profiles. ✅ Verified with plan and receipt unchanged. · Production: Same in both profiles. 🟡 Same; signature checks for each provider are the adopter's job (code comment). · Today the gate checks the exact `plan_digest`, not the plan against the bundles (P10). · Evidence in code: `work.py:245-281,364-378`, `reference.py:145-157`, `Execution.tsx:410`; `work.py:363-366,512-543`, `Execution.tsx:27`",
+  "gaps": [],
+  "targets": [
+   "P10"
+  ]
+ },
+ {
+  "view": "journeys",
+  "persona": "Execute",
+  "journey": "Deploy lifecycle",
+  "step": "Run the lifecycle",
+  "status": "🟡 Partial",
+  "today": "**Retire or roll back:** Withdraw a nomination, or prepare a rollback plan. Retirement withdraws the nomination; a rollback goes through a new prepared plan. **Tear down:** Remove use-case and platform stacks with owned, tag-checked deletes. `delete-stack` needs the exact account, ARN, name and ownership tags. · Screen: Execute › Retiring: **Apply nomination retirement** (visual form or JSON, \"Return to visual retirement\") · Terminal: SDK guarded teardown (`sdk/delivery/.../deployment/teardown.py`) · Evidence: Retirement record, or a new plan. An owned teardown plan and its delete results. · Retire only withdraws a nomination; it does not stop live traffic. · No single platform-teardown command (gap 21). · The SDK checks lowercase `project` / `workload` / `application` tags, while the templates use `aigp:*` keys. · A teardown refusal per tier waits for owner Q13: SDK teardown sweeps AgentCore resources, not Console stacks (gap 19). · Demo: Same in both profiles. `DataDeletionPolicy=Delete` lets stack deletion remove data. Retained KMS keys (about $1 per month per key), the Cognito pool and secrets keep costing. Empty the buckets first; `ConsoleManifestBucket` is always versioned, so delete every object version too. · Production: Same in both profiles. Retained data stays; `delete-stack` needs the exact account, ARN, name and ownership tags. · Today the gate checks the exact `plan_digest`, not the plan against the bundles (P10). · Agent: today the Console assistant makes proposals at `/v1/assistant/proposals` (`main.py:905`); this agent is target P9. · Evidence in code: `Execution.tsx:355,358,362`, `main.py:892`; `teardown.py:279-290`, `native-acceptance.md:43-47`",
+  "gaps": [
+   19,
+   21
+  ],
+  "targets": [
+   "P9",
+   "P10"
+  ]
+ },
+ {
+  "view": "journeys",
+  "persona": "Execute",
+  "journey": "Deploy lifecycle",
+  "step": "Roll back a release",
+  "status": "❌ Lacking",
+  "today": "There is no deployment rollback in the Console. · Screen: No screen today. · Evidence: None today. · Demo vs prod: Same in both profiles. · Today the gate checks the exact `plan_digest`, not the plan against the bundles (P10). · Agent: today the Console assistant makes proposals at `/v1/assistant/proposals` (`main.py:905`); this agent is target P9.",
+  "gaps": [],
+  "targets": [
+   "P9",
+   "P10",
+   "Rollback through the same plan, gate and approval (rule 6)."
+  ]
+ },
+ {
+  "view": "journeys",
+  "persona": "Execute",
+  "journey": "Deploy lifecycle",
+  "step": "Wire telemetry to sinks",
+  "status": "🟡 Partial (observations and logs)",
+  "today": "The response interceptor writes observations, and log retention comes from the profile. Approved sinks are not a Control setting yet. · Screen: No screen today. · Evidence: None today. · Demo vs prod: Same in both profiles. · Today the gate checks the exact `plan_digest`, not the plan against the bundles (P10).",
+  "gaps": [],
+  "targets": [
+   "P10"
+  ]
+ },
+ {
+  "view": "journeys",
+  "persona": "Execute",
+  "journey": "Durable workflows",
+  "step": "Watch durable runs",
+  "status": "🟡 Partial",
+  "today": "Durable workflows (`/temporal`) exist but are hidden by grants: no standard role holds `temporal:read` (gap 18). Temporal is opt-in. · Screen: Durable workflows (`/temporal`) · Evidence: Workflow run history. · Demo vs prod: Same in both profiles. · Today the gate checks the exact `plan_digest`, not the plan against the bundles (P10).",
+  "gaps": [
+   18
+  ],
+  "targets": [
+   "P10"
+  ]
+ },
+ {
+  "view": "journeys",
+  "persona": "Execute",
+  "journey": "Durable workflows",
+  "step": "Retry, cancel or drain",
+  "status": "🟡 Partial",
+  "today": "No standard role holds the Temporal grants (gap 18). · Screen: Durable workflows (`/temporal`) · Evidence: None today. · Demo vs prod: Same in both profiles. · Today the gate checks the exact `plan_digest`, not the plan against the bundles (P10).",
+  "gaps": [
+   18
+  ],
+  "targets": [
+   "P10"
+  ]
+ },
+ {
+  "view": "journeys",
+  "persona": "Execute",
+  "journey": "Watch the platform",
+  "step": "Platform view",
+  "status": "🟡 Partial (fleet dashboards)",
+  "today": "Dashboards show fleet health. No LoB (spoke) exists today (gap 13), so there is no LoB filter. **Sign in:** See only the workspaces the role allows. The menu comes from the JWT grants. **Watch dashboards:** Watch fleet health, costs and models. Operations dashboard; health from the reference adapter only. **Observe:** Watch health and evidence after release. Operations dashboard; health comes from the reference adapter only. · Screen: Welcome (`/`) · Dashboards (`/dashboard`): Fleet architecture, Health & attention · Dashboards (`/dashboard`): Fleet architecture, Health & attention → Observability (`/observability`) · Evidence: The visible workspaces. Read-only dashboard views. Dashboard health and evidence views. · The top-bar label (\"Local development\" or \"Console {version}\") follows the sign-in mode, not the profile; no profile banner (gap 24). · Health comes from the reference adapter only. · Log retention and data-on-teardown are not shown. \"Workspace maintenance\" archives unused board entries; it is not log retention. · No end-to-end correlation (gap 15). · Demo: Same in both profiles. Same in both profiles. 7-day logs; data deleted on teardown. Neither is shown on screen. · Production: Same in both profiles. Same in both profiles. 30-day logs, PITR; data retained. Neither is shown on screen. · Hand-off note: These views are read-only. If something is wrong, people escalate by hand; the Console has no hand-off for it. · Agent: today the Console assistant makes proposals at `/v1/assistant/proposals` (`main.py:905`); this agent is target P9. · Evidence in code: `EnterpriseShell.tsx:41,244`; `hosted-e2e/operations.spec.ts:57`; `main.py:642,1510`, `reference.py:494`, `WorkspaceActivity.tsx:67-110`",
+  "gaps": [
+   13,
+   15,
+   24
+  ],
+  "targets": [
+   "P9",
+   "P13",
+   "One platform-wide view with LoB and use-case filters and click-through to CloudWatch, X-Ray and AgentCore Observability (P13, to be built: OBS-1)."
+  ]
+ },
+ {
+  "view": "journeys",
+  "persona": "Execute",
+  "journey": "Watch the platform",
+  "step": "Logs and traces",
+  "status": "🎯 Target",
+  "today": "No platform-wide trace summary; Observability follows events and evidence per resource. Dashboards and Observability are two screens today. **Follow evidence:** Follow resource events, evidence and connected telemetry. Read-only evidence views. **Inspect releases:** Connect packages and agent releases to deployments. Read-only release views. · Screen: Observability (`/observability`) · Releases (`/releases`) · Evidence: Events and evidence. Release list. · No end-to-end correlation (gap 15). · The Releases tab and portfolio label use the internal code name on screen (gap 23). · Demo vs prod: Same in both profiles. Same in both profiles. · Agent: today the Console assistant makes proposals at `/v1/assistant/proposals` (`main.py:905`); this agent is target P9. · Evidence in code: `hosted-e2e/journey.spec.ts:264`; `Execution.tsx:538,607`",
+  "gaps": [
+   15,
+   23
+  ],
+  "targets": [
+   "P9",
+   "P13",
+   "One platform-wide view with LoB and use-case filters and click-through to CloudWatch, X-Ray and AgentCore Observability (P13, to be built: OBS-1)."
+  ]
+ },
+ {
+  "view": "journeys",
+  "persona": "Execute",
+  "journey": "Watch the platform",
+  "step": "Cost",
+  "status": "🟡 Partial (fleet costs)",
+  "today": "Dashboards show fleet costs; the per-use-case budget ledger records reservations and settlements. No LoB (spoke) exists today (gap 13), so there is no LoB filter. · Screen: Dashboards (`/dashboard`) · Evidence: Dashboard views. · Demo vs prod: Same in both profiles. · Agent: today the Console assistant makes proposals at `/v1/assistant/proposals` (`main.py:905`); this agent is target P9.",
+  "gaps": [
+   13
+  ],
+  "targets": [
+   "P9",
+   "P13",
+   "One platform-wide view with LoB and use-case filters and click-through to CloudWatch, X-Ray and AgentCore Observability (P13, to be built: OBS-1)."
+  ]
+ },
+ {
+  "view": "journeys",
+  "persona": "Execute",
+  "journey": "Watch the platform",
+  "step": "Quality in production",
+  "status": "🎯 Target",
+  "today": "No online evaluation in production: evaluations run at build time (in-process suite or team-owned jobs). · Screen: No screen today. · Evidence: None today. · Demo vs prod: Same in both profiles. · Agent: today the Console assistant makes proposals at `/v1/assistant/proposals` (`main.py:905`); this agent is target P9.",
+  "gaps": [],
+  "targets": [
+   "P9",
+   "P13",
+   "One platform-wide view with LoB and use-case filters and click-through to CloudWatch, X-Ray and AgentCore Observability (P13, to be built: OBS-1)."
+  ]
+ },
+ {
+  "view": "journeys",
+  "persona": "Execute",
+  "journey": "Watch the platform",
+  "step": "A review task arrives",
+  "status": "🎯 Target",
+  "today": "Nothing creates a waiting run for Human review. · Screen: No screen today. · Evidence: None today. · Demo vs prod: Same in both profiles.",
+  "gaps": [],
+  "targets": [
+   "Runs pause on the AIGP human-review port and send a task to Human review (v10)."
+  ]
+ },
+ {
+  "view": "journeys",
+  "persona": "Execute",
+  "journey": "Watch the platform",
+  "step": "Human review",
+  "status": "🟡 Partial (under Operate)",
+  "today": "Human review (`/hitl`) sits under Operate today; the Executor role decides. **Human review:** Decide a request that waits for a person. Needs a configured adopter resolver. **Read the review queue:** See requests that wait for a human decision. The Executor queue. · Screen: Human review (`/hitl`): **Approve** / **Reject** / **Escalate** → **Apply human decision** · Human review (`/hitl`), read-only · Evidence: The recorded human decision. Read-only queue. · The shared-pool role table does not give `console-operator` `hitl:decide` (gap 18). · Human review sits under Operate but uses the Control color (gap 22). · Demo vs prod: Same in both profiles. Same in both profiles. · Evidence in code: `OperationsDashboard.tsx:422-432`",
+  "gaps": [
+   18,
+   22
+  ],
+  "targets": [
+   "P13",
+   "One platform-wide view with LoB and use-case filters and click-through to CloudWatch, X-Ray and AgentCore Observability (P13, to be built: OBS-1)."
+  ]
+ },
+ {
+  "view": "journeys",
+  "persona": "Execute",
+  "journey": "Watch the platform",
+  "step": "Findings",
+  "status": "❌ Lacking",
+  "today": "The Console has no hand-off for findings: people escalate by hand. Check which controls are active. The Control workspace needs `control:read`. · Screen: No access: the old Observer role had no `control:read` (before #822) · Evidence: None. · Before #822 these views could not see the active controls. · Demo vs prod: Same in both profiles. · Agent: today the Console assistant makes proposals at `/v1/assistant/proposals` (`main.py:905`); this agent is target P9. · Evidence in code: `EnterpriseShell.tsx:41`",
+  "gaps": [],
+  "targets": [
+   "P9",
+   "P13",
+   "One platform-wide view with LoB and use-case filters and click-through to CloudWatch, X-Ray and AgentCore Observability (P13, to be built: OBS-1)."
+  ]
+ },
+ {
+  "view": "journeys",
+  "persona": "Super user",
+  "journey": "See every persona",
+  "step": "See every menu",
+  "status": "✅ Works (on main)",
+  "today": "Screen: Console › any menu · Evidence: Every persona menu. · Demo vs prod: Same in both profiles. · Evidence in code: `navigation/personas.ts`",
+  "gaps": [],
+  "targets": []
+ },
+ {
+  "view": "journeys",
+  "persona": "Super user",
+  "journey": "See every persona",
+  "step": "Act within grants",
+  "status": "✅ Works (on main)",
+  "today": "Screen: No screen today. · Evidence: Grant checks on each action. · Demo vs prod: Same in both profiles. · Evidence in code: `navigation/personas.ts`",
+  "gaps": [],
+  "targets": []
+ },
+ {
+  "view": "onboarding",
+  "persona": "Builder",
+  "journey": "Use-case onboarding",
+  "step": "Create the use case",
+  "status": "✅ Works",
+  "today": "Choose an **Allocation policy**, enter **Application name** and **Use case reference**, pick **Source repository** and **Data classification**, then click **Allocate application**. `POST /v1/onboarding/applications`. The server allocates the `application:<id>` / `environment:<id>` scope from an approved allocation policy; the server picks the refs. · Screen: Console › Govern and build › today's onboarding screen (`/onboarding`) › Allocate application · Evidence: Server-owned application and environment refs, and the onboarding record. · No standard role sees the onboarding screen (`/onboarding`): it needs `onboarding:read` or `onboarding:allocate` (gap 18). · Demo: Allocation policies must be configured. · Production: The approved private platform configuration supplies the policies. · Evidence in code: `platform_onboarding.py:327-339`, `onboarding_repository.py:375-381`, `OnboardingWorkspace.tsx:43-61`",
+  "gaps": [
+   18
+  ],
+  "targets": []
+ },
+ {
+  "view": "onboarding",
+  "persona": "Builder",
+  "journey": "Use-case onboarding",
+  "step": "Point the repository",
+  "status": "✅ Works",
+  "today": "The team's CI signs and submits the `ApplicationSchemaManifest` with its attestation. In the Console, **1 · Compose** saves the draft: source revision, SDK release, system manifest reference, AIGP capabilities, partner mode. `POST /v1/onboarding/applications/{application_ref}/environments/{environment}/source-model-inventories`. Verifies DSSE pre-authentication bytes before parsing; the signer comes from a verifier port, not the payload. All other manifest checks run. · Screen: Team CI (exporter), then Console › Onboarding screen (`/onboarding`) › Contracts and configuration: \"Approved application source inventory\" · Evidence: Source inventory accepted (201). Only verified inventories appear in the Console list. · AIGP ships no template for the CI exporter or the signing adapter; Build gaps 9 and 10 block them. · The onboarding SDK client (`client.py`) is built and unit-tested, but no known consumer uses it. · Demo: KMS/DSSE signature, verified by the gate; no SLSA provenance in demo (v24). Today item 4 uses HMAC-SHA256 over DSSE PAE with `AIGP_CONSOLE_DEMO_SIGNING_KEY`: a defect, to fix to the production behaviour (v23). · Production: KMS/DSSE/SLSA trust chain; signer/builder pair, repository, revision and build inputs pinned by platform policy. Needs a real KMS/SLSA verifier adapter. · Evidence in code: `demo.py:1-13,54-82`, `attestations.py:1-5,20,57,73`, `adopter_manifest.py:1,31`, `OnboardingWorkspace.tsx:193-211`",
+  "gaps": [
+   9,
+   10
+  ],
+  "targets": []
+ },
+ {
+  "view": "onboarding",
+  "persona": "Builder",
+  "journey": "Use-case onboarding",
+  "step": "See hub-and-spoke rules",
+  "status": "🟡 Partial (policies and locked controls only)",
+  "today": "Pick models, tools (shared MCP, spoke MCP and retrieval tools) and the agents it may call (A2A) only from what Control approved. Today the Builder sees only the approved allocation policies and the inherited controls. There is no catalog of approved models, tools or agents to pick from. · Screen: Onboarding screen (`/onboarding`) › Allocate application: the approved allocation policies; Build (`/build`) shows the locked \"Universal controls (locked)\" panel · Evidence: None today. · Demo vs prod: Same in both profiles.",
+  "gaps": [],
+  "targets": [
+   "Build sees only the approved catalog, and the build fails on anything else (rule 2). Build sees only the approved catalog, and the build fails on anything else (rule 2)."
+  ]
+ },
+ {
+  "view": "onboarding",
+  "persona": "Builder",
+  "journey": "Use-case onboarding",
+  "step": "Agent review",
+  "status": "🟡 Partial (binding only)",
+  "today": "Today the Builder binds controls by hand in Build; there is no agent review and no AWS Security Agent hook. Bind coverage, logging, tracing, evals and budget to the active profile ref and digest. Console Build stores the manifest with the profile ref and digest; validation returns `CONTROL_BINDING_STALE` when the profile changed. · Screen: Build (`/build`) › Compose: **Bind active controls** → CI and evaluations: **Validate system** · Evidence: Saved manifest bound to profile ref + digest. · Demo vs prod: Works in Build in both profiles; the demo onboarding path does not get here (gap 11). · Agent: today the Console assistant makes proposals at `/v1/assistant/proposals` (`main.py:905`); this agent is target P9. · Evidence in code: `services.py:356,365-395`, `ControlBuild.tsx:347,527,578`",
+  "gaps": [
+   11
+  ],
+  "targets": [
+   "P9",
+   "P12",
+   "Build Review agent with an AWS Security Agent hook (P12, to be built: BLD-4)."
+  ]
+ },
+ {
+  "view": "onboarding",
+  "persona": "Builder",
+  "journey": "Use-case onboarding",
+  "step": "Provide requested proofs",
+  "status": "Demo: ❌ Lacking (503); Production: ✅ Works (with host adapters)",
+  "today": "**Spoke: validate contracts:** Validate the saved, exact draft revision. `.../contract-drafts/{ref}/validate` runs on the installed SDK definitions. **Spoke: compile configuration:** Compile the saved configuration draft: locked parent values and bounded fields. `.../configuration-drafts/{ref}/compile` needs an approved application compilation resolver. **Build and test, gated:** CI runs in Build: the gates, evals (prod; off by default in demo), security checks and IAM analysis, then package and sign. Control defines which gates are required. The build fails outside the catalog or with a missing binding. CI dispatch: EventBridge → SQS → worker Lambda. The SDK release gate (`produce_release_candidate`) checks evaluations and checks before it makes a candidate. · Screen: Contracts and configuration › Contract studio: **Validate saved contract** · Contracts and configuration › Configuration studio: **Compile saved configuration** (needs `configuration:compile`) · Build › CI and evaluations: **Submit to CI**, then the team's CI · Evidence: Validation result; `publication_ready` stays false. Compiled, owner-governed configuration. A release candidate with its evaluation results. · Onboarding screen (`/onboarding`) › 2 · Validate (**Compile and validate**, `.../drafts/{ref}/validate`) needs a trusted compiler: `503 compiler_unavailable` in the demo. · Demo onboarding stops at compile (gap 11); no work package yet (4–6 h est.). · A missing verifier, compiler resolver, planner or execution authority returns `503`, never a fake success. · No generic CI worker (gap 9). · No runnable pattern templates (gap 10). · Demo: Same in both profiles. Unverified whether a schema resolver is also needed. ❌ `503`: the demo plug-in installs no compilation resolver. The demo profile proves steps 1–3 only. Reference worker only; a local candidate claims a synthetic pass (gap 4). · Production: Same in both profiles. Unverified whether a schema resolver is also needed. ✅ With an approved application compilation resolver. ❌ `503` without host adapters, in both profiles. ❌ Hand-written by the team (gap 9). · Stop (demo): Demo stops here: compile returns 503 (gap 11) · Agent: today the Console assistant makes proposals at `/v1/assistant/proposals` (`main.py:905`); this agent is target P9. · Evidence in code: `APPLICATION_ONBOARDING.md` step 5, `ContractConfigurationWorkspace.tsx:416`, `service.py:413-414`, `OnboardingWorkspace.tsx:222`; `contract_config_routes.py:137,303`, `demo.py:84-91`, `ContractConfigurationWorkspace.tsx:330`; `services.py:505-521`, `reference.py:225-251`",
+  "gaps": [
+   4,
+   9,
+   10,
+   11
+  ],
+  "targets": [
+   "P9",
+   "A demo factory that also installs a resolver, planner and authority, or composes with `platform_onboarding:configure` (gap 11)."
+  ]
+ },
+ {
+  "view": "onboarding",
+  "persona": "Builder",
+  "journey": "Use-case onboarding",
+  "step": "IAM analysis",
+  "status": "❌ Lacking (not built)",
+  "today": "No IAM Access Analyzer step exists in Build. · Screen: No screen today. · Evidence: None today. · Demo vs prod: Same in both profiles. · Agent: today the Console assistant makes proposals at `/v1/assistant/proposals` (`main.py:905`); this agent is target P9.",
+  "gaps": [],
+  "targets": [
+   "P9",
+   "IAM analysis as a Build gate, with the IAM Review agent (v13)."
+  ]
+ },
+ {
+  "view": "onboarding",
+  "persona": "Builder",
+  "journey": "Use-case onboarding",
+  "step": "Package and keys",
+  "status": "✅ Works",
+  "today": "Package the candidate and sign it. The worker signs it with the KMS candidate key and writes `candidates/*` to `ConsoleManifestBucket` (shared Console storage). · Screen: Automatic at certify (worker) · Evidence: A KMS-signed candidate in the versioned store. · Demo vs prod: Same in both profiles; demo `Delete`, production `Retain`. · Evidence in code: `console.yaml:373-376,390-391,949-980`",
+  "gaps": [],
+  "targets": []
+ },
+ {
+  "view": "onboarding",
+  "persona": "Builder",
+  "journey": "Use-case onboarding",
+  "step": "Submit to Control",
+  "status": "Demo: ❌ Lacking (503); Production: ✅ Works (with host adapters)",
+  "today": "Prepare the plan for review. `POST .../plans`. `platform_onboarding:configure` adds the `bootstrap` planner. No resource deletion or replacement is approved by default. · Screen: Onboarding screen (`/onboarding`) › **3 · Review and apply**: plan purpose (registration, activation, bootstrap, contract publication, retirement, compensation) → **Prepare read-only plan**. \"Prepare registration bundle\" fills a bootstrap plan. · Evidence: A plan with its exact digest. · Demo: ❌ `503 planner_unavailable`. · Production: ✅ The `bootstrap` planner from `platform_onboarding:configure`. · Evidence in code: `service.py:479-482`, `platform.py:605-606`, `OnboardingWorkspace.tsx:225-236`, `PlatformRegistration.tsx:68`",
+  "gaps": [],
+  "targets": []
+ },
+ {
+  "view": "onboarding",
+  "persona": "Platform Controller",
+  "journey": "Use-case onboarding",
+  "step": "Review and approve evidence",
+  "status": "❌ Lacking (not built)",
+  "today": "No review step exists: any holder of `onboarding:approve` approves the digest. · Screen: No screen today. · Evidence: None today. · Demo vs prod: Same in both profiles. · Agent: today the Console assistant makes proposals at `/v1/assistant/proposals` (`main.py:905`); this agent is target P9.",
+  "gaps": [],
+  "targets": [
+   "P1",
+   "P9",
+   "C3: the Platform Controller reviews the evidence (P1)."
+  ]
+ },
+ {
+  "view": "onboarding",
+  "persona": "Platform Controller",
+  "journey": "Use-case onboarding",
+  "step": "Approve and register",
+  "status": "Demo: ❌ Lacking (503); Production: ✅ Works (with host adapters)",
+  "today": "Approve the exact plan digest. `.../plans/{ref}/approval`. The execution authority approves the exact plan digest. · Screen: Onboarding screen (`/onboarding`) › 3 · Review and apply: **Approval reason code** → **Approve exact digest** (needs `onboarding:approve`) · Evidence: Approval bound to the plan digest. · Demo: ❌ `503 execution_authority_unavailable`. · Production: ✅ Execution authority approves the exact plan digest. · Agent: today the Console assistant makes proposals at `/v1/assistant/proposals` (`main.py:905`); this agent is target P9. · Evidence in code: `service.py:659-662`, `OnboardingWorkspace.tsx:249-250`",
+  "gaps": [],
+  "targets": [
+   "P1",
+   "P4",
+   "P9",
+   "Today any holder of `onboarding:approve` approves; in the target the Platform Controller approves after reviewing the evidence and registers the release (P1, P4)."
+  ]
+ },
+ {
+  "view": "onboarding",
+  "persona": "Executor",
+  "journey": "Use-case onboarding",
+  "step": "Prepare and approve plan",
+  "status": "🟡 Partial (no separation of duties)",
+  "today": "Today the preparer can approve their own plan (gap 8), and the onboarding window is 20 minutes. · Screen: No screen today. · Evidence: None today. · Demo vs prod: Same in both profiles. · Today the gate checks the exact `plan_digest`, not the plan against the bundles (P10). · Agent: today the Console assistant makes proposals at `/v1/assistant/proposals` (`main.py:905`); this agent is target P9.",
+  "gaps": [
+   8
+  ],
+  "targets": [
+   "P9",
+   "P10",
+   "Separation of duties and one stage window per approval: 8 h in demo, 4 h in production (v10, v16, v21)."
+  ]
+ },
+ {
+  "view": "onboarding",
+  "persona": "Executor",
+  "journey": "Use-case onboarding",
+  "step": "Run the hook-up flow",
+  "status": "Demo: n/a Not reached (not reached); Production: ✅ Works (with host adapters)",
+  "today": "Apply the approved plan. `.../plans/{ref}/apply` (202). One execution grant covers the plan's exact effects; the operation is queued through an outbox to the shared worker (EventBridge → SQS). · Screen: Onboarding screen (`/onboarding`) › 3 · Review and apply: **Apply approved plan** (needs `onboarding:apply`) · Evidence: Operation reference and its execution lineage. · Demo: n/a: not reached. · Production: ✅ Execution grant for the exact effects; queued operation. · Today the gate checks the exact `plan_digest`, not the plan against the bundles (P10). · Agent: today the Console assistant makes proposals at `/v1/assistant/proposals` (`main.py:905`); this agent is target P9. · Evidence in code: `service.py:688-738`, `integrations/dispatch.py:16-27`, `OnboardingWorkspace.tsx:251`",
+  "gaps": [],
+  "targets": [
+   "P9",
+   "P10"
+  ]
+ },
+ {
+  "view": "onboarding",
+  "persona": "Executor",
+  "journey": "Use-case onboarding",
+  "step": "Bind dedicated services",
+  "status": "Demo: n/a Not reached (not reached); Production: ✅ Works (with host adapters)",
+  "today": "Reconcile and confirm the live result matches what was approved. Owner read-back and native acceptance through an independent owner. Coordination and maintenance owners use 20-minute freshness windows; they are built only when `application_adapters` are declared, all-or-nothing after that. · Screen: Onboarding screen (`/onboarding`) › **4 · Operations**: **Reconcile through read-back**; the binding view shows \"Admission and inherited controls\", shared allocations and \"Verified provider binding\" · Evidence: Native acceptance (or non-acceptance) record and the verified service binding. · Demo: n/a: not reached. · Production: ✅ Owner read-back and native acceptance; `Retain`. · Today the gate checks the exact `plan_digest`, not the plan against the bundles (P10). · Agent: today the Console assistant makes proposals at `/v1/assistant/proposals` (`main.py:905`); this agent is target P9. · Evidence in code: `native-acceptance.md`, `console.yaml:85-88,345`, `platform_onboarding.py:341`, `workflow_windows.py:7`, `OnboardingWorkspace.tsx:183-190,263`",
+  "gaps": [],
+  "targets": [
+   "P9",
+   "P10"
+  ]
+ },
+ {
+  "view": "onboarding",
+  "persona": "Use-case traffic",
+  "journey": "Use-case onboarding",
+  "step": "First governed call",
+  "status": "Demo: n/a Not reached (not reached); Production: 🎯 Target (unconfirmed)",
+  "today": "Send the first real request. Machine token → Gateway checks the JWT → request interceptor (budget reservation, or a 403/409 denial the Gateway returns) → Cedar policy (`ENFORCE`) → target → response interceptor settles the ledger and writes observations. · Screen: No screen: the use case calls through the shared Gateway with its binding's machine client · Evidence: Observations rows and interceptor logs; the binding view shows whether ordinary traffic was independently verified. · Controls on this call are the deployed stack's, not the active profile's (gap 2). · Operator overrides are not enforced (gap 1). · Demo: n/a: onboarding does not get here. The shared Gateway itself works on the reference path. · Production: 🎯 Unconfirmed end to end for a newly onboarded use case. · Evidence in code: `OnboardingWorkspace.tsx:184`",
+  "gaps": [
+   1,
+   2
+  ],
+  "targets": []
+ },
+ {
+  "view": "capabilities",
+  "persona": "Control",
+  "journey": "C1 Hub setup",
+  "step": "Identity",
+  "status": "🟡 Partial",
+  "today": "Cognito machine clients and the Gateway resource server exist; no IdP catalog or on-behalf-of rules. · Today: Cognito pools",
+  "gaps": [],
+  "targets": []
+ },
+ {
+  "view": "capabilities",
+  "persona": "Control",
+  "journey": "C1 Hub setup",
+  "step": "Models",
+  "status": "❌ Lacking",
+  "today": "No model catalog and no ARN entry. Models are adopter-provisioned, and direct Bedrock calls bypass the Gateway. A direct call is a defect in demo and prod alike: every model call must go through Gateway inference targets (v23). · Production adds: P5 Model-context definitions in Control",
+  "gaps": [],
+  "targets": [
+   "P5"
+  ]
+ },
+ {
+  "view": "capabilities",
+  "persona": "Control",
+  "journey": "C1 Hub setup",
+  "step": "Tools, agents and MCP servers",
+  "status": "❌ Lacking",
+  "today": "An SDK registry adapter (not provisioned) and the Catalogue and Releases screens; the Catalogue has its own states (draft, submitted, quarantined, approved, deprecated, revoked); no signed entries. · Production adds: P4 Registry lifecycle in Control",
+  "gaps": [],
+  "targets": [
+   "P4"
+  ]
+ },
+ {
+  "view": "capabilities",
+  "persona": "Control",
+  "journey": "C1 Hub setup",
+  "step": "Hub memory",
+  "status": "❌ Lacking",
+  "today": "The memory package models namespaces, event expiry and KMS in the SDK only; Control sets no hub memory rule. · Production adds: P5 Model-context definitions in Control",
+  "gaps": [],
+  "targets": [
+   "P5"
+  ]
+ },
+ {
+  "view": "capabilities",
+  "persona": "Control",
+  "journey": "C3 Approve",
+  "step": "Use-case memory strategies",
+  "status": "❌ Lacking",
+  "today": "The memory package models semantic, summary, user-preference, episodic and custom strategies (SDK only); no Control setting and no hub or use-case level. · Production adds: P5 Model-context definitions in Control",
+  "gaps": [],
+  "targets": [
+   "P5"
+  ]
+ },
+ {
+  "view": "capabilities",
+  "persona": "Control",
+  "journey": "C1 Hub setup",
+  "step": "Storage",
+  "status": "🟡 Partial",
+  "today": "Retention and undo history come from the repository hardening profile, not from a Control setting. · Production adds: Data retention · Production adds: PITR · versioning · table protection",
+  "gaps": [],
+  "targets": []
+ },
+ {
+  "view": "capabilities",
+  "persona": "Control",
+  "journey": "C1 Hub setup",
+  "step": "KMS setup and encryption rules",
+  "status": "🟡 Partial",
+  "today": "Keys exist, but each stack creates its own: ConsoleKey, ConsoleCandidateKey, ConsoleApprovalKey (console.yaml), one SourceSigningKey per binding, a Temporal key. Control sets no key policy baseline and no encryption rules, and no gate refuses an unencrypted or wrongly keyed resource. · Production adds: P10 Execution bound by the bundle",
+  "gaps": [],
+  "targets": [
+   "P10"
+  ]
+ },
+ {
+  "view": "capabilities",
+  "persona": "Control",
+  "journey": "C1 Hub setup",
+  "step": "Observability",
+  "status": "🟡 Partial",
+  "today": "CloudWatch logs only; no X-Ray in the templates and no audit archive. · Production adds: Log retention · Production adds: No decision audit retention (gap 7)",
+  "gaps": [
+   7
+  ],
+  "targets": []
+ },
+ {
+  "view": "capabilities",
+  "persona": "Control",
+  "journey": "C1 Hub setup",
+  "step": "Policies and safety",
+  "status": "🟡 Partial",
+  "today": "The Cedar policy engine ships in ENFORCE mode; no AIGP code writes its policies. Dogwood appears only in the SDK guardrail package; no Control setting. · Today: authorization / Cedar / policy checks · Today: Baseline narrows only · Today: Inheritance: 422 · Production adds: No hub-and-spoke (gap 13)",
+  "gaps": [
+   13
+  ],
+  "targets": []
+ },
+ {
+  "view": "capabilities",
+  "persona": "Control",
+  "journey": "C1 Hub setup",
+  "step": "Guardrails",
+  "status": "🟡 Partial",
+  "today": "Guardrails are used only through the SDK guardrail package (governance/guardrails/managed/bedrock.py); the baseline holds guardrail_profile_refs, and no Control setting defines a guardrail. · Production adds: No bundle reaches the runtime (gap 2) · Production adds: No hub-and-spoke (gap 13)",
+  "gaps": [
+   2,
+   13
+  ],
+  "targets": []
+ },
+ {
+  "view": "capabilities",
+  "persona": "Control",
+  "journey": "C1 Hub setup",
+  "step": "Custom interceptors",
+  "status": "❌ Lacking",
+  "today": "Not built. A Gateway takes at most one REQUEST and one RESPONSE interceptor, and AIGP uses both (shared-services.yaml:172-177); they call no registered Lambda, and no Lambda ARN can be entered.",
+  "gaps": [],
+  "targets": []
+ },
+ {
+  "view": "capabilities",
+  "persona": "Control",
+  "journey": "C1 Hub setup",
+  "step": "Cost and resilience",
+  "status": "🟡 Partial",
+  "today": "Budget limits are set in each use case's configuration (no account or LoB level); a breach is refused (403 BUDGET_EXCEEDED), no warn or throttle choice; breakers live in process memory.",
+  "gaps": [],
+  "targets": []
+ },
+ {
+  "view": "capabilities",
+  "persona": "Control",
+  "journey": "C1 Hub setup",
+  "step": "CI/CD baseline",
+  "status": "❌ Lacking",
+  "today": "Onboarding is scoped per environment, but there is one live environment, no stage list and no CI/CD baseline in Control; the Builder's manifest names the gates (gap 5).",
+  "gaps": [
+   5
+  ],
+  "targets": []
+ },
+ {
+  "view": "capabilities",
+  "persona": "Control",
+  "journey": "C1 Hub setup",
+  "step": "Quality bars",
+  "status": "❌ Lacking",
+  "today": "The Builder's manifest names the mandatory evaluations (gap 5). · Production adds: Evaluations not Control-owned (gap 5)",
+  "gaps": [
+   5
+  ],
+  "targets": []
+ },
+ {
+  "view": "capabilities",
+  "persona": "Control",
+  "journey": "C1 Hub setup",
+  "step": "Security standards",
+  "status": "❌ Lacking",
+  "today": "No security standards in Control; no Security Agent hook.",
+  "gaps": [],
+  "targets": []
+ },
+ {
+  "view": "capabilities",
+  "persona": "Control",
+  "journey": "C1 Hub setup",
+  "step": "AIGP best practices",
+  "status": "❌ Lacking",
+  "today": "AIGP best practices are not a control area.",
+  "gaps": [],
+  "targets": []
+ },
+ {
+  "view": "capabilities",
+  "persona": "Control",
+  "journey": "C1 Hub setup",
+  "step": "Enforce and propagate the hub bundle",
+  "status": "🟡 Partial",
+  "today": "Profiles are versioned and digest-bound, and activation is fenced; nothing publishes a bundle (gap 2). · Today: Digest-bound profiles, fenced activation · Today: Owner configuration not applied · Production adds: No bundle reaches the runtime (gap 2) · Production adds: At least seven mode vocabularies (gap 3) · Production adds: P2 Control in its own account",
+  "gaps": [
+   2,
+   3
+  ],
+  "targets": [
+   "P2"
+  ]
+ },
+ {
+  "view": "capabilities",
+  "persona": "Control",
+  "journey": "C2 Spoke setup",
+  "step": "Set up a spoke (LoB)",
+  "status": "❌ Lacking",
+  "today": "Any parent profile returns 422 (gap 13); no Contradiction Check agent. · Production adds: P11 Spoke (LoB) control setup and spoke bundles",
+  "gaps": [
+   13
+  ],
+  "targets": [
+   "P11"
+  ]
+ },
+ {
+  "view": "capabilities",
+  "persona": "Control",
+  "journey": "C3 Approve",
+  "step": "Approve and register",
+  "status": "🎯 Target",
+  "today": "Build gating works; there is no qualification step and no registration (P1). · Today: Control gates Build · Production adds: P1 Release qualification in Control",
+  "gaps": [],
+  "targets": [
+   "P1"
+  ]
+ },
+ {
+  "view": "capabilities",
+  "persona": "Control",
+  "journey": "C3 Approve",
+  "step": "Accept evidence over time",
+  "status": "❌ Lacking",
+  "today": "Dashboards only; nothing checks that a control is live (gap 14). · Production adds: No control-health check (gap 14) · Production adds: P6 Response actions",
+  "gaps": [
+   14
+  ],
+  "targets": [
+   "P6"
+  ]
+ },
+ {
+  "view": "capabilities",
+  "persona": "Build",
+  "journey": "Build",
+  "step": "Create a use case",
+  "status": "🟡 Partial",
+  "today": "Fail-closed onboarding allocates a scope and registers the use case; there are no spokes. · Today: Fail-closed onboarding service · Production adds: Demo onboarding stops at compile (gap 11) · Production adds: No hello-world onboarding path (gap 12)",
+  "gaps": [
+   11,
+   12
+  ],
+  "targets": []
+ },
+ {
+  "view": "capabilities",
+  "persona": "Build",
+  "journey": "Build",
+  "step": "Point the repository",
+  "status": "🟡 Partial",
+  "today": "Onboarding admits a signed source manifest; the demo profile proves steps 1–3 only. · Today: Demo onboarding plug-in (steps 1–3) · Production adds: Onboarding provenance",
+  "gaps": [],
+  "targets": []
+ },
+ {
+  "view": "capabilities",
+  "persona": "Build",
+  "journey": "Build",
+  "step": "See the hub-and-spoke rules",
+  "status": "❌ Lacking",
+  "today": "No catalog view; two prose-only templates. · Today: Two prose-only templates · Production adds: No runnable templates (gap 10)",
+  "gaps": [
+   10
+  ],
+  "targets": []
+ },
+ {
+  "view": "capabilities",
+  "persona": "Build",
+  "journey": "Build",
+  "step": "Agent review",
+  "status": "🟡 Partial",
+  "today": "The manifest binds to the active profile version and digest; validation checks it. · Today: Compose, bind, validate in Console · Production adds: P12 Build Review agent with an AWS Security Agent hook",
+  "gaps": [],
+  "targets": [
+   "P12"
+  ]
+ },
+ {
+  "view": "capabilities",
+  "persona": "Build",
+  "journey": "Build",
+  "step": "Run CI (Build)",
+  "status": "🟡 Partial",
+  "today": "The hosted worker certifies the reference adoption only. · Today: Hosted worker: reference adoption only · Production adds: Synthetic local pass (gap 4) · Production adds: No generic CI worker (gap 9)",
+  "gaps": [
+   4,
+   9
+  ],
+  "targets": []
+ },
+ {
+  "view": "capabilities",
+  "persona": "Build",
+  "journey": "Build",
+  "step": "IAM analysis",
+  "status": "❌ Lacking",
+  "today": "The kit design runs ValidatePolicy only; no custom policy checks, no findings and no IAM Review agent.",
+  "gaps": [],
+  "targets": []
+ },
+ {
+  "view": "capabilities",
+  "persona": "Build",
+  "journey": "Build",
+  "step": "Package and sign",
+  "status": "🟡 Partial",
+  "today": "The SDK release gate works; artifact fields are optional (gap 6). · Today: SDK release gate · Production adds: Weak artifact contract (gap 6)",
+  "gaps": [
+   6
+  ],
+  "targets": []
+ },
+ {
+  "view": "capabilities",
+  "persona": "Build",
+  "journey": "Build",
+  "step": "Build an MCP server",
+  "status": "❌ Lacking",
+  "today": "No MCP server build path (P4). · Production adds: P4 Registry lifecycle in Control",
+  "gaps": [],
+  "targets": [
+   "P4"
+  ]
+ },
+ {
+  "view": "capabilities",
+  "persona": "Build",
+  "journey": "Build",
+  "step": "Create use-case keys",
+  "status": "🟡 Partial",
+  "today": "The service binding creates one SourceSigningKey per use case with rotation on; no Control baseline applies, and Build does not own the key. · Production adds: P10 Execution bound by the bundle",
+  "gaps": [],
+  "targets": [
+   "P10"
+  ]
+ },
+ {
+  "view": "capabilities",
+  "persona": "Build",
+  "journey": "Build",
+  "step": "Hook-up kit",
+  "status": "❌ Lacking",
+  "today": "The signed manifest carries the wiring template and its digest; no kit generator, and the binding template has no guard file.",
+  "gaps": [],
+  "targets": []
+ },
+ {
+  "view": "capabilities",
+  "persona": "Build",
+  "journey": "Build",
+  "step": "Submit to Control",
+  "status": "🎯 Target",
+  "today": "Nomination goes straight to the Executor, without a conformance evidence package (P1). · Production adds: P1 Release qualification in Control",
+  "gaps": [],
+  "targets": [
+   "P1"
+  ]
+ },
+ {
+  "view": "capabilities",
+  "persona": "Execute",
+  "journey": "E1 Hub: execute universal",
+  "step": "Set up the shared platform",
+  "status": "🟡 Partial",
+  "today": "shared-services.yaml and shared-interceptors.yaml deploy the Gateway, interceptors, routing table and Policy Engine. · Today: Shared Gateway: JWT, Cedar ENFORCE · Today: Gateway interceptors · Today: shared-services resources · Production adds: Undeployed SDK interceptors (gap 26)",
+  "gaps": [
+   26
+  ],
+  "targets": []
+ },
+ {
+  "view": "capabilities",
+  "persona": "Execute",
+  "journey": "E1 Hub: execute universal",
+  "step": "Attach MCP servers",
+  "status": "❌ Lacking",
+  "today": "No MCP server is attached as a Gateway target from a catalog (P4). · Production adds: P4 Registry lifecycle in Control",
+  "gaps": [],
+  "targets": [
+   "P4"
+  ]
+ },
+ {
+  "view": "capabilities",
+  "persona": "Execute",
+  "journey": "E2 Deploy lifecycle",
+  "step": "Apply and bind the use case",
+  "status": "🟡 Partial",
+  "today": "The service binding stack adds the machine client and the ledger, correlation and observations tables. · Production adds: Binding tables",
+  "gaps": [],
+  "targets": []
+ },
+ {
+  "view": "capabilities",
+  "persona": "Execute",
+  "journey": "E2 Deploy lifecycle",
+  "step": "Per-stage hook-up flow",
+  "status": "❌ Lacking",
+  "today": "One apply per plan through the shared worker (EventBridge → SQS), with custom retry and recovery code, in one live environment.",
+  "gaps": [],
+  "targets": []
+ },
+ {
+  "view": "capabilities",
+  "persona": "Execute",
+  "journey": "E2 Deploy lifecycle",
+  "step": "Deploy dedicated services",
+  "status": "❌ Lacking",
+  "today": "Adopter-provisioned today (P3). · Production adds: P3 Agent Island VPC per workload",
+  "gaps": [],
+  "targets": [
+   "P3"
+  ]
+ },
+ {
+  "view": "capabilities",
+  "persona": "Execute",
+  "journey": "E1 Spoke: execute spoke",
+  "step": "Load hub and spoke policies",
+  "status": "❌ Lacking",
+  "today": "No AIGP code creates Cedar policies.",
+  "gaps": [],
+  "targets": []
+ },
+ {
+  "view": "capabilities",
+  "persona": "Execute",
+  "journey": "E2 Deploy lifecycle",
+  "step": "Prepare and approve a release",
+  "status": "🟡 Partial",
+  "today": "Approval binds to the exact plan_digest; no bundle check (P10) and no separation of duties (gap 8). · Today: Prepare → approve exact plan_digest → execute → verify · Today: CloudFormation change-set review · Production adds: Deployment approvals · Production adds: No separation of duties (gap 8) · Production adds: P10 Execution bound by the bundle",
+  "gaps": [
+   8
+  ],
+  "targets": [
+   "P10"
+  ]
+ },
+ {
+  "view": "capabilities",
+  "persona": "Execute",
+  "journey": "E2 Deploy lifecycle",
+  "step": "Deploy and promote",
+  "status": "🟡 Partial",
+  "today": "The worker applies the change set and must reach verified; the promote route exists.",
+  "gaps": [],
+  "targets": []
+ },
+ {
+  "view": "capabilities",
+  "persona": "Execute",
+  "journey": "E1 Hub: execute universal",
+  "step": "Enforce at run time",
+  "status": "🟡 Partial",
+  "today": "JWT, interceptors, Cedar and budget reservation work; the runtime never receives the profile (gap 2). · Today: FinOps reservation before dispatch · Today: FinOps budget reservation · Today: In-process circuit breakers",
+  "gaps": [
+   2
+  ],
+  "targets": []
+ },
+ {
+  "view": "capabilities",
+  "persona": "Execute",
+  "journey": "E1 Hub: execute universal",
+  "step": "Async observations",
+  "status": "❌ Lacking",
+  "today": "The response interceptor writes every observation before it answers; a projection conflict withholds the answer.",
+  "gaps": [],
+  "targets": []
+ },
+ {
+  "view": "capabilities",
+  "persona": "Execute",
+  "journey": "E2 Deploy lifecycle",
+  "step": "Run the lifecycle",
+  "status": "🟡 Partial",
+  "today": "Retire and guarded teardown exist; no rollback or pause flow. · Today: account, Region and teardown guards",
+  "gaps": [],
+  "targets": []
+ },
+ {
+  "view": "capabilities",
+  "persona": "Execute",
+  "journey": "E1 Hub: execute universal",
+  "step": "Apply Control's interventions",
+  "status": "❌ Lacking",
+  "today": "Overrides are stored but never read (gap 1). · Today: Overrides stored, never read · Production adds: Overrides not enforced (gap 1)",
+  "gaps": [
+   1
+  ],
+  "targets": []
+ },
+ {
+  "view": "capabilities",
+  "persona": "Execute",
+  "journey": "E2 Deploy lifecycle",
+  "step": "Populate the observability plane",
+  "status": "❌ Lacking",
+  "today": "Console logs and alarms per stack; no centralization, no platform-wide dashboards, no LoB filter (P13, to be built: OBS-1). · Production adds: P13 Observability plane",
+  "gaps": [],
+  "targets": [
+   "P13"
+  ]
+ },
+ {
+  "view": "capabilities",
+  "persona": "Execute",
+  "journey": "E2 Durable workflows",
+  "step": "Durable workflows",
+  "status": "🟡 Partial",
+  "today": "Durable workflows (`/temporal`) exist, opt-in, and no standard role holds `temporal:read` (gap 18).",
+  "gaps": [
+   18
+  ],
+  "targets": []
+ },
+ {
+  "view": "capabilities",
+  "persona": "Execute",
+  "journey": "Observability",
+  "step": "Platform view",
+  "status": "🟡 Partial",
+  "today": "Console alarms and the Operations dashboard.",
+  "gaps": [],
+  "targets": []
+ },
+ {
+  "view": "capabilities",
+  "persona": "Execute",
+  "journey": "Observability",
+  "step": "Cost",
+  "status": "🟡 Partial",
+  "today": "Per-client cost observations on the Operations dashboard.",
+  "gaps": [],
+  "targets": []
+ },
+ {
+  "view": "capabilities",
+  "persona": "Execute",
+  "journey": "Observability",
+  "step": "Logs and traces",
+  "status": "🟡 Partial",
+  "today": "Observations and interceptor logs; the trace ID is synthetic (gap 15). · Today: Request, cost and error observations · Today: interceptor log groups · Production adds: Synthetic trace ID (gap 15)",
+  "gaps": [
+   15
+  ],
+  "targets": []
+ },
+ {
+  "view": "capabilities",
+  "persona": "Execute",
+  "journey": "Observability",
+  "step": "Quality in production",
+  "status": "❌ Lacking",
+  "today": "No online evaluations.",
+  "gaps": [],
+  "targets": []
+ },
+ {
+  "view": "capabilities",
+  "persona": "Execute",
+  "journey": "Observability",
+  "step": "Human review",
+  "status": "🟡 Partial",
+  "today": "Human review (`/hitl`) sits under Operate; the Executor role decides.",
+  "gaps": [],
+  "targets": []
+ },
+ {
+  "view": "capabilities",
+  "persona": "Execute",
+  "journey": "Observability",
+  "step": "Investigate and raise a finding",
+  "status": "❌ Lacking",
+  "today": "No Console hand-off; people escalate.",
+  "gaps": [],
+  "targets": []
+ },
+ {
+  "view": "capabilities",
+  "persona": "Owner (platform), shared data, release",
+  "journey": "Outside the planes",
+  "step": "Admin: Console, users, personas and scopes",
+  "status": "🟡 Partial",
+  "today": "The Console is hosted and signs in with Cognito; users and groups are managed in Cognito, outside the Console (P7). · Today: Console sign-in and roles · Today: oidc pin (hosted Console) · Production adds: Two role tables disagree (gap 18) · Production adds: P7 Admin persona and the Users and access screen · Production adds: P8 Persona rename",
+  "gaps": [
+   18
+  ],
+  "targets": [
+   "P7",
+   "P8"
+  ]
+ },
+ {
+  "view": "capabilities",
+  "persona": "Owner (platform), shared data, release",
+  "journey": "Outside the planes",
+  "step": "AIGP assistive agents",
+  "status": "🟡 Partial",
+  "today": "One Console assistant returns read-only proposals; a person applies them (P9). · Production adds: P9 AIGP assistive agents",
+  "gaps": [],
+  "targets": [
+   "P9"
+  ]
+ },
+ {
+  "view": "capabilities",
+  "persona": "Owner (platform), shared data, release",
+  "journey": "Outside the planes",
+  "step": "Shared data, keys and retention",
+  "status": "✅ Works",
+  "today": "Deployed by the Console and binding stacks. · Today: KMS keys · Today: secrets · Today: Lambda versions · Production adds: ConsoleStateTable (all Console state) · Production adds: Manifest bucket (shared)",
+  "gaps": [],
+  "targets": []
+ },
+ {
+  "view": "capabilities",
+  "persona": "Owner (platform), shared data, release",
+  "journey": "Outside the planes",
+  "step": "Console gaps",
+  "status": "🟡 Partial",
+  "today": "Screens missing or inconsistent. · Production adds: No \"Pause traffic\" screen (gap 16) · Production adds: No control version history or rollback screen (gap 17) · Production adds: No profile banner (gap 24) · Production adds: Console wording and navigation (gaps 22, 23, 25)",
+  "gaps": [
+   16,
+   17,
+   22,
+   23,
+   24,
+   25
+  ],
+  "targets": []
+ },
+ {
+  "view": "capabilities",
+  "persona": "Owner (platform), shared data, release",
+  "journey": "Outside the planes",
+  "step": "Platform release and infra",
+  "status": "✅ Works",
+  "today": "Signed SDK releases; secret scan and lint always on. · Today: Signed SDK release (hosted Console) · Today: Gitleaks secret scan · Today: lint and lock checks · Today: credential-free gate · Production adds: Production-only tests · Production adds: Heavy gate steps · Production adds: Contributor ceremony · Production adds: Historical signed-plan bytes · Production adds: Hosting needs a signed SDK release in both profiles (gap 27) · Production adds: Infra tiers are implicit (gap 19) · Production adds: Guard rules are not run (gap 20) · Production adds: No single platform-teardown command (gap 21)",
+  "gaps": [
+   19,
+   20,
+   21,
+   27
+  ],
+  "targets": []
+ },
+ {
+  "view": "capabilities",
+  "persona": "AIGP maintainers (platform release, not a persona)",
+  "journey": "Platform release and infra",
+  "step": "Production-only tests",
+  "status": "Demo: 🟡 Partial; Production: ✅ Works",
+  "today": "Slow tests that check release packaging, release trust and repository tidiness, not plane features. · They find a packaging, release-trust or naming regression before release time. · Demo: Today the demo profile skips 13 test paths (SDK suite 194 s to 40 s): a defect, to fix to the production behaviour (v23). · Production: None skipped. · Where: production/hardening.toml (skip_tests); root conftest.py",
+  "gaps": [],
+  "targets": []
+ },
+ {
+  "view": "capabilities",
+  "persona": "AIGP maintainers (platform release, not a persona)",
+  "journey": "Platform release and infra",
+  "step": "Heavy gate steps",
+  "status": "Demo: 🟡 Partial; Production: ✅ Works",
+  "today": "The slowest local gate steps: release-receipts, sdk-build, detached-signature-verifier (Go) and browser-desktop-and-narrow (Playwright). · They find a broken build, a rewritten receipt or a browser layout fault before release. · Demo: Today the demo profile skips 4 steps: a defect, to fix to the production behaviour (v23). · Production: All steps run. · Where: production/hardening.toml (skip_gate_steps); tools/local_ci.py",
+  "gaps": [],
+  "targets": []
+ },
+ {
+  "view": "capabilities",
+  "persona": "AIGP maintainers (platform release, not a persona)",
+  "journey": "Platform release and infra",
+  "step": "Contributor ceremony",
+  "status": "Demo: 🟡 Partial; Production: ✅ Works",
+  "today": "What a pull request must contain. · Production asks for more review evidence per change. · Demo: Today the demo rule asks only for tests of the changed area and short pull request text: a defect, to fix to the production behaviour (v23). · Production: Full evidence rules. · Where: CONTRIBUTING.md#demo-mode (a written rule, not a toml value)",
+  "gaps": [],
+  "targets": []
+ },
+ {
+  "view": "capabilities",
+  "persona": "Build",
+  "journey": "Point the repository",
+  "step": "Onboarding provenance",
+  "status": "Demo: 🟡 Partial; Production: ✅ Works",
+  "today": "How an onboarded application proves where its source code came from. · With the demo key, anyone who has the key is a trusted builder. · Demo: Today the demo profile uses an HMAC-SHA256 demo key verifier (AIGP_CONSOLE_ONBOARDING_FACTORY = aigp_console_api.onboarding.demo:install): a defect, to fix to the production behaviour (v23). · Production: Hook empty: KMS/DSSE/SLSA trust chain. The demo factory refuses to load in production mode. · Where: production/hardening.toml ([profiles.*.console]); apps/console/api/src/aigp_console_api/onboarding/demo.py",
+  "gaps": [
+   11,
+   12
+  ],
+  "targets": []
+ },
+ {
+  "view": "capabilities",
+  "persona": "Control",
+  "journey": "Storage",
+  "step": "Data retention",
+  "status": "Demo: 🟡 Partial; Production: ✅ Works",
+  "today": "What CloudFormation does with tables, buckets and log groups when a stack is deleted. · With Delete, deleting a stack loses its data. A deleted resource cannot be restored. · Demo: DataDeletionPolicy = Delete · Production: DataDeletionPolicy = Retain · Where: production/hardening.toml ([profiles.*.infra]); console.yaml, application-service-binding.yaml, coordination-read-verifier.yaml. host.py applies it to the Console stack only; other templates need the generated override file.",
+  "gaps": [],
+  "targets": []
+ },
+ {
+  "view": "capabilities",
+  "persona": "Control",
+  "journey": "Storage",
+  "step": "PITR · versioning · table protection",
+  "status": "Demo: 🟡 Partial; Production: ✅ Works",
+  "today": "Undo history for DynamoDB tables (point-in-time recovery) and S3 objects (versioning), and protection against deleting a table. · Without them there is no rollback after a bad write or delete. · Demo: PointInTimeRecovery = false, BucketVersioning = Suspended, TableDeletionProtection = false · Production: true, Enabled, true. ConsoleManifestBucket versioning is always Enabled. · Where: production/hardening.toml; console.yaml, application-service-binding.yaml, shared-services.yaml",
+  "gaps": [],
+  "targets": []
+ },
+ {
+  "view": "capabilities",
+  "persona": "Control",
+  "journey": "Observability",
+  "step": "Log retention",
+  "status": "Demo: 🟡 Partial; Production: ✅ Works",
+  "today": "How many days CloudWatch keeps Console, verifier and interceptor logs. · Less history for investigations. Decision records need audit retention beyond telemetry (gap 7). · Demo: LogRetentionDays = 7 · Production: LogRetentionDays = 30 · Where: production/hardening.toml; console.yaml, shared-interceptors.yaml, coordination-read-verifier.yaml",
+  "gaps": [
+   7
+  ],
+  "targets": []
+ },
+ {
+  "view": "capabilities",
+  "persona": "Execute",
+  "journey": "Prepare and approve a release",
+  "step": "Deployment approvals",
+  "status": "Demo: 🟡 Partial; Production: ✅ Works",
+  "today": "The record that a person approved the exact plan before a deployment runs. · The approve step is required in both. An unsigned record can be forged by anyone who can write the store. · Demo: Today the demo profile still loads the unsigned digest proof (issuer:aigp-demo-unsigned): a defect, to fix to the production path (v15, v23). · Production: KMS-signed proof (KmsApprovalIssuer) from aigp_console_api.providers.aws.reference:approval_issuer_factory. · Where: production/hardening.toml (AIGP_CONSOLE_APPROVAL_ISSUER); apps/console/api/src/aigp_console_api/demo_mode.py",
+  "gaps": [
+   8,
+   24
+  ],
+  "targets": []
+ },
+ {
+  "view": "capabilities",
+  "persona": "AIGP maintainers (platform release, not a persona)",
+  "journey": "Platform release and infra",
+  "step": "Historical signed-plan bytes",
+  "status": "Demo: 🟡 Partial; Production: ✅ Works",
+  "today": "A contributor rule: keep the stored form (canonical bytes and digests) of signed plans unchanged. · If the form changes, plans signed before the change may no longer verify. Runtime digest checks do not change. · Demo: Today the demo waives it: a defect, to fix to the production behaviour (v23). · Production: Rule applies. · Where: CONTRIBUTING.md#contracts-and-evidence (a written rule)",
+  "gaps": [],
+  "targets": []
+ },
+ {
+  "view": "capabilities",
+  "persona": "AIGP maintainers (platform release, not a persona)",
+  "journey": "Platform release and infra",
+  "step": "Gitleaks secret scan",
+  "status": "✅ Works",
+  "today": "Scans the source for committed secrets such as keys and tokens. · A leaked secret is a security incident, so no profile turns this off. · Demo: On · Production: On · Where: scripts/check_secrets.py; tools/local_ci.py",
+  "gaps": [],
+  "targets": []
+ },
+ {
+  "view": "capabilities",
+  "persona": "AIGP maintainers (platform release, not a persona)",
+  "journey": "Platform release and infra",
+  "step": "lint and lock checks",
+  "status": "✅ Works",
+  "today": "Ruff lint, uv lock --check and the npm lock check in the gate. · Code and dependencies match what was reviewed. · Demo: On · Production: On · Where: tools/local_ci.py",
+  "gaps": [],
+  "targets": []
+ },
+ {
+  "view": "capabilities",
+  "persona": "AIGP maintainers (platform release, not a persona)",
+  "journey": "Platform release and infra",
+  "step": "credential-free gate",
+  "status": "✅ Works",
+  "today": "The local gate runs without cloud credentials. · A gate run cannot change a real AWS account. · Demo: On · Production: On · Where: tools/local_ci.py",
+  "gaps": [],
+  "targets": []
+ },
+ {
+  "view": "capabilities",
+  "persona": "Control",
+  "journey": "Policies and safety",
+  "step": "authorization / Cedar / policy checks",
+  "status": "✅ Works",
+  "today": "Every Console action is authorized (for example control:activate). A Cedar policy engine in ENFORCE mode decides Gateway tool calls; only the engine ships, no AIGP code writes its policies. · Who can do what is the same in both profiles. · Demo: On · Production: On · Where: apps/console/api/src/aigp_console_api/main.py; shared-services.yaml (policy engine)",
+  "gaps": [],
+  "targets": []
+ },
+ {
+  "view": "capabilities",
+  "persona": "Execute",
+  "journey": "Run the lifecycle",
+  "step": "account, Region and teardown guards",
+  "status": "✅ Works",
+  "today": "Deploys and teardowns check the target account and Region. Teardown deletes only resources whose names and tags prove ownership. · They make frequent demo teardown safe. · Demo: On · Production: On · Where: sdk/delivery/…/deployment/teardown.py",
+  "gaps": [
+   21
+  ],
+  "targets": []
+ },
+ {
+  "view": "capabilities",
+  "persona": "Admin",
+  "journey": "Admin: Console, users, personas and scopes",
+  "step": "oidc pin (hosted Console)",
+  "status": "✅ Works",
+  "today": "A hosted Console must use OIDC sign-in. · Stops a hosted Console from running with a weaker sign-in mode. A Guard rule file exists, but no gate step runs Guard files today. · Demo: On · Production: On · Where: apps/console/infra/guard/console.guard",
+  "gaps": [
+   20
+  ],
+  "targets": []
+ },
+ {
+  "view": "capabilities",
+  "persona": "Execute",
+  "journey": "Enforce at run time",
+  "step": "FinOps budget reservation",
+  "status": "✅ Works",
+  "today": "The Gateway request interceptor reserves budget before a call; the response interceptor settles it. · No call runs without a budget. If settlement cannot be proven, the caller gets 503. · Demo: On · Production: On · Where: apps/console/api/src/aigp_console_api/providers/aws/shared_gateway.py",
+  "gaps": [],
+  "targets": []
+ },
+ {
+  "view": "capabilities",
+  "persona": "Execute",
+  "journey": "Set up the shared platform",
+  "step": "Gateway interceptors",
+  "status": "✅ Works",
+  "today": "Lambda functions called on each Gateway request and response. Closed by default: any error denies (403; 503 only for retryable hold contention before dispatch). · They check token scopes, tool binding and arguments on every call. · Demo: On · Production: On · Where: shared-interceptors.yaml; providers/aws/shared_gateway.py",
+  "gaps": [
+   26
+  ],
+  "targets": []
+ },
+ {
+  "view": "capabilities",
+  "persona": "Admin hosts the Console stack that holds them; Control sets the storage rules",
+  "journey": "Shared data, keys and retention",
+  "step": "KMS keys",
+  "status": "✅ Works",
+  "today": "Shared keys: ConsoleKey (Console state), ConsoleCandidateKey (Build: signs candidates), ConsoleApprovalKey (Execution: the API role signs approvals, the worker verifies), SourceSigningKey (Build: onboarding source admission). · Data encrypted or signed with a deleted key can no longer be read or verified. Cost: about $1 per month per key after a demo stack is deleted. · Demo: Retain · Production: Retain · Where: console.yaml:300, 949, 965; application-service-binding.yaml:46",
+  "gaps": [],
+  "targets": []
+ },
+ {
+  "view": "capabilities",
+  "persona": "Control",
+  "journey": "Identity",
+  "step": "Cognito pools",
+  "status": "✅ Works",
+  "today": "The Console user pool, the Gateway resource server and the machine clients. · Deleting them removes every user and Gateway client. They keep costing after a demo stack is deleted. · Demo: Retain · Production: Retain · Where: console.yaml:1315; shared-services.yaml:102; application-service-binding.yaml:89",
+  "gaps": [],
+  "targets": []
+ },
+ {
+  "view": "capabilities",
+  "persona": "Admin hosts the Console stack that holds them; Control sets the storage rules",
+  "journey": "Shared data, keys and retention",
+  "step": "secrets",
+  "status": "✅ Works",
+  "today": "Secrets Manager: the onboarding cursor key (Console), the attribution secret (correlation proof) and each machine-client secret (Control identity). · They keep costing after a demo stack is deleted. Why they stay Retain is not stated in the sources (unconfirmed). · Demo: Retain · Production: Retain · Where: console.yaml:287; application-service-binding.yaml:69, 106",
+  "gaps": [],
+  "targets": []
+ },
+ {
+  "view": "capabilities",
+  "persona": "Admin hosts the Console stack that holds them; Control sets the storage rules",
+  "journey": "Shared data, keys and retention",
+  "step": "Lambda versions",
+  "status": "✅ Works",
+  "today": "AWS::Lambda::Version resources (published function versions). · Why they stay Retain is not stated in the sources (unconfirmed). · Demo: Retain · Production: Retain · Where: apps/console/infra/templates/*.yaml",
+  "gaps": [],
+  "targets": []
+ },
+ {
+  "view": "capabilities",
+  "persona": "Execute",
+  "journey": "Logs and traces",
+  "step": "interceptor log groups",
+  "status": "✅ Works",
+  "today": "The RequestLog, ResponseLog and ReconcileLog groups of the Gateway interceptors. · They hold Gateway decisions. Only their retention days follow the profile. · Demo: Retain · 7 days · Production: Retain · 30 days · Where: apps/console/infra/templates/shared-interceptors.yaml:50-86",
+  "gaps": [
+   7
+  ],
+  "targets": []
+ },
+ {
+  "view": "capabilities",
+  "persona": "Execute",
+  "journey": "Set up the shared platform",
+  "step": "shared-services resources",
+  "status": "✅ Works",
+  "today": "GatewayResourceServer, the RequestRouting table, GatewayPolicyEngine and the Gateway. · Every use case shares them. · Demo: Retain (RequestRouting PITR follows the profile) · Production: Retain · Where: apps/console/infra/templates/shared-services.yaml",
+  "gaps": [],
+  "targets": []
+ },
+ {
+  "view": "capabilities",
+  "persona": "Control",
+  "journey": "Profile and plane details",
+  "step": "Define versioned controls once",
+  "status": "🎯 Target",
+  "today": "The Platform Controller writes a control profile for a scope (platform, line of business, use case): a versioned, digest-bound definition. · Every use case meets one definition, written once. · Where: sdk/runtime/…/core/control_profiles.py",
+  "gaps": [],
+  "targets": []
+ },
+ {
+  "view": "capabilities",
+  "persona": "Control",
+  "journey": "Profile and plane details",
+  "step": "Publish gates and limits",
+  "status": "🎯 Target",
+  "today": "Build refuses a release that misses the active controls; Execution applies the same profile on every live call. · Today only the Build half works. The runtime never receives the profile. · Where: apps/console/api/src/aigp_console_api/services.py; providers/aws/shared_gateway.py",
+  "gaps": [
+   2
+  ],
+  "targets": []
+ },
+ {
+  "view": "capabilities",
+  "persona": "Control",
+  "journey": "Profile and plane details",
+  "step": "Own required evaluations",
+  "status": "🎯 Target",
+  "today": "Control lists the evaluations every release must pass. · Today the Builder's manifest owns them and can set them to empty. · Where: apps/console/api/src/aigp_console_api/operations.py",
+  "gaps": [
+   5
+  ],
+  "targets": []
+ },
+ {
+  "view": "capabilities",
+  "persona": "Control",
+  "journey": "Profile and plane details",
+  "step": "Prove controls work",
+  "status": "🎯 Target",
+  "today": "Drift checks, policy tests and kill-switch drills, with owner sign-off before restore. · Nothing proves a control is live today. · Where: No code yet (gap 14).",
+  "gaps": [
+   14
+  ],
+  "targets": []
+ },
+ {
+  "view": "capabilities",
+  "persona": "Control",
+  "journey": "Profile and plane details",
+  "step": "Hub and spoke",
+  "status": "🎯 Target",
+  "today": "The hub publishes a baseline. A spoke inherits it and can only make it stricter. · Lines of business share one enterprise floor. · Where: apps/console/api/src/aigp_console_api/services.py (effective())",
+  "gaps": [
+   13
+  ],
+  "targets": []
+ },
+ {
+  "view": "capabilities",
+  "persona": "Control",
+  "journey": "Enforce and propagate the hub bundle",
+  "step": "Digest-bound profiles, fenced activation",
+  "status": "✅ Works",
+  "today": "profile@version with a sha256 digest. Lifecycle: draft → simulate → impact → activate → rollback. Activation is fenced and writes a ControlEvent. · An active profile cannot change silently. · Where: sdk/runtime/…/core/control_profiles.py:22-68; services.py:64-320",
+  "gaps": [],
+  "targets": []
+ },
+ {
+  "view": "capabilities",
+  "persona": "Control",
+  "journey": "Policies and safety",
+  "step": "Baseline narrows only",
+  "status": "✅ Works",
+  "today": "Per-application EnterpriseControls. A profile cannot weaken them: scalars must match and lists must be supersets, else 422 universal_controls_required. · A team cannot lower the enterprise floor. · Where: enterprise_contracts.py:13-40; enterprise.py:59-132",
+  "gaps": [],
+  "targets": []
+ },
+ {
+  "view": "capabilities",
+  "persona": "Control",
+  "journey": "Approve and register",
+  "step": "Control gates Build",
+  "status": "✅ Works",
+  "today": "Validation fails on CONTROL_NOT_ACTIVE or CONTROL_BINDING_STALE. Nomination is refused if the binding, owner configuration, build setup or governance digest changed, or the candidate is unsigned. · Only candidates built under the active controls can move on. · Where: services.py:365-395; enterprise.py:135-212",
+  "gaps": [],
+  "targets": []
+ },
+ {
+  "view": "capabilities",
+  "persona": "Control",
+  "journey": "Enforce and propagate the hub bundle",
+  "step": "Owner configuration not applied",
+  "status": "🟡 Partial",
+  "today": "Owner configuration for 29 capabilities is validated and folded into a digest, but nothing applies it to an IdP, Gateway or policy engine. · The configuration is checked, not enforced. · Where: apps/console/api/src/aigp_console_api/control_configuration.py",
+  "gaps": [
+   2
+  ],
+  "targets": []
+ },
+ {
+  "view": "capabilities",
+  "persona": "Control",
+  "journey": "Policies and safety",
+  "step": "Inheritance: 422",
+  "status": "❌ Lacking",
+  "today": "parent_profile_refs exists, but any parent profile returns 422: \"Inherited Control profiles require an adopter resolver\". · Hub and spoke cannot work yet. · Where: services.py:115-125,322-337",
+  "gaps": [
+   13
+  ],
+  "targets": []
+ },
+ {
+  "view": "capabilities",
+  "persona": "Control",
+  "journey": "Guardrails",
+  "step": "No bundle reaches the runtime (gap 2)",
+  "status": "🎯 Target",
+  "today": "Activation records the profile; nothing publishes it to the runtime. · Execution enforces only what the shared stack was deployed with. · Where: services.py (activate()); 🎯 core/control_bundle.py (CTL-1)",
+  "gaps": [
+   2
+  ],
+  "targets": []
+ },
+ {
+  "view": "capabilities",
+  "persona": "Control",
+  "journey": "Enforce and propagate the hub bundle",
+  "step": "At least seven mode vocabularies (gap 3)",
+  "status": "🎯 Target",
+  "today": "ControlMode defaults to enforce, but SDK settings use other vocabularies that default to LOG_ONLY or observe. · \"Enforce\" in Control can stay log-only in the runtime. · Where: core/control_profiles.py:14-19; shared/config/features.py",
+  "gaps": [
+   3
+  ],
+  "targets": []
+ },
+ {
+  "view": "capabilities",
+  "persona": "Control",
+  "journey": "Quality bars",
+  "step": "Evaluations not Control-owned (gap 5)",
+  "status": "🎯 Target",
+  "today": "Mandatory evaluations come from the Builder's system manifest. · A Builder can set them to empty. · Where: apps/console/api/src/aigp_console_api/operations.py:323-329",
+  "gaps": [
+   5
+  ],
+  "targets": []
+ },
+ {
+  "view": "capabilities",
+  "persona": "Control",
+  "journey": "Policies and safety",
+  "step": "No hub-and-spoke (gap 13)",
+  "status": "🎯 Target",
+  "today": "Any parent profile returns 422. · Spokes cannot inherit the hub baseline. · Where: services.py:115-125",
+  "gaps": [
+   13
+  ],
+  "targets": []
+ },
+ {
+  "view": "capabilities",
+  "persona": "Control",
+  "journey": "Accept evidence over time",
+  "step": "No control-health check (gap 14)",
+  "status": "🎯 Target",
+  "today": "Nothing checks that the deployed policy engine and Gateway mode match the active profile. · A control can drift without anyone knowing. · Where: No code yet.",
+  "gaps": [
+   14
+  ],
+  "targets": []
+ },
+ {
+  "view": "capabilities",
+  "persona": "Admin hosts the Console stack that holds them; Control sets the storage rules",
+  "journey": "Shared data, keys and retention",
+  "step": "ConsoleStateTable (all Console state)",
+  "status": "Demo: 🟡 Partial; Production: ✅ Works",
+  "today": "One DynamoDB table with the Console state of all planes: control profiles and events, build systems and candidates, nominations, approvals and overrides. · In demo, deleting the stack deletes this history. · Demo: Delete · PITR off · Production: Retain · PITR on · Where: apps/console/infra/templates/console.yaml:343-370; providers/aws/state.py",
+  "gaps": [],
+  "targets": []
+ },
+ {
+  "view": "capabilities",
+  "persona": "Control",
+  "journey": "Profile and plane details",
+  "step": "Profiles, narrowing, gating, Cedar control:*",
+  "status": "✅ Works",
+  "today": "All control logic: profiles, baseline narrowing, Build gating and Cedar authorization of control:* actions. · Control behaves the same in both profiles. · Where: services.py; enterprise.py",
+  "gaps": [],
+  "targets": []
+ },
+ {
+  "view": "capabilities",
+  "persona": "Control",
+  "journey": "Profile and plane details",
+  "step": "Gateway ENFORCE, FinOps reservation",
+  "status": "✅ Works",
+  "today": "The Gateway policy engine runs in ENFORCE mode, and the interceptor reserves budget before dispatch. · The mode is fixed in the template, not read from the profile. · Demo: On · Production: On · Where: shared-services.yaml:171; providers/aws/shared_gateway.py",
+  "gaps": [
+   2,
+   3
+  ],
+  "targets": []
+ },
+ {
+  "view": "capabilities",
+  "persona": "Build",
+  "journey": "Profile and plane details",
+  "step": "Start from approved patterns",
+  "status": "🎯 Target",
+  "today": "Teams start from approved templates, skills, tools and prompts, not a blank page. · Today the SDK ships two templates, each with only a GUIDE.md. · Where: sdk/delivery/…/development/templates.py",
+  "gaps": [
+   10
+  ],
+  "targets": []
+ },
+ {
+  "view": "capabilities",
+  "persona": "Build",
+  "journey": "Profile and plane details",
+  "step": "Test against Control thresholds",
+  "status": "🎯 Target",
+  "today": "Contract tests and evaluations of quality, safety and cost, against thresholds set by Control. · Release evidence must be real and Control-owned. · Where: sdk/runtime/…/governance/evaluation/",
+  "gaps": [
+   4,
+   5
+  ],
+  "targets": []
+ },
+ {
+  "view": "capabilities",
+  "persona": "Build",
+  "journey": "Profile and plane details",
+  "step": "Package one signed version",
+  "status": "🎯 Target",
+  "today": "One exact, unchangeable artifact (for example an ECR image behind an immutable AgentCore Runtime version), with release manifest, SBOM and provenance. · Today the hosted artifact is a JSON manifest and the artifact fields are optional. · Where: contracts.py:297-298; providers/aws/reference.py:288-315",
+  "gaps": [
+   6
+  ],
+  "targets": []
+ },
+ {
+  "view": "capabilities",
+  "persona": "Build",
+  "journey": "Profile and plane details",
+  "step": "Hand over to Control",
+  "status": "🎯 Target",
+  "today": "Control qualifies and registers the candidate. CI/CD and human approval keep merge and deploy authority. · People keep the final say. · Where: enterprise.py:184-212 (nominate)",
+  "gaps": [
+   9
+  ],
+  "targets": []
+ },
+ {
+  "view": "capabilities",
+  "persona": "Build",
+  "journey": "Agent review",
+  "step": "Compose, bind, validate in Console",
+  "status": "✅ Works",
+  "today": "A Builder saves a system manifest, binds it to a Control profile version and digest, and validation checks it. · Builds start under the active controls. · Where: main.py:1295; services.py:356-403; ControlBuild.tsx",
+  "gaps": [
+   25
+  ],
+  "targets": []
+ },
+ {
+  "view": "capabilities",
+  "persona": "Build",
+  "journey": "Package and sign",
+  "step": "SDK release gate",
+  "status": "✅ Works",
+  "today": "produce_release_candidate refuses a candidate without a passing evaluation, every required check, bound certification evidence and a content-addressed artifact. · Unevaluated candidates cannot be released. · Where: sdk/…/ci/release/candidates.py:50-125",
+  "gaps": [],
+  "targets": []
+ },
+ {
+  "view": "capabilities",
+  "persona": "Build",
+  "journey": "Run CI (Build)",
+  "step": "Hosted worker: reference adoption only",
+  "status": "🟡 Partial",
+  "today": "The hosted CI worker certifies only the reference adoption. Any other composition is refused. · Other use cases cannot be certified without writing a worker. · Where: providers/aws/reference.py:225-251",
+  "gaps": [
+   9
+  ],
+  "targets": []
+ },
+ {
+  "view": "capabilities",
+  "persona": "Build",
+  "journey": "See the hub-and-spoke rules",
+  "step": "Two prose-only templates",
+  "status": "🟡 Partial",
+  "today": "The development CLI generates projects, but the two SDK templates contain only a GUIDE.md. · No team gets a runnable project on day one. · Where: sdk/delivery/…/development/templates.py:16-46",
+  "gaps": [
+   10
+  ],
+  "targets": []
+ },
+ {
+  "view": "capabilities",
+  "persona": "Build",
+  "journey": "Run CI (Build)",
+  "step": "Synthetic local pass (gap 4)",
+  "status": "🎯 Target",
+  "today": "The local candidate claims console-local-validation passed 1/1 with score 1.0. · Evidence overstates what ran. · Where: apps/console/api/src/aigp_console_api/services.py:652-700",
+  "gaps": [
+   4
+  ],
+  "targets": []
+ },
+ {
+  "view": "capabilities",
+  "persona": "Build",
+  "journey": "Profile and plane details",
+  "step": "Builder-owned evaluations (gap 5)",
+  "status": "🎯 Target",
+  "today": "The Builder decides which evaluations are mandatory. · A Builder can remove them. · Where: operations.py:323-329",
+  "gaps": [
+   5
+  ],
+  "targets": []
+ },
+ {
+  "view": "capabilities",
+  "persona": "Build",
+  "journey": "Package and sign",
+  "step": "Weak artifact contract (gap 6)",
+  "status": "🎯 Target",
+  "today": "artifact_ref and artifact_digest are optional; ReleaseStandard is not enforced. · A release is not pinned to an image or runtime version. · Where: contracts.py:297-298; ci/release/standards.py",
+  "gaps": [
+   6
+  ],
+  "targets": []
+ },
+ {
+  "view": "capabilities",
+  "persona": "Build",
+  "journey": "Run CI (Build)",
+  "step": "No generic CI worker (gap 9)",
+  "status": "🎯 Target",
+  "today": "Only the reference adoption can be certified. · Every other team writes its own worker. · Where: providers/aws/reference.py:225-251",
+  "gaps": [
+   9
+  ],
+  "targets": []
+ },
+ {
+  "view": "capabilities",
+  "persona": "Build",
+  "journey": "See the hub-and-spoke rules",
+  "step": "No runnable templates (gap 10)",
+  "status": "🎯 Target",
+  "today": "Two prose-only guides, no --pattern scaffold. · Adoption is hand-written. · Where: sdk/delivery/…/development/",
+  "gaps": [
+   10
+  ],
+  "targets": []
+ },
+ {
+  "view": "capabilities",
+  "persona": "AIGP maintainers (platform release, not a persona)",
+  "journey": "Profile and plane details",
+  "step": "Tests, gate, contributor rules (items 1–3)",
+  "status": "Demo: 🟡 Partial; Production: ✅ Works",
+  "today": "Shared items 1 to 3 of the overview table: production-only tests, heavy gate steps and contributor ceremony. · They protect releases, not plane behavior. · Demo: Lowered: 13 test paths and 4 gate steps skipped, short PR text. · Production: All on. · Where: production/hardening.toml; tools/local_ci.py; CONTRIBUTING.md",
+  "gaps": [],
+  "targets": []
+ },
+ {
+  "view": "capabilities",
+  "persona": "Build",
+  "journey": "Profile and plane details",
+  "step": "Local certification",
+  "status": "Demo: 🟡 Partial; Production: ✅ Works",
+  "today": "Without a CI worker, the Console makes a local candidate with a synthetic passed evaluation. Nomination refuses it. · This follows whether a CI dispatcher is configured (services.py:505), not the profile. · Demo: Allowed; synthetic pass, cannot nominate. · Production: Use the hosted CI worker. · Where: services.py:652-700",
+  "gaps": [
+   4
+  ],
+  "targets": []
+ },
+ {
+  "view": "capabilities",
+  "persona": "Admin hosts the Console stack that holds them; Control sets the storage rules",
+  "journey": "Shared data, keys and retention",
+  "step": "Manifest bucket (shared)",
+  "status": "Demo: 🟡 Partial; Production: ✅ Works",
+  "today": "ConsoleManifestBucket in S3, shared Console storage: KMS-signed candidates (Build), onboarding and authorization config, and large hosting templates. · Versioning stays Enabled in both, because host.py pins every artifact by S3 VersionId. · Demo: Versioning Enabled · Delete · Production: Versioning Enabled · Retain · Where: console.yaml:373-397; providers/aws/reference.py:303-309; host.py:653-727",
+  "gaps": [],
+  "targets": []
+ },
+ {
+  "view": "capabilities",
+  "persona": "AIGP maintainers (platform release, not a persona)",
+  "journey": "Profile and plane details",
+  "step": "Release receipts, package builds",
+  "status": "Demo: 🟡 Partial; Production: ✅ Works",
+  "today": "Gate steps that prove what was released and who signed it, and that build the packages. · Without them a rewritten receipt or broken build is found only at release time. · Demo: release-receipts and sdk-build skipped (item 2). · Production: Required. · Where: tools/local_ci.py",
+  "gaps": [],
+  "targets": []
+ },
+ {
+  "view": "capabilities",
+  "persona": "AIGP maintainers (platform release, not a persona)",
+  "journey": "Platform release and infra",
+  "step": "Signed SDK release (hosted Console)",
+  "status": "✅ Works",
+  "today": "The hosted Console installs only SDK packages that were signed and published. · host.py configure checks it in both profiles; local runs do not need it. · Demo: Required · Production: Required · Where: apps/console/infra/tools/build_bundle.py (verified_release); host.py",
+  "gaps": [
+   27
+  ],
+  "targets": []
+ },
+ {
+  "view": "capabilities",
+  "persona": "Execute",
+  "journey": "Profile and plane details",
+  "step": "Isolate each workload",
+  "status": "🎯 Target",
+  "today": "Each use case runs in its own runtime and session, so one failure stays inside one boundary. · Limits the damage of one failure. · Where: Target duty (primer slide 64); no AIGP file checked for it (unconfirmed).",
+  "gaps": [],
+  "targets": []
+ },
+ {
+  "view": "capabilities",
+  "persona": "Execute",
+  "journey": "Profile and plane details",
+  "step": "Govern every outside call",
+  "status": "🎯 Target",
+  "today": "Model, retrieval, tool and agent calls use approved routes only, through AgentCore Gateway. · Today direct Bedrock calls from agents bypass the Gateway controls: a defect in demo and production alike (v23). · Where: shared-services.yaml:131-186",
+  "gaps": [
+   30
+  ],
+  "targets": []
+ },
+ {
+  "view": "capabilities",
+  "persona": "Execute",
+  "journey": "Profile and plane details",
+  "step": "Check every request",
+  "status": "🎯 Target",
+  "today": "Identity, scopes, action policy and budget are checked before a call goes out. · Today overrides and the active profile are not part of that check. · Where: providers/aws/shared_gateway.py; shared-services.yaml",
+  "gaps": [
+   1,
+   2
+  ],
+  "targets": []
+ },
+ {
+  "view": "capabilities",
+  "persona": "Execute",
+  "journey": "Profile and plane details",
+  "step": "Return correlated evidence",
+  "status": "🎯 Target",
+  "today": "Telemetry and audit go back on their own path, joined by one correlation ID. · Evidence from different systems must join up. · Where: providers/aws/shared_gateway.py:644-700",
+  "gaps": [
+   7,
+   15
+  ],
+  "targets": []
+ },
+ {
+  "view": "capabilities",
+  "persona": "Execute",
+  "journey": "Profile and plane details",
+  "step": "Stop harm at the smallest boundary",
+  "status": "🎯 Target",
+  "today": "Scoped circuit breakers and kill switches per agent, use case or platform. · Stop one bad agent without stopping everyone. · Where: sdk/runtime/…/routing/resilience/fleet.py",
+  "gaps": [
+   1,
+   16
+  ],
+  "targets": []
+ },
+ {
+  "view": "capabilities",
+  "persona": "Execute",
+  "journey": "Prepare and approve a release",
+  "step": "Prepare → approve exact plan_digest → execute → verify",
+  "status": "✅ Works",
+  "today": "The Executor (today console-operator) prepares a review. Approval binds to the exact plan_digest for the stage window (v16: 4 h by default). Execute refuses a stale approval or one for another plan. The result must reach verified. · What was approved is exactly what runs. · Where: main.py:1134-1160; work.py",
+  "gaps": [
+   8
+  ],
+  "targets": []
+ },
+ {
+  "view": "capabilities",
+  "persona": "Execute",
+  "journey": "Set up the shared platform",
+  "step": "Shared Gateway: JWT, Cedar ENFORCE",
+  "status": "✅ Works",
+  "today": "One MCP Gateway with a Cognito CUSTOM_JWT authorizer (scope aigp-gateway/invoke) and a Cedar policy engine in ENFORCE mode. · Every live call is authenticated and authorized. · Where: apps/console/infra/templates/shared-services.yaml:131-186",
+  "gaps": [],
+  "targets": []
+ },
+ {
+  "view": "capabilities",
+  "persona": "Execute",
+  "journey": "Enforce at run time",
+  "step": "FinOps reservation before dispatch",
+  "status": "✅ Works",
+  "today": "A per-client ledger reserves budget before the call. The response interceptor settles it, idempotent per request ID, and withholds the answer with 403 RESPONSE_WITHHELD when settlement cannot be proven. A retry is charged once. A reconciler runs every 5 minutes and charges expired holds in full; it never releases them. · Spend is bounded before it happens. · Where: providers/aws/shared_gateway.py:587-642",
+  "gaps": [],
+  "targets": []
+ },
+ {
+  "view": "capabilities",
+  "persona": "Execute",
+  "journey": "Enforce at run time",
+  "step": "In-process circuit breakers",
+  "status": "🟡 Partial",
+  "today": "Breakers per key with a failure threshold and a half-open trial. They live in process memory only, so each process has its own copy. · Not a shared kill switch. · Where: sdk/runtime/…/routing/resilience/circuit_breaker.py:87-105",
+  "gaps": [
+   1
+  ],
+  "targets": []
+ },
+ {
+  "view": "capabilities",
+  "persona": "Execute",
+  "journey": "Apply Control's interventions",
+  "step": "Overrides stored, never read",
+  "status": "❌ Lacking",
+  "today": "POST /v1/execute/resilience/overrides stores a versioned, expiring override, but no request path reads it. · \"Pause traffic\" does not stop traffic today. · Where: services.py:890-988; sdk/runtime/…/routing/resilience/fleet.py:38-86",
+  "gaps": [
+   1
+  ],
+  "targets": []
+ },
+ {
+  "view": "capabilities",
+  "persona": "Execute",
+  "journey": "Apply Control's interventions",
+  "step": "Overrides not enforced (gap 1)",
+  "status": "🎯 Target",
+  "today": "The override reader has no implementation and no caller; console-operator holds execute:resilience. · No request is ever denied by an override. · Where: sdk/runtime/…/routing/resilience/fleet.py; providers/aws/shared_gateway.py",
+  "gaps": [
+   1
+  ],
+  "targets": []
+ },
+ {
+  "view": "capabilities",
+  "persona": "Control",
+  "journey": "Observability",
+  "step": "No decision audit retention (gap 7)",
+  "status": "🎯 Target",
+  "today": "Interceptor and policy decision records are audit data, but CloudWatch retention (7 or 30 days) covers telemetry only. · Decisions cannot be shown later to an auditor. · Where: shared-interceptors.yaml (log groups)",
+  "gaps": [
+   7
+  ],
+  "targets": []
+ },
+ {
+  "view": "capabilities",
+  "persona": "Execute",
+  "journey": "Prepare and approve a release",
+  "step": "No separation of duties (gap 8)",
+  "status": "🎯 Target",
+  "today": "Hosted e2e prepares and approves with the same Executor (today one console-operator user). · One person can approve their own change. · Where: apps/console/api/src/aigp_console_api/work.py",
+  "gaps": [
+   8
+  ],
+  "targets": []
+ },
+ {
+  "view": "capabilities",
+  "persona": "Execute",
+  "journey": "Logs and traces",
+  "step": "Synthetic trace ID (gap 15)",
+  "status": "🎯 Target",
+  "today": "The trace ID is a hash of the request ID, not carried in from the caller. · Evidence does not join end to end. · Where: providers/aws/shared_gateway.py:692-693",
+  "gaps": [
+   15
+  ],
+  "targets": []
+ },
+ {
+  "view": "capabilities",
+  "persona": "Execute",
+  "journey": "Profile and plane details",
+  "step": "Deployment approval",
+  "status": "Demo: 🟡 Partial; Production: ✅ Works",
+  "today": "The record that a person approved the exact plan (item D). · Today's demo issuer does not use the approval key: a defect, to fix to the production path (v23). · Demo: Today the demo issuer signs no approval (unsigned digest proof): a defect (v23). · Production: KMS-signed (KmsApprovalIssuer). · Where: production/hardening.toml; apps/console/api/src/aigp_console_api/demo_mode.py",
+  "gaps": [
+   8
+  ],
+  "targets": []
+ },
+ {
+  "view": "capabilities",
+  "persona": "Execute",
+  "journey": "Apply and bind the use case",
+  "step": "Binding tables",
+  "status": "Demo: 🟡 Partial; Production: ✅ Works",
+  "today": "BudgetLedger, GatewayCorrelation and ObservationProjection tables of an application service binding. · Demo stacks are torn down often. · Demo: Delete · PITR off · unprotected (with the generated override file) · Production: Retain · PITR on · protected · Where: apps/console/infra/templates/application-service-binding.yaml",
+  "gaps": [],
+  "targets": []
+ },
+ {
+  "view": "capabilities",
+  "persona": "Execute",
+  "journey": "Profile and plane details",
+  "step": "Interceptor logs",
+  "status": "Demo: 🟡 Partial; Production: ✅ Works",
+  "today": "CloudWatch log groups of the Gateway interceptors. · Lower storage cost in demo. Decision records need audit retention in production. · Demo: 7 days · Retain (with the generated override file) · Production: 30 days · Retain · Where: apps/console/infra/templates/shared-interceptors.yaml:50-86",
+  "gaps": [
+   7
+  ],
+  "targets": []
+ },
+ {
+  "view": "capabilities",
+  "persona": "Execute",
+  "journey": "Profile and plane details",
+  "step": "Gateway, interceptors, Cedar ENFORCE, FinOps, teardown guards",
+  "status": "✅ Works",
+  "today": "The Gateway, its interceptors, Cedar ENFORCE, the FinOps reservation and the teardown guards. · Always on in both profiles. · Demo: On · Production: On · Where: shared-services.yaml; shared-interceptors.yaml; teardown.py",
+  "gaps": [],
+  "targets": []
+ },
+ {
+  "view": "capabilities",
+  "persona": "Control",
+  "journey": "Approve and register",
+  "step": "P1 Release qualification in Control",
+  "status": "🎯 Target",
+  "today": "Control checks that the exact candidate passed the required gates and evaluations, then registers it as allowed. An Executor then approves deploying it (decision 3C). Today Build nominates straight to Execution. · Numbered gap 28 (v11); closed by CTL-4 (1.5–2 h). · Demo: Target design; status is in Gaps. · Production: Target design; status is in Gaps. · Where: Plane model (primer architecture deck v1.2, slides 62–67).",
+  "gaps": [
+   28
+  ],
+  "targets": [
+   "P1"
+  ]
+ },
+ {
+  "view": "capabilities",
+  "persona": "Control",
+  "journey": "Enforce and propagate the hub bundle",
+  "step": "P2 Control in its own account",
+  "status": "🎯 Target",
+  "today": "Control runs today in the platform account. Target: a dedicated control (shared-services) account. · Numbered gap 29 (v11); deferred. · Demo: Target design; status is in Gaps. · Production: Target design; status is in Gaps. · Where: Plane model (primer architecture deck v1.2, slides 62–67).",
+  "gaps": [
+   29
+  ],
+  "targets": [
+   "P2"
+  ]
+ },
+ {
+  "view": "capabilities",
+  "persona": "Execute",
+  "journey": "Deploy dedicated services",
+  "step": "P3 Agent Island VPC per workload",
+  "status": "🎯 Target",
+  "today": "Target: per-workload accounts, with the agent runtime in a VPC that has no direct exits. Every call goes through the Gateway. Today the runtime is adopter-provisioned. · Numbered gap 30 (v11); closed by EXE-8 (0.5–1.5 h). · Demo: Target design; status is in Gaps. · Production: Target design; status is in Gaps. · Where: Plane model (primer architecture deck v1.2, slides 62–67).",
+  "gaps": [
+   30
+  ],
+  "targets": [
+   "P3"
+  ]
+ },
+ {
+  "view": "capabilities",
+  "persona": "Control",
+  "journey": "Tools, agents and MCP servers",
+  "step": "P4 Registry lifecycle in Control",
+  "status": "🎯 Target",
+  "today": "Agent, tool, MCP and skill records with version and environment: publish, curate, approve, deprecate. Today: an SDK registry adapter and the Catalogue and Releases screens, no lifecycle workflow. · Numbered gap 31 (v11); closed by CTL-4 (1.5–2 h). · Demo: Target design; status is in Gaps. · Production: Target design; status is in Gaps. · Where: Plane model (primer architecture deck v1.2, slides 62–67).",
+  "gaps": [
+   31
+  ],
+  "targets": [
+   "P4"
+  ]
+ },
+ {
+  "view": "capabilities",
+  "persona": "Control",
+  "journey": "Models",
+  "step": "P5 Model-context definitions in Control",
+  "status": "🎯 Target",
+  "today": "Memory and knowledge definitions, prompt and model versions, fallback routes, owned by Control. Today they exist in the SDK only. · Numbered gaps 32, 33 (v11); closed by BLD-1 (2.5–4 h), BLD-2 (1.75–2.25 h), CTL-3 (3.25–3.75 h), CTL-8 (1–1.5 h), EXE-1 (4.5–6.5 h), EXE-3 (1.75–2.75 h). · Demo: Target design; status is in Gaps. · Production: Target design; status is in Gaps. · Where: Plane model (primer architecture deck v1.2, slides 62–67).",
+  "gaps": [
+   32,
+   33
+  ],
+  "targets": [
+   "P5"
+  ]
+ },
+ {
+  "view": "capabilities",
+  "persona": "Control",
+  "journey": "Accept evidence over time",
+  "step": "P6 Response actions",
+  "status": "🎯 Target",
+  "today": "Roll back, disable a route, revoke, tighten, record an exception, driven by evidence. Today there are dashboards only. · Numbered gap 34 (v11); closed by CTL-10 (0.5–1.5 h). · Demo: Target design; status is in Gaps. · Production: Target design; status is in Gaps. · Where: Plane model (primer architecture deck v1.2, slides 62–67).",
+  "gaps": [
+   34
+  ],
+  "targets": [
+   "P6"
+  ]
+ },
+ {
+  "view": "capabilities",
+  "persona": "Admin",
+  "journey": "Admin: Console, users, personas and scopes",
+  "step": "P7 Admin persona and the Users and access screen",
+  "status": "🎯 Target",
+  "today": "An Admin runs the Console: hosts it, connects sign-in to Cognito (other IdPs show as \"AIGP: ToBeImplemented\"), manages users, assigns personas and scopes (each scope with a hub or spoke Controller line; Verified Permissions) in the Console UI and sets Console settings. Today users and groups are managed in Cognito, outside the Console. · Numbered gap 35 (v11); closed by CON-3 (1–1.5 h). · Demo: Target design; status is in Gaps. · Production: Target design; status is in Gaps. · Where: Journeys model (JOURNEYS-MODEL.md, owner-approved 3 Nov 2026).",
+  "gaps": [
+   35
+  ],
+  "targets": [
+   "P7"
+  ]
+ },
+ {
+  "view": "capabilities",
+  "persona": "Admin",
+  "journey": "Admin: Console, users, personas and scopes",
+  "step": "P8 Persona rename",
+  "status": "🎯 Target",
+  "today": "Before #822 the plan had Admin, Platform Controller, Builder, Executor and Observer. Done on main (#822, #823, #832) as five groups: Control (console-admin), Build (console-builder), Execute (console-operator, the old Observer reads merged in), Owner (platform) (console-identity-admin) and Super user (console-superuser); console-viewer and console-observer are removed. · Numbered gap 36 (v11); closed by CON-1 (1.5–2 h). · Demo: Target design; status is in Gaps. · Production: Target design; status is in Gaps. · Where: Journeys model (JOURNEYS-MODEL.md, owner-approved 3 Nov 2026).",
+  "gaps": [
+   36
+  ],
+  "targets": [
+   "P8"
+  ]
+ },
+ {
+  "view": "capabilities",
+  "persona": "Each persona owns the proposals it applies",
+  "journey": "AIGP assistive agents",
+  "step": "P9 AIGP assistive agents",
+  "status": "🎯 Target",
+  "today": "Evidence Review, Policy Drafting, Build Review, Deployment Planning and Observability Triage agents, plus one Assistant per persona (a chatbot that replaces Welcome). They propose and explain; people and deterministic gates decide, and every agent action is a proposal the persona must Apply. Today the Console has one assistant that returns read-only proposals (POST /v1/assistant/proposals, assistant.py); apply stays human-owned. · Numbered gaps 37, 38 (v11); closed by BLD-4 (1.5–2 h), CON-2 (2–3.5 h), X-12 (1–2 h), X-6 (1.5–2 h). · Demo: Target design; status is in Gaps. · Production: Target design; status is in Gaps. · Where: Journeys model (JOURNEYS-MODEL.md, owner-approved 3 Nov 2026).",
+  "gaps": [
+   37,
+   38
+  ],
+  "targets": [
+   "P9"
+  ]
+ },
+ {
+  "view": "capabilities",
+  "persona": "Control",
+  "journey": "Set up a spoke (LoB)",
+  "step": "P11 Spoke (LoB) control setup and spoke bundles",
+  "status": "🎯 Target",
+  "today": "To be built: CTL-2. A spoke per line of business is a Cognito group (profile) with a Console scope; the Console enforces access and visibility (role → actions, group → scopes; Verified Permissions optional), and IAM policies and Gateway route policies limit model access. It picks from the hub catalog, adds rules that don't contradict the hub, and publishes a signed spoke bundle that references the hub version. Today any parent profile returns 422 (gap 13). · Numbered gap 40 (v11); closed by CTL-2 (1.5–2.5 h), EXE-2 (4.5–5.5 h). · Demo: Target design; status is in Gaps. · Production: Target design; status is in Gaps. · Where: Journeys model (JOURNEYS-MODEL.md, owner-approved 3 Nov 2026).",
+  "gaps": [
+   13,
+   40
+  ],
+  "targets": [
+   "P11"
+  ]
+ },
+ {
+  "view": "capabilities",
+  "persona": "Build",
+  "journey": "Agent review",
+  "step": "P12 Build Review agent with an AWS Security Agent hook",
+  "status": "🎯 Target",
+  "today": "To be built: BLD-4. The Build Review agent reads uploaded code against the hub and spoke controls, suggests fixes and lists the bindings the Builder must supply; AWS Security Agent (preview, us-east-1) checks design and code against the security standards (no secrets in code, least privilege, encryption, no PII in logs or prompts, no critical CVEs, OWASP Top 10 for LLM applications), and the Evidence Review agent judges them. Today there is no review agent. · Numbered gap 41 (v11); closed by BLD-4 (1.5–2 h), X-12 (1–2 h). · Demo: Target design; status is in Gaps. · Production: Target design; status is in Gaps. · Where: Journeys model (JOURNEYS-MODEL.md, owner-approved 3 Nov 2026).",
+  "gaps": [
+   41
+  ],
+  "targets": [
+   "P12"
+  ]
+ },
+ {
+  "view": "capabilities",
+  "persona": "Execute",
+  "journey": "Populate the observability plane",
+  "step": "P13 Observability plane",
+  "status": "🎯 Target",
+  "today": "To be built: OBS-1. One platform-wide view of every use case, filtered by LoB or use case, as CloudWatch dashboards, with high-level health, cost, trace and quality summaries that click through to the AWS console. Today the Console shows dashboards from the reference adapter. · Numbered gap 42 (v11); closed by OBS-1 (2–2.5 h). · Demo: Target design; status is in Gaps. · Production: Target design; status is in Gaps. · Where: Journeys model (JOURNEYS-MODEL.md, owner-approved 3 Nov 2026).",
+  "gaps": [
+   42
+  ],
+  "targets": [
+   "P13"
+  ]
+ },
+ {
+  "view": "capabilities",
+  "persona": "Control",
+  "journey": "KMS setup and encryption rules",
+  "step": "P10 Execution bound by the bundle",
+  "status": "🎯 Target",
+  "today": "The deployment gate refuses any plan that adds, changes or omits something the signed control bundle defines, and deploys only Control-approved releases. The Executor cannot change policies, catalogs or limits. Today no bundle exists (gap 2) and the plan is checked only against its own approved plan_digest. · Numbered gap 39 (v11); closed by EXE-1 (4.5–6.5 h). · Demo: Target design; status is in Gaps. · Production: Target design; status is in Gaps. · Where: Journeys model (JOURNEYS-MODEL.md, owner-approved 3 Nov 2026).",
+  "gaps": [
+   2,
+   39
+  ],
+  "targets": [
+   "P10"
+  ]
+ },
+ {
+  "view": "capabilities",
+  "persona": "Admin",
+  "journey": "Admin: Console, users, personas and scopes",
+  "step": "Console sign-in and roles",
+  "status": "✅ Works",
+  "today": "The Console signs people in with Cognito (OIDC authorization code with PKCE). The API maps role to actions and group to scopes, and can also ask Amazon Verified Permissions. · Each persona does only what its role allows. Today's roles (apps/console/infra/config/roles.json): console-admin (Control), console-builder (Build), console-operator (Execute), console-identity-admin (Owner (platform)) and console-superuser (Super user), plus aigp-console-sandbox-operator in the shared pool. console-operator holds temporal:read and onboarding:read; marketplace:read is in no default role. · Demo: Same in both profiles. · Production: Same in both profiles. · Where: apps/console/api auth.py, authorization_configuration.py; console.yaml:736-766; web/src/EnterpriseShell.tsx:43-45",
+  "gaps": [
+   18
+  ],
+  "targets": []
+ },
+ {
+  "view": "capabilities",
+  "persona": "Execute",
+  "journey": "Prepare and approve a release",
+  "step": "CloudFormation change-set review",
+  "status": "✅ Works",
+  "today": "Reviews a CloudFormation change set for one stack in one Region. It checks that the service role belongs to the target account, rejects dynamic, custom or nested changes, and records replacements. · A deployment changes only what was reviewed. Execution needs a mutation checkpoint. · Demo: Same in both profiles. · Production: Same in both profiles. · Where: sdk/delivery/…/provisioning/cloudformation_review.py:83-100, 370-390, 445-472",
+  "gaps": [],
+  "targets": []
+ },
+ {
+  "view": "capabilities",
+  "persona": "Execute",
+  "journey": "Logs and traces",
+  "step": "Request, cost and error observations",
+  "status": "🟡 Partial",
+  "today": "The response interceptor writes request, cost and error observations per client to the observations table. The Operations dashboard reads them. /v1/execute/health lists health projections; only the reference adapter writes one. · Execute sees cost and errors per client. The trace ID is a hash of the request ID, so evidence does not join end to end. The templates have no X-Ray. · Demo: Same in both profiles. · Production: Same in both profiles. · Where: providers/aws/shared_gateway.py:644-700; main.py:642, 1510-1517",
+  "gaps": [
+   15
+  ],
+  "targets": []
+ },
+ {
+  "view": "capabilities",
+  "persona": "Build",
+  "journey": "Create a use case",
+  "step": "Fail-closed onboarding service",
+  "status": "✅ Works",
+  "today": "A scoped onboarding lifecycle: allocation, drafts, plans, approval, apply, operations, activation and retirement plans. A missing verifier, compiler resolver, planner or execution authority returns 503, never a fake success. · Onboarding fails closed. No known consumer calls the onboarding client yet; teams hand-write adoption code. · Demo: Same in both profiles. · Production: Same in both profiles. · Where: apps/console/api/src/aigp_console_api/onboarding/routes.py:69-195, service.py; contract_config_routes.py:137,303",
+  "gaps": [
+   11,
+   12
+  ],
+  "targets": []
+ },
+ {
+  "view": "capabilities",
+  "persona": "Build",
+  "journey": "Point the repository",
+  "step": "Demo onboarding plug-in (steps 1–3)",
+  "status": "🟡 Partial",
+  "today": "The demo onboarding plug-in verifies source-inventory import with an HMAC-SHA256 demo key. It refuses to load outside the demo profile. It fills the one onboarding factory slot (AIGP_CONSOLE_ONBOARDING_FACTORY). · The demo profile proves onboarding steps 1 to 3 only: compile, plan and approve return 503 because no host adapters are installed. · Demo: Steps 1–3 work; compile, plan and approve return 503. · Production: Hook empty. Host adapters come from the host (for example platform_onboarding:configure); without them the 503 stays. · Where: onboarding/demo.py:84-91; service.py:850-856",
+  "gaps": [
+   11,
+   12
+  ],
+  "targets": []
+ },
+ {
+  "view": "capabilities",
+  "persona": "Build",
+  "journey": "Create a use case",
+  "step": "Demo onboarding stops at compile (gap 11)",
+  "status": "🎯 Target",
+  "today": "Demo onboarding stops at compile. · Builder gap, Onboarding. Effort: 🟠 Medium. · Where: platform-planes.md#",
+  "gaps": [
+   11
+  ],
+  "targets": []
+ },
+ {
+  "view": "capabilities",
+  "persona": "Build",
+  "journey": "Create a use case",
+  "step": "No hello-world onboarding path (gap 12)",
+  "status": "🎯 Target",
+  "today": "No hello-world onboarding path. · Builder gap, Onboarding. Effort: 🟠 Medium. · Where: platform-planes.md#",
+  "gaps": [
+   12
+  ],
+  "targets": []
+ },
+ {
+  "view": "capabilities",
+  "persona": "Admin (Console)",
+  "journey": "Console gaps",
+  "step": "No \"Pause traffic\" screen (gap 16)",
+  "status": "🎯 Target",
+  "today": "No \"Pause traffic\" screen. · Executor gap, Console. Effort: 🟠 Medium. · Where: platform-planes.md#",
+  "gaps": [
+   16
+  ],
+  "targets": []
+ },
+ {
+  "view": "capabilities",
+  "persona": "Admin (Console)",
+  "journey": "Console gaps",
+  "step": "No control version history or rollback screen (gap 17)",
+  "status": "🎯 Target",
+  "today": "No control version history or rollback screen. The APIs exist. · Platform Controller gap, Console. Effort: 🟠 Medium. · Where: platform-planes.md#",
+  "gaps": [
+   17
+  ],
+  "targets": []
+ },
+ {
+  "view": "capabilities",
+  "persona": "Admin",
+  "journey": "Admin: Console, users, personas and scopes",
+  "step": "Two role tables disagree (gap 18)",
+  "status": "🎯 Target",
+  "today": "Two role tables disagree. The hosted table gives console-operator execute:retire and hitl:decide; the shared-pool table does not. No standard role sees onboarding, catalog or durable screens. · Admin, Observer, Executor gap, Console. Effort: 🟠 Medium. · Where: platform-planes.md#",
+  "gaps": [
+   18
+  ],
+  "targets": []
+ },
+ {
+  "view": "capabilities",
+  "persona": "AIGP maintainers (platform release, not a persona)",
+  "journey": "Platform release and infra",
+  "step": "Infra tiers are implicit (gap 19)",
+  "status": "🎯 Target",
+  "today": "Infra tiers are implicit. · Executor gap, Platform infra. Effort: 🟠 Medium. · Where: platform-planes.md#",
+  "gaps": [
+   19
+  ],
+  "targets": []
+ },
+ {
+  "view": "capabilities",
+  "persona": "AIGP maintainers (platform release, not a persona)",
+  "journey": "Platform release and infra",
+  "step": "Guard rules are not run (gap 20)",
+  "status": "🎯 Target",
+  "today": "Guard rules are not run. The TTL rule disagrees with the template, which keeps TTL off on purpose. No application-service-binding.guard exists. Commit e9bcbf5f fixed the console guard's per-bucket versioning check. · Executor gap, Platform infra. Effort: 🟠 Medium. · Where: platform-planes.md#",
+  "gaps": [
+   20
+  ],
+  "targets": []
+ },
+ {
+  "view": "capabilities",
+  "persona": "AIGP maintainers (platform release, not a persona)",
+  "journey": "Platform release and infra",
+  "step": "No single platform-teardown command (gap 21)",
+  "status": "🎯 Target",
+  "today": "No single platform-teardown command. · Executor gap, Platform infra. Effort: 🟠 Medium. · Where: platform-planes.md#",
+  "gaps": [
+   21
+  ],
+  "targets": []
+ },
+ {
+  "view": "capabilities",
+  "persona": "Admin (Console)",
+  "journey": "Console gaps",
+  "step": "No profile banner (gap 24)",
+  "status": "🎯 Target",
+  "today": "No profile banner. · All five gap, Console. Effort: ⚪ Low. · Where: platform-planes.md#",
+  "gaps": [
+   24
+  ],
+  "targets": []
+ },
+ {
+  "view": "capabilities",
+  "persona": "Execute",
+  "journey": "Set up the shared platform",
+  "step": "Undeployed SDK interceptors (gap 26)",
+  "status": "🎯 Target",
+  "today": "Undeployed SDK interceptors (about 620 lines). · Executor gap, Execution. Effort: ⚪ Low. · Where: platform-planes.md#",
+  "gaps": [
+   26
+  ],
+  "targets": []
+ },
+ {
+  "view": "capabilities",
+  "persona": "AIGP maintainers (platform release, not a persona)",
+  "journey": "Platform release and infra",
+  "step": "Hosting needs a signed SDK release in both profiles (gap 27)",
+  "status": "🎯 Target",
+  "today": "Hosting needs a signed SDK release in both profiles. · Admin gap, Platform infra. Effort: ⚪ Low. · Where: platform-planes.md#",
+  "gaps": [
+   27
+  ],
+  "targets": []
+ },
+ {
+  "view": "capabilities",
+  "persona": "Admin (Console)",
+  "journey": "Console gaps",
+  "step": "Console wording and navigation (gaps 22, 23, 25)",
+  "status": "🎯 Target",
+  "today": "Navigation is not plane-aligned, jargon is on screen, and api.testSystem is never called. · Low-severity Console polish. Effort: 2 h + 4 h + 1 h (est.). · Where: platform-planes.md#console-lacking",
+  "gaps": [
+   22,
+   23,
+   25
+  ],
+  "targets": []
+ }
+]

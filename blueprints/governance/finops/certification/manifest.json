@@ -1,0 +1,125 @@
+{
+  "schema_version": "1",
+  "capability": "finops",
+  "owner": "aigp-agentic-harness",
+  "catalog_ref": "finops",
+  "fingerprint_paths": [
+    "blueprints/governance/finops/**",
+    "sdk/runtime/src/agentic_harness/governance/finops/**",
+    "tests/unit/agentic_finops/**/*.py"
+  ],
+  "probes": [
+    {
+      "probe_id": "finops.local",
+      "title": "FinOps deterministic local behavior",
+      "owner": "aigp-agentic-harness",
+      "phase": "local",
+      "runner_kind": "adapter",
+      "runner_ref": "blueprints.governance.finops.certification.adapters:local"
+    },
+    {
+      "probe_id": "finops.architecture",
+      "title": "FinOps ownership and import boundaries",
+      "owner": "aigp-agentic-harness",
+      "phase": "architecture",
+      "dependencies": [
+        "finops.local"
+      ],
+      "runner_kind": "adapter",
+      "runner_ref": "blueprints.governance.finops.certification.adapters:architecture"
+    },
+    {
+      "probe_id": "finops.contracts",
+      "title": "FinOps public contract compatibility",
+      "owner": "aigp-agentic-harness",
+      "phase": "contracts",
+      "dependencies": [
+        "finops.architecture"
+      ],
+      "runner_kind": "adapter",
+      "runner_ref": "blueprints.governance.finops.certification.adapters:contracts"
+    },
+    {
+      "probe_id": "finops.integration.config",
+      "title": "FinOps consumes reusable configuration contracts",
+      "owner": "aigp-agentic-harness",
+      "phase": "integration",
+      "dependencies": [
+        "finops.contracts"
+      ],
+      "runner_kind": "adapter",
+      "runner_ref": "blueprints.governance.finops.certification.adapters:integration_config"
+    },
+    {
+      "probe_id": "finops.integration.contracts",
+      "title": "FinOps consumes immutable evidence contracts",
+      "owner": "aigp-agentic-harness",
+      "phase": "integration",
+      "dependencies": [
+        "finops.contracts"
+      ],
+      "runner_kind": "adapter",
+      "runner_ref": "blueprints.governance.finops.certification.adapters:integration_contracts"
+    },
+    {
+      "probe_id": "finops.integration.identity",
+      "title": "FinOps consumes privacy-safe allocation identity",
+      "owner": "aigp-agentic-harness",
+      "phase": "integration",
+      "dependencies": [
+        "finops.contracts"
+      ],
+      "runner_kind": "adapter",
+      "runner_ref": "blueprints.governance.finops.certification.adapters:integration_identity"
+    },
+    {
+      "probe_id": "finops.integration.observability",
+      "title": "FinOps emits bounded financial telemetry",
+      "owner": "aigp-agentic-harness",
+      "phase": "integration",
+      "dependencies": [
+        "finops.contracts"
+      ],
+      "runner_kind": "adapter",
+      "runner_ref": "blueprints.governance.finops.certification.adapters:integration_observability"
+    }
+  ],
+  "integration_edges": [
+    {
+      "edge_id": "finops.config.settings",
+      "provider": "config",
+      "consumer": "finops",
+      "contract": "agentic_config.ConfigModel",
+      "probe_id": "finops.integration.config"
+    },
+    {
+      "edge_id": "finops.contracts.evidence",
+      "provider": "contracts",
+      "consumer": "finops",
+      "contract": "agentic_contracts.TelemetrySink",
+      "probe_id": "finops.integration.contracts"
+    },
+    {
+      "edge_id": "finops.identity.allocation",
+      "provider": "identity",
+      "consumer": "finops",
+      "contract": "agentic_identity.IdentityContext",
+      "probe_id": "finops.integration.identity"
+    },
+    {
+      "edge_id": "finops.observability.telemetry",
+      "provider": "observability",
+      "consumer": "finops",
+      "contract": "agentic_finops.AgenticObservabilityHook",
+      "probe_id": "finops.integration.observability"
+    }
+  ],
+  "provider_live_requirements": [
+    {
+      "requirement_id": "provider-live.finops",
+      "evidence_contract": "agentic.testing.provider-live-evidence@v1",
+      "description": "The adopting workload must prove finops behavior against its selected live provider through content-bound certification evidence.",
+      "required": true
+    }
+  ]
+}

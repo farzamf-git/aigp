@@ -1,0 +1,61 @@
+{
+  "scope_ref": "hub:np",
+  "display_name": "AIGP np hub",
+  "profile_id": "np-hub",
+  "stages": [
+    "dev"
+  ],
+  "denied_iam_actions": [
+    "iam:CreateUser",
+    "iam:CreateAccessKey",
+    "iam:DeleteRolePermissionsBoundary",
+    "iam:PutRolePermissionsBoundary",
+    "kms:ScheduleKeyDeletion",
+    "cognito-idp:UpdateUserPool",
+    "cognito-idp:DeleteUserPool",
+    "bedrock-agentcore:UpdateGateway",
+    "bedrock-agentcore:DeleteGateway"
+  ],
+  "encryption_required_resource_types": [
+    "AWS::BedrockAgentCore::Memory",
+    "AWS::DynamoDB::Table",
+    "AWS::Logs::LogGroup",
+    "AWS::S3::Bucket"
+  ],
+  "retention_days": 7,
+  "ci_cd": {
+    "ci_required_gates": [
+      "tests"
+    ],
+    "cd_stages": [
+      "dev"
+    ],
+    "flow_steps": [
+      "preflight",
+      "apply",
+      "read_back",
+      "test_call"
+    ],
+    "promotion_approval_required": true,
+    "rollback_rule_ref": "rollback:v1",
+    "retirement_rule_ref": "retire:v1"
+  },
+  "profiles": {
+    "identity_profile_ref": "identity:console@1",
+    "policy_profile_refs": [
+      "policy:reference@1"
+    ],
+    "contract_profile_refs": [
+      "contracts:reference@1"
+    ],
+    "observability_profile_ref": "observability:console@1",
+    "health_profile_ref": "health:reference@1",
+    "ci_profile_ref": "ci:reference@1",
+    "cd_profile_ref": "cd:reviewed@1",
+    "deployment_profile_ref": "deployment:reviewed@1"
+  },
+  "models": {
+    "primary": "us.anthropic.claude-haiku-5-5",
+    "fallback": "us.anthropic.claude-opus-5-5"
+  }
+}

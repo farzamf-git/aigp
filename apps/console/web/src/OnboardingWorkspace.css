@@ -1,0 +1,22 @@
+.onboarding-stages {
+  display: flex;
+  list-style: none;
+  gap: 12px;
+  padding: 16px;
+  margin: 0;
+  flex-wrap: wrap;
+  border: 1px solid var(--awsui-color-border-divider-default);
+  border-radius: 8px;
+  background: var(--awsui-color-background-container-content);
+}
+.onboarding-stages li { display: flex; align-items: center; gap: 8px; font-weight: 600; }
+.onboarding-stages li span {
+  border-radius: 50%;
+  width: 24px;
+  height: 24px;
+  display: grid;
+  place-items: center;
+  background: var(--aigp-teal-soft);
+  color: var(--aigp-teal);
+}
+.onboarding-json { margin: 0; padding: 16px; max-height: 420px; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; background: var(--awsui-color-background-code-editor, #f2f3f3); border-radius: 4px; }

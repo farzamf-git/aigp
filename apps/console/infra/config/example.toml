@@ -1,0 +1,68 @@
+# A new AIGP environment: copy this file to <name>.toml in this folder (for example dev1.toml), replace every
+# placeholder, then run every tool with --environment <name>. The name is the file name: lower-case letters and
+# digits, 2 to 8 characters (environments.py). Stack, role and resource names become aigp-<name>-... and the
+# aigp:environment tag becomes <name>; you never type them.
+#
+# Everything this file does not set comes from the base environment's file (its stack steps, Gateway tables, live
+# runner settings and so on), except its [edition_overrides]: a new environment starts from production/hardening.toml's
+# demo edition. The loader refuses a file that does not set every value below, so no value of the base account
+# reaches yours. 111122223333, us-west-2 and example.com are placeholders.
+base = "np"
+
+account = "111122223333"                  # Your AWS account ID; every live tool asserts the caller's account
+region = "us-west-2"                      # The Region of your shared Cognito pool and of every AIGP stack
+
+# The shared pool: the stand-alone Console stack aigp-console-shared creates it (manual step 5.4, owner):
+#   host.py bootstrap|plan|deploy|configure --account <account> --region <region> --stack aigp-console-shared
+# Its hosted UI domain is aigp-console-shared-<account>.
+[identity]
+ExternalIdentityRegion = "us-west-2"      # The shared pool's Region
+# The shared pool's hosted UI domain; live_state.py discover-pool finds the pool by it.
+ExternalLoginOrigin = "https://aigp-console-shared-111122223333.auth.us-west-2.amazoncognito.com"
+# Allowed sign-in origins: the Cognito IdP endpoint of the Region, then the hosted UI domain above.
+OidcConnectSources = "https://cognito-idp.us-west-2.amazonaws.com https://aigp-console-shared-111122223333.auth.us-west-2.amazoncognito.com"
+
+[bootstrap]
+# A KMS key the live-check role must never manage (the bootstrap denies it key deletion, policy and grant changes).
+# np names the permanent aigp-shared-gateway's key. A fresh account has none: use your release signing key (the
+# bootstrap already limits it to Sign, Verify and GetPublicKey), never aigp-<name>-gw-key (the live-check role needs
+# grants on it).
+SharedGatewayKeyArn = "arn:aws:kms:us-west-2:111122223333:key/11111111-1111-1111-1111-111111111111"
+ReleaseSigningKeyArn = "arn:aws:kms:us-west-2:111122223333:key/11111111-1111-1111-1111-111111111111"  # Your release signing key
+ReleaseSigningKeyAlias = "alias/aigp-release-signing"   # That key's alias; the boundary exempts it by alias
+
+[release]
+# The SPKI SHA-256 of ReleaseSigningKeyArn's public key (manual step 5.2 prints it): build_bundle.py and host.py
+# configure refuse an SDK release signed by any other key.
+public_key_spki_sha256 = "0000000000000000000000000000000000000000000000000000000000000000"
+
+[live_runner]
+evidence_bucket = "aigp-{environment}-evidence-111122223333"  # Your account ID here; the bootstrap stack creates it
+# Your shared pool's committed baseline (manual step 5.4): identity_snapshot.py snapshot writes it, the drift check
+# and live_state.py discover-pool compare against it.
+identity_snapshot = "apps/console/infra/config/{environment}-identity-snapshot.json"
+# The AWS endpoints the live runner preflight resolves: your Region's.
+dns_hosts = ["sts.us-west-2.amazonaws.com", "cloudformation.us-west-2.amazonaws.com",
+             "cognito-idp.us-west-2.amazonaws.com", "logs.us-west-2.amazonaws.com"]
+
+[np_acceptance]
+# Your Control hub file (manual step 4): a copy of the base's newest hub file with version 1 and scope_ref
+# "hub:<name>", because the first publish in a new environment is head @1 (use_case_kit.require_next_hub_version).
+hub_file = "apps/console/infra/config/{environment}-hub-v1.json"
+
+# The scripted test users (manual section 7): a username you receive mail for, and the local file with its password.
+[np_acceptance.users]
+preparer = {username = "ops+dev1-preparer@example.com", secret = ".local-secrets/dev1-preparer-password"}
+operator = {username = "ops+dev1-operator@example.com", secret = ".local-secrets/dev1-operator-password"}
+builder = {username = "ops+dev1-builder@example.com", secret = ".local-secrets/dev1-builder-password"}
+controller = {username = "ops+dev1-controller@example.com", secret = ".local-secrets/dev1-controller-password"}
+
+# The Budget Action approver, in both steps that name one.
+[stack_steps.np-provisioning.inputs_from]
+ApproverEmail = "value:ops@example.com"
+
+[stack_steps.np-budget-backstop.inputs_from]
+ApproverEmail = "value:ops@example.com"
+
+# Optional, not required by the loader: to clone your own kit, restate the whole [[use_cases]] list of the base file
+# here with your kit.repository (an array replaces the base's, it does not merge).

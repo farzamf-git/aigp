@@ -1,0 +1,3 @@
+# Preserve original third-party document bytes, including upstream CRLF and spaces.
+public/third-party-licenses/NOTICES.txt -text -whitespace
+third-party/open-sans/OFL.txt -text -whitespace

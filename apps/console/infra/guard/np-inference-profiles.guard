@@ -1,0 +1,15 @@
+# np model routes: application inference profiles that copy a system profile and carry the catalog tags.
+let profiles = Resources.*[ Type == 'AWS::Bedrock::ApplicationInferenceProfile' ]
+
+rule profiles_copy_a_system_profile_and_carry_the_catalog_tags {
+    %profiles !empty
+    %profiles[*] {
+        Properties.ModelSource.CopyFrom exists
+        some Properties.Tags[*].Key == 'aigp:use-case'
+        some Properties.Tags[*].Key == 'aigp:lob'
+    }
+}
+
+rule no_key_and_no_iam {
+    Resources.*[ Type in ['AWS::KMS::Key', 'AWS::IAM::Role', 'AWS::IAM::Policy', 'AWS::IAM::ManagedPolicy'] ] empty
+}

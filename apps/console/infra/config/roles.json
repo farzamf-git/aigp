@@ -1,0 +1,77 @@
+{
+  "role_actions": {
+    "console-admin": [
+      "governance:read",
+      "governance:manage",
+      "retention:manage",
+      "control:read",
+      "control:draft",
+      "control:simulate",
+      "control:activate",
+      "fleet:read",
+      "releases:read",
+      "evidence:query"
+    ],
+    "console-builder": [
+      "governance:read",
+      "build:read",
+      "build:edit",
+      "build:test",
+      "build:submit-ci",
+      "build:nominate",
+      "releases:read",
+      "evidence:query"
+    ],
+    "console-identity-admin": [
+      "identity:read",
+      "identity:manage",
+      "settings:read",
+      "settings:manage",
+      "retention:manage"
+    ],
+    "console-operator": [
+      "execute:read",
+      "execute:prepare",
+      "execute:approve",
+      "execute:promote",
+      "execute:retire",
+      "execute:resilience",
+      "hitl:decide",
+      "findings:raise",
+      "temporal:read",
+      "onboarding:read",
+      "fleet:read",
+      "releases:read",
+      "evidence:query"
+    ],
+    "console-superuser": [
+      "governance:read",
+      "control:read",
+      "fleet:read",
+      "releases:read",
+      "evidence:query",
+      "build:read",
+      "execute:read",
+      "temporal:read",
+      "onboarding:read",
+      "identity:read",
+      "settings:read",
+      "identity:manage",
+      "settings:manage",
+      "retention:manage"
+    ]
+  },
+  "reviewer_pools": {
+    "application:reference": [
+      "console-operator"
+    ]
+  },
+  "personas": {
+    "identity-admin": {"groups": ["console-identity-admin"], "console_persona": "admin"},
+    "controller": {"groups": ["console-admin"], "console_persona": "controller"},
+    "builder": {"groups": ["console-builder"], "console_persona": "builder"},
+    "executor-1": {"groups": ["console-operator"], "console_persona": "executor"},
+    "executor-2": {"groups": ["console-operator"], "console_persona": "executor"},
+    "superuser": {"groups": ["console-superuser"], "console_persona": "superuser"}
+  }
+}

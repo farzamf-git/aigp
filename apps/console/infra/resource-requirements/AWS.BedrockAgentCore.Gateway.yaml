@@ -1,0 +1,3 @@
+# AWS::BedrockAgentCore::Gateway: resource requirements, non-IAM facts only (tools/resource_requirements.py, README.md).
+type: AWS::BedrockAgentCore::Gateway
+key_property: KmsKeyArn

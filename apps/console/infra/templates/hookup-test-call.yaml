@@ -1,0 +1,121 @@
+AWSTemplateFormatVersion: "2010-09-09"
+Description: >-
+  AIGP hook-up test call (plan EXE-1): the version-qualified function the hook-up flow invokes after
+  read back. It reads the stage stack the request names and fails unless that stack is complete, so a
+  failed stage never reports hooked up. Read-only; no use-case code. T8.1: the stages come from each use
+  case's approved record in the Console state table, so a new use case changes nothing here.
+Parameters:
+  CodeBucket:
+    Type: String
+    MinLength: 3
+    Description: The hookup-task Lambda artifact (hookup_lambda.test_call_handler), the same pin as np-hookup's.
+  CodeKey:
+    Type: String
+    MinLength: 1
+  CodeObjectVersion:
+    Type: String
+    MinLength: 1
+  ConsoleStateTableName:
+    Type: String
+    MinLength: 3
+    Description: The Console state table, read only for the approved use-case records (kind use_cases).
+  ConsoleKeyArn:
+    Type: String
+    AllowedPattern: "^arn:aws[a-z-]*:kms:[a-z0-9-]+:[0-9]{12}:key/[a-f0-9-]{36}$"
+    Description: The Console state table's key (decrypt through DynamoDB only).
+  StageStackPrefix:
+    Type: String
+    AllowedPattern: "^aigp-[a-z0-9-]{1,40}-$"
+    Description: Every stage stack the hook-up flow names starts with this; the role reads only these stacks.
+  PermissionsBoundaryArn:
+    Type: String
+    AllowedPattern: "^arn:aws[a-z-]*:iam::[0-9]{12}:policy/[A-Za-z0-9+=,.@_/-]{1,128}$"
+  VersionInputsSha256:
+    Type: String
+    AllowedPattern: "^[a-f0-9]{64}$"
+    Description: SHA-256 of this template and its other parameters (host.py stack_step_parameters), so a new
+      version is published exactly when the code or configuration it snapshots changes.
+  LogRetentionDays:
+    Type: Number
+    Default: 30
+    AllowedValues: [7, 30]
+Resources:
+  TestCallLog:
+    Type: AWS::Logs::LogGroup
+    DeletionPolicy: Delete
+    UpdateReplacePolicy: Delete
+    Properties:
+      RetentionInDays: !Ref LogRetentionDays
+      Tags:
+        - {Key: aigp:system, Value: aigp}
+        - {Key: aigp:component, Value: hookup-test-call}
+  TestCallRole:
+    Type: AWS::IAM::Role
+    Properties:
+      PermissionsBoundary: !Ref PermissionsBoundaryArn
+      AssumeRolePolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Effect: Allow
+            Principal: {Service: lambda.amazonaws.com}
+            Action: sts:AssumeRole
+            Condition:
+              StringEquals:
+                aws:SourceAccount: !Ref AWS::AccountId
+      Policies:
+        - PolicyName: test-call  # rendered from iam-catalog/grants/hookup-test-call.TestCallRole.yaml (T8.1)
+      Tags:
+        - {Key: aigp:system, Value: aigp}
+        - {Key: aigp:component, Value: hookup-test-call}
+  TestCallFunction:
+    Type: AWS::Lambda::Function
+    Properties:
+      # The version Descriptions inputs, so a new version always has a changed function to publish
+      # (resource-requirements/AWS.Lambda.Version.yaml replacement_coupling).
+      Description: !Sub "test call ${VersionInputsSha256}"
+      Runtime: python3.12
+      Architectures: [arm64]
+      Handler: aigp_console_api.onboarding.hookup_lambda.test_call_handler
+      Role: !GetAtt TestCallRole.Arn
+      Timeout: 30
+      MemorySize: 512  # the packaged aigp_console_api, as the hook-up task
+      ReservedConcurrentExecutions: 2
+      TracingConfig: {Mode: Active}
+      LoggingConfig:
+        LogGroup: !Ref TestCallLog
+        LogFormat: JSON
+        ApplicationLogLevel: WARN
+        SystemLogLevel: WARN
+      Environment:
+        Variables:
+          AIGP_CONSOLE_AUTH_MODE: oidc  # S4: every function packaging aigp_console_api (check_cfn A1)
+          AIGP_HOOKUP_CONSOLE_STATE_TABLE: !Ref ConsoleStateTableName
+      Code:
+        S3Bucket: !Ref CodeBucket
+        S3Key: !Ref CodeKey
+        S3ObjectVersion: !Ref CodeObjectVersion
+      Tags:
+        - {Key: aigp:system, Value: aigp}
+        - {Key: aigp:component, Value: hookup-test-call}
+  # Retained: a flow run that started before the alias moved may still invoke the previous version (np 2026-11-12,
+  # attempt 9: :3 replaced :2 and a flow pinned to :2 failed ResourceNotFoundException). Teardown still removes every
+  # retained version: deleting TestCallFunction (DeletionPolicy Delete) deletes all its versions.
+  TestCallVersion:
+    Type: AWS::Lambda::Version
+    DeletionPolicy: Retain
+    UpdateReplacePolicy: Retain
+    Properties:
+      FunctionName: !Ref TestCallFunction
+      Description: !Sub "test call ${VersionInputsSha256}"
+  # T1.4: the hook-up flow and its FlowRole grant name this alias, so a test-call change moves only the alias and
+  # np-hookup needs no new input or IAM change.
+  TestCallAlias:
+    Type: AWS::Lambda::Alias
+    Properties:
+      FunctionName: !Ref TestCallFunction
+      FunctionVersion: !GetAtt TestCallVersion.Version
+      Name: live
+Outputs:
+  TestCallFunctionArn:
+    Description: The test-call function's live alias (hook-up flow TestCallFunctionArn).
+    Value: !Ref TestCallAlias

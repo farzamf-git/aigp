@@ -1,0 +1,13 @@
+/* Universal controls: typed tables beside the JSON of the same value (DESIGN.md, Configuration studios). */
+.universal-tab-head { display: flex; flex-wrap: wrap; gap: 8px 12px; align-items: center; }
+.universal-studio { display: grid; grid-template-columns: minmax(0, 1.4fr) minmax(300px, 1fr); gap: 24px; align-items: start; }
+.universal-typed { min-width: 0; display: grid; gap: 20px; }
+.universal-json { min-width: 0; display: grid; gap: 12px; padding: 16px; background: #f2f3f3; border: 1px solid #d5dbdb; border-radius: 6px; position: sticky; top: 12px; }
+.universal-json textarea, .universal-json textarea[class] { font-family: "SFMono-Regular", Consolas, "Liberation Mono", monospace !important; font-size: 12px !important; line-height: 1.6; caret-color: #0972d3; }
+.universal-json p { font-size: 12px; line-height: 1.6; margin: 0; color: #414d5c; max-width: 60ch; }
+.universal-code { margin: 0; padding: 12px; background: #fff; border: 1px solid #e9ebed; border-radius: 4px; font-family: "SFMono-Regular", Consolas, "Liberation Mono", monospace; font-size: 12px; line-height: 1.6; overflow: auto; max-height: 320px; }
+.universal-arn { display: inline-flex; flex-wrap: wrap; gap: 4px 8px; align-items: baseline; word-break: break-all; }
+.universal-badges { display: inline-flex; flex-wrap: wrap; gap: 4px; }
+@media (max-width: 1000px) { .universal-studio { grid-template-columns: minmax(0, 1fr); } .universal-json { position: static; } }
+.agent-recommendations { margin: 0; padding-left: 20px; display: grid; gap: 4px; max-width: 75ch; }
+.spoke-form { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 16px; align-items: start; }

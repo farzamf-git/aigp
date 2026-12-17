@@ -1,0 +1,57 @@
+# KMS access matrix (plan F1.1) for the release-signing key. infra/cloudformation/delivery/codeartifact.yaml creates it
+# (stack aigp-agentic-harness-packages), outside apps/console/infra/templates, so it lives under external/ with
+# identity-policy rows only. Its key policy (EnableAccountIAMAdministration, account root kms:*) delegates every use to
+# IAM. Refer to it by this alias or by matrix id external:ReleaseSigningKey; live_state.py refresh records its ARN
+# (kms_keys, matrix_row external:ReleaseSigningKey). test_kms_access_matrix.py checks each row against its statements.
+# Who signs and verifies (code and CloudTrail LookupEvents ResourceName = the key ARN, read as aigp-np-live-check
+# 2026-11-11; DescribeKey is denied to that role by DenyReleaseKeyBeyondSigning):
+# - agentic_harness_testing.publication candidate (sdk/testing publication/signing.py, key from
+#   HARNESS_RELEASE_SIGNING_KEY_ARN, adapter sdk/delivery cd/integrations/aws/kms_signing.py) signs, verifies and
+#   reads the public key, run as the publisher role (release CD) or as aigp-np-live-check (np SDK candidates).
+# - build_bundle.py, host.py (Console bundle) and the Console verify offline with the exported public key, pinned by
+#   SPKI digest (the environment file's [release] public_key_spki_sha256, build_bundle.release_anchor): no KMS call, so no row. probe_kit.py signs kits with
+#   KitKeyArn (console.ConsoleCandidateKey), never this key.
+# - Admin (the owner) created the key 2026-09-29 (CreateKey 11111111-0000-4000-8000-000000000006) and signed and
+#   verified by hand until 2026-10-27 (Sign eb700489-109c-4265-8fd1-c6d1706a6197); no AIGP role is Admin, so no row.
+key: ReleaseSigningKey
+template: infra/cloudformation/delivery/codeartifact.yaml
+alias: alias/aigp-agentic-harness-prod-release-signing
+key_spec: ECC_NIST_P256
+key_usage: SIGN_VERIFY
+parameter: ReleaseSigningKeyArn (np-live-check-role.yaml)
+rows:
+  - principal: codeartifact.PublisherRole
+    path_kind: iam-policy (codeartifact.yaml PublisherRole inline policy; kms:SigningAlgorithm ECDSA_SHA_256 on Sign and Verify)
+    policy: PublisherRole
+    statements: [SignReleaseCandidateManifest, VerifySignedReleaseCandidateManifest, ReadReleaseSigningPublicKey]
+    operations: [kms:Sign, kms:Verify, kms:GetPublicKey]
+    evidence: "CloudTrail as aigp-agentic-harness-prod-us-west-2-publisher: Sign c44ae808-a5a5-4d8c-8b4d-0426ccaba3fa (2026-09-29T03:16:58Z, ECDSA_SHA_256), Verify 2905d5d7-d548-429c-9184-7b6991649255, GetPublicKey a99a847e-5de9-47ee-a71e-8888efc1672b (2026-09-29T03:17:00Z)"
+  - principal: codeartifact.PromoterRole
+    path_kind: iam-policy (codeartifact.yaml PromoterRole inline policy; kms:SigningAlgorithm ECDSA_SHA_256 on Verify)
+    policy: PromoterRole
+    statements: [VerifyReleaseCandidateManifest, ReadReleaseSigningPublicKey]
+    operations: [kms:Verify, kms:GetPublicKey]
+    evidence: "granted, not exercised: no CloudTrail event by the promoter role in the 90-day window (2026-11-11)"
+  - principal: codeartifact.ReaderRole
+    path_kind: iam-policy (codeartifact.yaml ReleaseReaderManagedPolicy; kms:SigningAlgorithm ECDSA_SHA_256 on Verify)
+    policy: ReleaseReaderManagedPolicy
+    statements: [VerifyPromotedReleaseManifest, ReadReleaseSigningPublicKey]
+    operations: [kms:Verify, kms:GetPublicKey]
+    evidence: "CloudTrail as aigp-agentic-harness-prod-us-west-2-reader: Verify 60f974e3-29e0-483d-b23f-c8b77509177e, GetPublicKey 2cd164df-a4b4-4d2c-9ac2-37e4447df904 (2026-10-15T10:03:26Z)"
+  - principal: codeartifact.GitHubActionsReaderRole
+    path_kind: iam-policy (codeartifact.yaml ReleaseReaderManagedPolicy)
+    policy: ReleaseReaderManagedPolicy
+    statements: [VerifyPromotedReleaseManifest, ReadReleaseSigningPublicKey]
+    operations: [kms:Verify, kms:GetPublicKey]
+    evidence: "granted, not exercised: no CloudTrail event by the github-reader role in the 90-day window (2026-11-11)"
+  - principal: codeartifact.ConsumerCodeBuildReaderRole
+    path_kind: iam-policy (codeartifact.yaml ReleaseReaderManagedPolicy)
+    policy: ReleaseReaderManagedPolicy
+    statements: [VerifyPromotedReleaseManifest, ReadReleaseSigningPublicKey]
+    operations: [kms:Verify, kms:GetPublicKey]
+    evidence: "granted, not exercised: no CloudTrail event by a consumer CodeBuild reader role in the 90-day window (2026-11-11)"
+  - principal: LiveCheckRole
+    path_kind: iam-policy (np-live-check-role.yaml LiveCheckRole; the boundary's DenyReleaseKeyBeyondSigning denies all else)
+    statements: [ReleaseSigningKeySignOnly]
+    operations: [kms:Sign, kms:Verify, kms:GetPublicKey]
+    evidence: "CloudTrail as aigp-np-live-check (publication candidate for np): Sign 6df44d8e-8516-4623-a53e-06736ffd929d (2026-11-11T04:40:36Z, ECDSA_SHA_256), GetPublicKey b2c9521f-7d73-42c1-8343-795e89098c1b, Verify 67f75edb-c067-49ae-a521-3df464a2183f (2026-11-11T04:40:46Z)"

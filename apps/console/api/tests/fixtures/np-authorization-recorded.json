@@ -1,0 +1,87 @@
+{
+ "group_scopes": {
+  "console-admin": [
+   "application:reference",
+   "environment:reference",
+   "hub:np"
+  ],
+  "console-builder": [
+   "application:reference",
+   "environment:reference"
+  ],
+  "console-identity-admin": [
+   "application:reference",
+   "environment:reference"
+  ],
+  "console-observer": [
+   "application:reference",
+   "environment:reference"
+  ],
+  "console-operator": [
+   "application:reference",
+   "environment:reference"
+  ],
+  "console-viewer": [
+   "application:reference",
+   "environment:reference"
+  ]
+ },
+ "role_actions": {
+  "console-admin": [
+   "governance:read",
+   "governance:manage",
+   "retention:manage",
+   "control:read",
+   "control:draft",
+   "control:simulate",
+   "control:activate",
+   "fleet:read",
+   "releases:read",
+   "evidence:query"
+  ],
+  "console-builder": [
+   "governance:read",
+   "build:read",
+   "build:edit",
+   "build:test",
+   "build:submit-ci",
+   "build:nominate",
+   "releases:read",
+   "evidence:query"
+  ],
+  "console-identity-admin": [
+   "identity:read",
+   "identity:manage",
+   "settings:read",
+   "settings:manage",
+   "retention:manage"
+  ],
+  "console-observer": [
+   "fleet:read",
+   "hitl:decide",
+   "findings:raise",
+   "releases:read",
+   "evidence:query"
+  ],
+  "console-operator": [
+   "execute:read",
+   "execute:prepare",
+   "execute:approve",
+   "execute:promote",
+   "execute:retire",
+   "execute:resilience",
+   "hitl:decide",
+   "temporal:read",
+   "onboarding:read",
+   "fleet:read",
+   "releases:read",
+   "evidence:query"
+  ],
+  "console-viewer": [
+   "fleet:read",
+   "releases:read",
+   "evidence:query"
+  ]
+ },
+ "schema_version": "aigp.console.authorization.v1"
+}

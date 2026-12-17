@@ -1,0 +1,109 @@
+{
+  "schema_version": "1",
+  "capability": "guardrails",
+  "owner": "aigp-agentic-harness",
+  "catalog_ref": "guardrails",
+  "fingerprint_paths": [
+    "blueprints/governance/guardrails/**",
+    "sdk/runtime/src/agentic_harness/governance/guardrails/**",
+    "tests/unit/agentic_guardrails/**/*.py",
+    "tests/unit/test_guardrails.py",
+    "tests/unit/test_guardrails_model_inputs.py"
+  ],
+  "probes": [
+    {
+      "probe_id": "guardrails.local",
+      "title": "Guardrails deterministic local behavior",
+      "owner": "aigp-agentic-harness",
+      "phase": "local",
+      "runner_kind": "adapter",
+      "runner_ref": "blueprints.governance.guardrails.certification.adapters:local"
+    },
+    {
+      "probe_id": "guardrails.architecture",
+      "title": "Guardrails ownership and import boundaries",
+      "owner": "aigp-agentic-harness",
+      "phase": "architecture",
+      "dependencies": [
+        "guardrails.local"
+      ],
+      "runner_kind": "adapter",
+      "runner_ref": "blueprints.governance.guardrails.certification.adapters:architecture"
+    },
+    {
+      "probe_id": "guardrails.contracts",
+      "title": "Guardrails public contract compatibility",
+      "owner": "aigp-agentic-harness",
+      "phase": "contracts",
+      "dependencies": [
+        "guardrails.architecture"
+      ],
+      "runner_kind": "adapter",
+      "runner_ref": "blueprints.governance.guardrails.certification.adapters:contracts"
+    },
+    {
+      "probe_id": "guardrails.integration.config",
+      "title": "Guardrails consumes reusable configuration contracts",
+      "owner": "aigp-agentic-harness",
+      "phase": "integration",
+      "dependencies": [
+        "guardrails.contracts"
+      ],
+      "runner_kind": "adapter",
+      "runner_ref": "blueprints.governance.guardrails.certification.adapters:integration_config"
+    },
+    {
+      "probe_id": "guardrails.integration.contracts",
+      "title": "Guardrails consumes safety and evidence contracts",
+      "owner": "aigp-agentic-harness",
+      "phase": "integration",
+      "dependencies": [
+        "guardrails.contracts"
+      ],
+      "runner_kind": "adapter",
+      "runner_ref": "blueprints.governance.guardrails.certification.adapters:integration_contracts"
+    },
+    {
+      "probe_id": "guardrails.integration.observability",
+      "title": "Guardrails emits content-free telemetry through an injected sink",
+      "owner": "aigp-agentic-harness",
+      "phase": "integration",
+      "dependencies": [
+        "guardrails.contracts"
+      ],
+      "runner_kind": "adapter",
+      "runner_ref": "blueprints.governance.guardrails.certification.adapters:integration_observability"
+    }
+  ],
+  "integration_edges": [
+    {
+      "edge_id": "guardrails.config.settings",
+      "provider": "config",
+      "consumer": "guardrails",
+      "contract": "agentic_config.BaseModelGuardrailConfig",
+      "probe_id": "guardrails.integration.config"
+    },
+    {
+      "edge_id": "guardrails.contracts.safety",
+      "provider": "contracts",
+      "consumer": "guardrails",
+      "contract": "agentic_contracts.Guardrail",
+      "probe_id": "guardrails.integration.contracts"
+    },
+    {
+      "edge_id": "guardrails.observability.telemetry",
+      "provider": "observability",
+      "consumer": "guardrails",
+      "contract": "agentic_contracts.TelemetrySink",
+      "probe_id": "guardrails.integration.observability"
+    }
+  ],
+  "provider_live_requirements": [
+    {
+      "requirement_id": "provider-live.guardrails",
+      "evidence_contract": "agentic.testing.provider-live-evidence@v1",
+      "description": "The adopting workload must prove guardrails behavior against its selected live provider through content-bound certification evidence.",
+      "required": true
+    }
+  ]
+}

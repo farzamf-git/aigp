@@ -1,0 +1,32 @@
+# DR32: the output limits a hub's model_request.max_tokens must respect, per model family. The model IDs have one
+# owner (the hub file "models", value-owners.yaml model-ids); catalog_validation.require_model_limits resolves each hub
+# model ID to its family (the ID after its "<geo>.<provider>." prefix) at hub-publish (probe_kit) and at the Console's
+# catalog activation (build_bundle.py ships this file in the Lambda). A family not listed here is refused (fail
+# closed): add it, with a source for each value, before a hub names it.
+# min_max_tokens is a model property this file owns (value-owners.yaml model-answer-floor): the least max_tokens a hub
+# may set for the model. A hub's model_request.max_tokens is hub policy that must be >= it; the two are different
+# values that happen to be equal today (np-hub-v10.json).
+models:
+  claude-haiku-5-5:
+    # Adaptive thinking is on by default; thinking tokens count toward max_tokens.
+    thinking_counts_toward_max_tokens: true
+    # np evidence, not an AWS-documented number (#409): with thinking at the default effort (medium), 600 cut the
+    # onboarding agent's JSON answer off on np (13 Nov 2026, 5 failures); 2048 returns the whole answer. AWS documents
+    # only that max_tokens must cover the thinking and the answer (the adaptive thinking source below).
+    min_max_tokens: 2048
+    max_output_tokens: 128000  # the model card says 128K; the lower reading, so the check fails closed
+    sources:
+      thinking_counts_toward_max_tokens: https://docs.aws.amazon.com/bedrock/latest/userguide/claude-messages-adaptive-thinking.html
+      min_max_tokens: https://docs.aws.amazon.com/bedrock/latest/userguide/claude-messages-adaptive-thinking.html
+      max_output_tokens: https://docs.aws.amazon.com/bedrock/latest/userguide/model-card-anthropic-claude-haiku-5-5.html
+  claude-opus-5-5:
+    # Adaptive thinking is always on and cannot be disabled; thinking tokens count toward max_tokens.
+    thinking_counts_toward_max_tokens: true
+    # np evidence (#409), not an AWS-documented number: the fallback route answers the same agent request, so it
+    # gets the primary's floor (default effort medium, as Haiku 5.5).
+    min_max_tokens: 2048
+    max_output_tokens: 128000
+    sources:
+      thinking_counts_toward_max_tokens: https://docs.aws.amazon.com/bedrock/latest/userguide/model-card-anthropic-claude-opus-5-5.html
+      min_max_tokens: https://docs.aws.amazon.com/bedrock/latest/userguide/claude-messages-adaptive-thinking.html
+      max_output_tokens: https://docs.aws.amazon.com/bedrock/latest/userguide/model-card-anthropic-claude-opus-5-5.html

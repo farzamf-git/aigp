@@ -1,0 +1,426 @@
+AWSTemplateFormatVersion: "2010-09-09"
+Description: >-
+  AIGP Control provisioning flow (T8.13). One Step Functions Standard workflow per approved use-case record version:
+  plan (the pinned use-case-binding template version and the record's values), create the change set of
+  aigp-np-uc-<id> with the provisioning service role, review (refuse a removal, a replacement or a client change;
+  park the change-set digest for the Controller), execute only after the Controller sends that exact digest, wait,
+  then read the stack back against the approved plan and write its receipt (T8.13b): only a clean read-back sets
+  PROVISIONED.
+Parameters:
+  AigpEnvironmentName:
+    Type: String
+    AllowedPattern: "^[a-z][a-z0-9]{1,7}$"
+    Description: The environment name (its data file name); every aigp-<environment>-* name and the aigp:environment tag here derive from it. host.py fills it when it plans the template.
+  CodeBucket:
+    Type: String
+    AllowedPattern: "^[a-z0-9][a-z0-9.-]{1,61}[a-z0-9]$"
+  CodeKey:
+    Type: String
+    # The hookup-task component artifact (build_bundle COMPONENT_ARTIFACTS: both Control flow tasks).
+    AllowedPattern: "^lambda/[a-f0-9]{64}\\.zip$"
+  CodeObjectVersion:
+    Type: String
+    AllowedPattern: "^(?!null$)[A-Za-z0-9._~+/=-]{1,1024}$"
+  # The pinned rendered use-case-binding template: one S3 object version and its SHA-256 (live-state register
+  # artifacts.use-case-binding). A new template version is a platform change through this stack's step.
+  TemplateBucket:
+    Type: String
+    AllowedPattern: "^[a-z0-9][a-z0-9.-]{1,61}[a-z0-9]$"
+  TemplateKey:
+    Type: String
+    AllowedPattern: "^templates/[a-f0-9]{64}\\.json$"
+  TemplateVersionId:
+    Type: String
+    AllowedPattern: "^(?!null$)[A-Za-z0-9._~+/=-]{1,1024}$"
+  TemplateSha256:
+    Type: String
+    AllowedPattern: "^[a-f0-9]{64}$"
+  BindingEnvironment:
+    Type: String
+    AllowedPattern: "^[a-z][a-z0-9-]{0,31}$"
+  # The platform values every binding takes (use-case-binding.yaml parameters of the same names).
+  PermissionsBoundaryArn:
+    Type: String
+    AllowedPattern: "^arn:aws[a-z-]*:iam::[0-9]{12}:policy/[A-Za-z0-9+=,.@_/-]{1,128}$"
+  NpGatewayKeyArn:
+    Type: String
+    AllowedPattern: "^arn:aws[a-z-]*:kms:[a-z0-9-]+:[0-9]{12}:key/[0-9a-f-]{36}$"
+  ConsoleKeyArn:
+    Type: String
+    AllowedPattern: "^arn:aws:kms:[a-z0-9-]+:[0-9]{12}:key/[a-f0-9-]{36}$"
+  UserPoolId:
+    Type: String
+    AllowedPattern: "^[a-z]{2}-[a-z]+-[0-9]_[A-Za-z0-9]+$"
+  ResourceServerIdentifier:
+    Type: String
+    AllowedPattern: "^[a-z0-9-]+$"
+  PrimaryModelId:
+    Type: String
+    AllowedPattern: "^us\\.[a-z0-9.-]+$"
+  FallbackModelId:
+    Type: String
+    AllowedPattern: "^us\\.[a-z0-9.-]+$"
+  MonthlyLimitUsd:
+    Type: Number
+    MinValue: 1
+  ActionThresholdPercent:
+    Type: Number
+    MinValue: 1
+    MaxValue: 1000
+  ApproverEmail:
+    Type: String
+    AllowedPattern: "^[^@\\s]+@[^@\\s]+\\.[^@\\s]+$"
+  ConsoleStateTableName:
+    Type: String
+    AllowedPattern: "^[A-Za-z0-9_.-]{3,255}$"
+    Description: The Console state table (kind use_cases read, kinds binding_plans and binding_receipts written).
+  HookupApprovalTableName:
+    Type: String
+    AllowedPattern: "^[A-Za-z0-9_.-]{3,255}$"
+    Description: The hook-up approval table (hookup-flow.yaml HookupTable); model_profile reads its model-route# approvals.
+  PlatformEncryptionKeyArn:
+    Type: String
+    AllowedPattern: "^arn:aws[a-z-]*:kms:[a-z0-9-]+:[0-9]{12}:key/[a-f0-9-]{36}$"
+    Description: The log groups' key (the platform key console.ConsoleKey, as hookup-flow.yaml; T9.9).
+  # Edition switches: host.py passes the production/hardening.toml values (no template default).
+  LogRetentionDays:
+    Type: Number
+    AllowedValues: [7, 30]
+  DataDeletionPolicy:
+    Type: String
+    AllowedValues: [Retain, Delete]
+Resources:
+  FlowLog:
+    Type: AWS::Logs::LogGroup
+    DeletionPolicy: !Ref DataDeletionPolicy
+    UpdateReplacePolicy: !Ref DataDeletionPolicy
+    Properties:
+      RetentionInDays: !Ref LogRetentionDays
+      KmsKeyId: !Ref PlatformEncryptionKeyArn
+      Tags:
+        - {Key: aigp:project, Value: AIGP}
+        - {Key: aigp:capability, Value: provisioning}
+        - {Key: aigp:managed-by, Value: cloudformation}
+  TaskLog:
+    Type: AWS::Logs::LogGroup
+    DeletionPolicy: !Ref DataDeletionPolicy
+    UpdateReplacePolicy: !Ref DataDeletionPolicy
+    Properties:
+      RetentionInDays: !Ref LogRetentionDays
+      KmsKeyId: !Ref PlatformEncryptionKeyArn
+      Tags:
+        - {Key: aigp:project, Value: AIGP}
+        - {Key: aigp:capability, Value: provisioning}
+        - {Key: aigp:managed-by, Value: cloudformation}
+  # The CloudFormation service role of every aigp-np-uc-* stack: the only principal besides the live-check role the
+  # np boundary lets create aigp-np-stage-* roles, write aigp:* key tags and tag model-route profiles (T8.11). Named
+  # outside aigp-np-uc-* so its own grants never reach it.
+  ProvisioningServiceRole:
+    Type: AWS::IAM::Role
+    Metadata:
+      cfn-lint:
+        config:
+          # bedrock-agentcore:CreateTokenVault is a real action (the OAuth2CredentialProvider registry create handler
+          # lists it) that cfn-lint's action table does not know yet (as np-live-check-role.yaml IdentityServiceRole).
+          ignore_checks: [W3037]
+    Properties:
+      RoleName: !Sub "aigp-${AigpEnvironmentName}-provisioning-cfn"
+      AssumeRolePolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Effect: Allow
+            Principal: {Service: cloudformation.amazonaws.com}
+            Action: sts:AssumeRole
+            Condition:
+              StringEquals:
+                aws:SourceAccount: !Ref AWS::AccountId
+      PermissionsBoundary: !Ref PermissionsBoundaryArn
+      Policies:
+        - PolicyName: BindingApply
+      Tags:
+        - {Key: aigp:project, Value: AIGP}
+        - {Key: aigp:capability, Value: provisioning}
+        - {Key: aigp:managed-by, Value: cloudformation}
+  # Named so the np boundary's DenyModelRouteTagWritesOutsideProvisioning can exempt it (T10.12 model_profile).
+  ProvisioningTaskRole:
+    Type: AWS::IAM::Role
+    Properties:
+      RoleName: !Sub "aigp-${AigpEnvironmentName}-provisioning-task"
+      AssumeRolePolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Effect: Allow
+            Principal: {Service: lambda.amazonaws.com}
+            Action: sts:AssumeRole
+            Condition:
+              StringEquals:
+                aws:SourceAccount: !Ref AWS::AccountId
+      PermissionsBoundary: !Ref PermissionsBoundaryArn
+      Policies:
+        - PolicyName: ProvisioningTask
+      Tags:
+        - {Key: aigp:project, Value: AIGP}
+        - {Key: aigp:capability, Value: provisioning}
+        - {Key: aigp:managed-by, Value: cloudformation}
+  ProvisioningTaskFunction:
+    Type: AWS::Lambda::Function
+    Properties:
+      Runtime: python3.12
+      Architectures: [arm64]
+      Handler: aigp_console_api.onboarding.provisioning_lambda.handler
+      Role: !GetAtt ProvisioningTaskRole.Arn
+      Timeout: 60
+      MemorySize: 512
+      ReservedConcurrentExecutions: 2
+      TracingConfig: {Mode: Active}
+      Code:
+        S3Bucket: !Ref CodeBucket
+        S3Key: !Ref CodeKey
+        S3ObjectVersion: !Ref CodeObjectVersion
+      Environment:
+        Variables:
+          AIGP_CONSOLE_AUTH_MODE: oidc  # S4: every function packaging aigp_console_api (check_cfn A1)
+          AIGP_PROVISIONING_CONSOLE_STATE_TABLE: !Ref ConsoleStateTableName
+          AIGP_HOOKUP_APPROVAL_TABLE: !Ref HookupApprovalTableName
+          AIGP_BINDING_ENVIRONMENT: !Ref BindingEnvironment
+          AIGP_BINDING_TEMPLATE_PIN: !Sub >-
+            {"bucket":"${TemplateBucket}","key":"${TemplateKey}","version_id":"${TemplateVersionId}","sha256":"${TemplateSha256}"}
+          AIGP_BINDING_PLATFORM: !Sub >-
+            {"PermissionsBoundaryArn":"${PermissionsBoundaryArn}","NpGatewayKeyArn":"${NpGatewayKeyArn}",
+            "ConsoleKeyArn":"${ConsoleKeyArn}","UserPoolId":"${UserPoolId}",
+            "ResourceServerIdentifier":"${ResourceServerIdentifier}","PrimaryModelId":"${PrimaryModelId}",
+            "FallbackModelId":"${FallbackModelId}","MonthlyLimitUsd":"${MonthlyLimitUsd}",
+            "ActionThresholdPercent":"${ActionThresholdPercent}","ApproverEmail":"${ApproverEmail}"}
+      LoggingConfig:
+        LogGroup: !Ref TaskLog
+        LogFormat: JSON
+        ApplicationLogLevel: WARN
+        SystemLogLevel: WARN
+      Tags:
+        - {Key: aigp:project, Value: AIGP}
+        - {Key: aigp:capability, Value: provisioning}
+        - {Key: aigp:managed-by, Value: cloudformation}
+  ProvisioningFlowRole:
+    Type: AWS::IAM::Role
+    Properties:
+      AssumeRolePolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Effect: Allow
+            Principal: {Service: states.amazonaws.com}
+            Action: sts:AssumeRole
+            Condition:
+              StringEquals:
+                aws:SourceAccount: !Ref AWS::AccountId
+      PermissionsBoundary: !Ref PermissionsBoundaryArn
+      Policies:
+        - PolicyName: ProvisioningFlow
+      Tags:
+        - {Key: aigp:project, Value: AIGP}
+        - {Key: aigp:capability, Value: provisioning}
+        - {Key: aigp:managed-by, Value: cloudformation}
+  ProvisioningFlow:
+    Type: AWS::StepFunctions::StateMachine
+    Properties:
+      StateMachineType: STANDARD
+      RoleArn: !GetAtt ProvisioningFlowRole.Arn
+      TracingConfiguration: {Enabled: true}
+      LoggingConfiguration:
+        Level: ERROR
+        IncludeExecutionData: false
+        Destinations:
+          - CloudWatchLogsLogGroup: {LogGroupArn: !GetAtt FlowLog.Arn}
+      DefinitionSubstitutions:
+        TaskFunctionArn: !GetAtt ProvisioningTaskFunction.Arn
+        ServiceRoleArn: !GetAtt ProvisioningServiceRole.Arn
+      # DefinitionString, as hookup-flow.yaml ("ResultPath": null is a null CloudFormation rejects). Notes:
+      # - Plan passes the whole execution input ({use_case_id, version[, template_version_id]}).
+      # - DetectStack: a missing stack is a CREATE change set, any other an UPDATE.
+      # - CreateChangeSet catches AlreadyExistsException (a lost response: the same change set, by ClientToken).
+      # - Review waits on a task token for up to 7 days: the Controller approves the exact digest (T8.13c route).
+      # - The polls cap at 1700, under the 25,000 history-event limit.
+      # - ReadBack (T8.13b) checks the stack against the approved plan and writes the receipt; only it sets PROVISIONED.
+      DefinitionString: |
+        {
+          "Comment": "AIGP Control provisioning flow (T8.13): one use case's binding stack from the pinned template.",
+          "QueryLanguage": "JSONPath",
+          "TimeoutSeconds": 604800,
+          "StartAt": "Init",
+          "States": {
+            "Init": {
+              "Type": "Pass",
+              "Result": {"value": 0},
+              "ResultPath": "$.polls",
+              "Next": "Plan"
+            },
+            "Plan": {
+              "Type": "Task",
+              "Resource": "arn:aws:states:::lambda:invoke",
+              "Parameters": {"FunctionName": "${TaskFunctionArn}", "Payload": {"step": "plan", "input.$": "$"}},
+              "ResultSelector": {"stack_name.$": "$.Payload.stack_name", "change_set_name.$": "$.Payload.change_set_name",
+                                 "template_url.$": "$.Payload.template_url", "parameters.$": "$.Payload.parameters", "tags.$": "$.Payload.tags"},
+              "ResultPath": "$.plan",
+              "Retry": [{"ErrorEquals": ["Lambda.ServiceException", "Lambda.TooManyRequestsException", "Lambda.SdkClientException"],
+                         "IntervalSeconds": 2, "MaxAttempts": 4, "BackoffRate": 2}],
+              "Catch": [{"ErrorEquals": ["States.ALL"], "ResultPath": "$.failure", "Next": "Failed"}],
+              "Next": "DetectStack"
+            },
+            "DetectStack": {
+              "Type": "Task",
+              "Resource": "arn:aws:states:::aws-sdk:cloudformation:describeStacks",
+              "Parameters": {"StackName.$": "$.plan.stack_name"},
+              "ResultPath": null,
+              "Catch": [{"ErrorEquals": ["States.ALL"], "ResultPath": null, "Next": "NewStack"}],
+              "Next": "ExistingStack"
+            },
+            "NewStack": {"Type": "Pass", "Result": "CREATE", "ResultPath": "$.change_set_type", "Next": "CreateChangeSet"},
+            "ExistingStack": {"Type": "Pass", "Result": "UPDATE", "ResultPath": "$.change_set_type", "Next": "CreateChangeSet"},
+            "CreateChangeSet": {
+              "Type": "Task",
+              "Resource": "arn:aws:states:::aws-sdk:cloudformation:createChangeSet",
+              "Parameters": {
+                "StackName.$": "$.plan.stack_name",
+                "ChangeSetName.$": "$.plan.change_set_name",
+                "ChangeSetType.$": "$.change_set_type",
+                "TemplateURL.$": "$.plan.template_url",
+                "Parameters.$": "$.plan.parameters",
+                "Tags.$": "$.plan.tags",
+                "RoleARN": "${ServiceRoleArn}",
+                "Capabilities": ["CAPABILITY_NAMED_IAM"],
+                "ClientToken.$": "$.plan.change_set_name"
+              },
+              "ResultPath": null,
+              "Retry": [{"ErrorEquals": ["CloudFormation.CloudFormationException"], "IntervalSeconds": 5, "MaxAttempts": 3, "BackoffRate": 2}],
+              "Catch": [{"ErrorEquals": ["CloudFormation.AlreadyExistsException"], "ResultPath": null, "Next": "WaitChangeSet"},
+                        {"ErrorEquals": ["States.ALL"], "ResultPath": "$.failure", "Next": "Failed"}],
+              "Next": "WaitChangeSet"
+            },
+            "WaitChangeSet": {"Type": "Wait", "Seconds": 10, "Next": "DescribeChangeSet"},
+            "DescribeChangeSet": {
+              "Type": "Task",
+              "Resource": "arn:aws:states:::aws-sdk:cloudformation:describeChangeSet",
+              "Parameters": {"StackName.$": "$.plan.stack_name", "ChangeSetName.$": "$.plan.change_set_name"},
+              "ResultPath": "$.change_set",
+              "Catch": [{"ErrorEquals": ["States.ALL"], "ResultPath": "$.failure", "Next": "Failed"}],
+              "Next": "CountChangeSetPoll"
+            },
+            "CountChangeSetPoll": {
+              "Type": "Pass",
+              "Parameters": {"value.$": "States.MathAdd($.polls.value, 1)"},
+              "ResultPath": "$.polls",
+              "Next": "ChangeSetReady"
+            },
+            "ChangeSetReady": {
+              "Type": "Choice",
+              "Choices": [
+                {"Variable": "$.change_set.Status", "StringEquals": "CREATE_COMPLETE", "Next": "Review"},
+                {"Variable": "$.change_set.Status", "StringEquals": "FAILED", "Next": "ChangeSetFailed"},
+                {"Variable": "$.polls.value", "NumericGreaterThan": 1700, "Next": "PollBudgetExceeded"}
+              ],
+              "Default": "WaitChangeSet"
+            },
+            "Review": {
+              "Type": "Task",
+              "Resource": "arn:aws:states:::lambda:invoke.waitForTaskToken",
+              "Parameters": {
+                "FunctionName": "${TaskFunctionArn}",
+                "Payload": {
+                  "step": "review",
+                  "use_case_id.$": "$.use_case_id",
+                  "version.$": "$.version",
+                  "change_set.$": "$.change_set",
+                  "task_token.$": "$$.Task.Token"
+                }
+              },
+              "TimeoutSeconds": 604800,
+              "ResultPath": "$.approval",
+              "Catch": [{"ErrorEquals": ["States.ALL"], "ResultPath": "$.failure", "Next": "Failed"}],
+              "Next": "ExecuteChangeSet"
+            },
+            "ExecuteChangeSet": {
+              "Type": "Task",
+              "Resource": "arn:aws:states:::aws-sdk:cloudformation:executeChangeSet",
+              "Parameters": {"StackName.$": "$.plan.stack_name", "ChangeSetName.$": "$.plan.change_set_name",
+                             "ClientRequestToken.$": "$.plan.change_set_name"},
+              "ResultPath": null,
+              "Retry": [{"ErrorEquals": ["CloudFormation.CloudFormationException"], "IntervalSeconds": 5, "MaxAttempts": 3, "BackoffRate": 2}],
+              "Catch": [{"ErrorEquals": ["CloudFormation.InvalidChangeSetStatusException"], "ResultPath": null, "Next": "WaitStack"},
+                        {"ErrorEquals": ["States.ALL"], "ResultPath": "$.failure", "Next": "Failed"}],
+              "Next": "WaitStack"
+            },
+            "WaitStack": {"Type": "Wait", "Seconds": 15, "Next": "DescribeStack"},
+            "DescribeStack": {
+              "Type": "Task",
+              "Resource": "arn:aws:states:::aws-sdk:cloudformation:describeStacks",
+              "Parameters": {"StackName.$": "$.plan.stack_name"},
+              "ResultPath": "$.stack",
+              "Catch": [{"ErrorEquals": ["States.ALL"], "ResultPath": "$.failure", "Next": "Failed"}],
+              "Next": "CountStackPoll"
+            },
+            "CountStackPoll": {
+              "Type": "Pass",
+              "Parameters": {"value.$": "States.MathAdd($.polls.value, 1)"},
+              "ResultPath": "$.polls",
+              "Next": "StackReady"
+            },
+            "StackReady": {
+              "Type": "Choice",
+              "Choices": [
+                {"Or": [{"Variable": "$.stack.Stacks[0].StackStatus", "StringEquals": "CREATE_COMPLETE"},
+                        {"Variable": "$.stack.Stacks[0].StackStatus", "StringEquals": "UPDATE_COMPLETE"}], "Next": "ReadBack"},
+                {"Or": [{"Variable": "$.stack.Stacks[0].StackStatus", "StringMatches": "*ROLLBACK_COMPLETE"},
+                        {"Variable": "$.stack.Stacks[0].StackStatus", "StringMatches": "*_FAILED"}], "Next": "StackFailed"},
+                {"Variable": "$.polls.value", "NumericGreaterThan": 1700, "Next": "PollBudgetExceeded"}
+              ],
+              "Default": "WaitStack"
+            },
+            "ReadBack": {
+              "Type": "Task",
+              "Resource": "arn:aws:states:::lambda:invoke",
+              "Parameters": {
+                "FunctionName": "${TaskFunctionArn}",
+                "Payload": {
+                  "step": "read_back",
+                  "use_case_id.$": "$.use_case_id",
+                  "version.$": "$.version",
+                  "approval.$": "$.approval",
+                  "parameters.$": "$.plan.parameters"
+                }
+              },
+              "ResultSelector": {"status.$": "$.Payload.status", "receipt.$": "$.Payload.receipt"},
+              "ResultPath": "$.read_back",
+              "Retry": [{"ErrorEquals": ["Lambda.ServiceException", "Lambda.TooManyRequestsException", "Lambda.SdkClientException"],
+                         "IntervalSeconds": 2, "MaxAttempts": 4, "BackoffRate": 2}],
+              "Catch": [{"ErrorEquals": ["States.ALL"], "ResultPath": "$.failure", "Next": "Failed"}],
+              "Next": "Provisioned"
+            },
+            "Provisioned": {"Type": "Succeed"},
+            "ChangeSetFailed": {
+              "Type": "Pass",
+              "Parameters": {"Error": "ChangeSetFailed", "Cause.$": "$.change_set.StatusReason"},
+              "ResultPath": "$.failure",
+              "Next": "Failed"
+            },
+            "StackFailed": {
+              "Type": "Pass",
+              "Parameters": {"Error": "StackFailed", "Cause.$": "$.stack.Stacks[0].StackStatus"},
+              "ResultPath": "$.failure",
+              "Next": "Failed"
+            },
+            "PollBudgetExceeded": {
+              "Type": "Pass",
+              "Parameters": {"Error": "PollBudgetExceeded", "Cause": "the change set or stack did not settle"},
+              "ResultPath": "$.failure",
+              "Next": "Failed"
+            },
+            "Failed": {"Type": "Fail", "ErrorPath": "$.failure.Error", "CausePath": "$.failure.Cause"}
+          }
+        }
+Outputs:
+  ProvisioningFlowArn:
+    Value: !Ref ProvisioningFlow
+  ProvisioningServiceRoleArn:
+    Value: !GetAtt ProvisioningServiceRole.Arn
+  # T10.12: the Console's model route invokes it (console.yaml ProvisioningTaskFunctionArn).
+  ProvisioningTaskFunctionArn:
+    Value: !GetAtt ProvisioningTaskFunction.Arn

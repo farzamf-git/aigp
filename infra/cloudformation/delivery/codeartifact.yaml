@@ -1,0 +1,1063 @@
+AWSTemplateFormatVersion: "2010-09-09"
+Description: >-
+  Retained AWS CodeArtifact staging and release repositories, a controlled
+  PyPI proxy, dedicated encryption and release-signing keys, and durable audit
+  evidence for coordinated AIGP Python distributions.
+
+Parameters:
+  EnvironmentName:
+    Type: String
+    Default: prod
+    AllowedValues: [dev, test, staging, prod]
+    Description: Delivery environment that owns the package repositories.
+
+  DomainName:
+    Type: String
+    Default: aigp-agentic-harness
+    AllowedPattern: "^[a-z][a-z0-9-]{0,48}[a-z0-9]$"
+    MinLength: 2
+    MaxLength: 50
+    Description: CodeArtifact domain containing both lifecycle repositories.
+
+  StagingRepositoryName:
+    Type: String
+    Default: harness-staging
+    AllowedPattern: "^[A-Za-z0-9][A-Za-z0-9._-]{1,99}$"
+    MinLength: 2
+    MaxLength: 100
+    Description: Repository that accepts newly certified AIGP artifacts.
+
+  ReleaseRepositoryName:
+    Type: String
+    Default: harness-release
+    AllowedPattern: "^[A-Za-z0-9][A-Za-z0-9._-]{1,99}$"
+    MinLength: 2
+    MaxLength: 100
+    Description: Repository containing promoted immutable AIGP releases.
+
+  PublicRepositoryName:
+    Type: String
+    Default: python-public
+    AllowedPattern: "^[A-Za-z0-9][A-Za-z0-9._-]{1,99}$"
+    MinLength: 2
+    MaxLength: 100
+    Description: Controlled CodeArtifact proxy for third-party PyPI dependencies.
+
+  PackageKmsKeyArn:
+    Type: String
+    Default: ""
+    AllowedPattern: "^$|^arn:(aws|aws-us-gov|aws-cn):kms:[a-z0-9-]+:[0-9]{12}:key/[A-Za-z0-9-]+$"
+    Description: >-
+      Optional existing customer-managed KMS key for the CodeArtifact domain.
+      Leave empty to create a dedicated retained key and alias.
+
+  AuditLogKmsKeyArn:
+    Type: String
+    Default: ""
+    AllowedPattern: "^$|^arn:(aws|aws-us-gov|aws-cn):kms:[a-z0-9-]+:[0-9]{12}:key/[A-Za-z0-9-]+$"
+    Description: >-
+      Optional existing customer-managed KMS key whose policy permits regional
+      CloudWatch Logs and CloudTrail encryption. Leave empty to create a
+      dedicated retained audit key and alias.
+
+  KmsDeletionWindowDays:
+    Type: Number
+    Default: 30
+    MinValue: 7
+    MaxValue: 30
+    Description: Safety window used only if a retained dedicated key is later deleted manually.
+
+  PublisherPrincipalArn:
+    Type: String
+    AllowedPattern: "^arn:(aws|aws-us-gov|aws-cn):iam::[0-9]{12}:role/[A-Za-z0-9+=,.@_/-]+$"
+    Description: Exact IAM role allowed to assume the staging publisher role.
+
+  PromoterPrincipalArn:
+    Type: String
+    AllowedPattern: "^arn:(aws|aws-us-gov|aws-cn):iam::[0-9]{12}:role/[A-Za-z0-9+=,.@_/-]+$"
+    Description: Exact IAM role allowed to assume the staging-to-release promoter.
+
+  ReaderPrincipalArn:
+    Type: String
+    AllowedPattern: "^arn:(aws|aws-us-gov|aws-cn):iam::[0-9]{12}:role/[A-Za-z0-9+=,.@_/-]+$"
+    Description: Exact IAM role allowed to assume the release reader role.
+
+  GitHubOidcProviderArn:
+    Type: String
+    Default: ""
+    AllowedPattern: "^$|^arn:(aws|aws-us-gov|aws-cn):iam::[0-9]{12}:oidc-provider/token\\.actions\\.githubusercontent\\.com$"
+    Description: >-
+      Optional existing GitHub Actions OIDC provider. Leave empty to create the
+      account-scoped provider for token.actions.githubusercontent.com.
+
+  ConsumerName:
+    Type: String
+    AllowedPattern: "^[a-z][a-z0-9-]*[a-z0-9]$"
+    MinLength: 2
+    MaxLength: 32
+    Description: Stable opaque name for the independent package consumer.
+
+  GitHubSubjectPrefix:
+    Type: String
+    AllowedPattern: "^repo:[A-Za-z0-9_.-]+(@[0-9]+)?/[A-Za-z0-9_.-]+(@[0-9]+)?$"
+    Description: >-
+      Exact GitHub OIDC subject prefix before :ref or :pull_request. Supply
+      GitHub's immutable owner/repository ID form when immutable subjects are
+      enabled, for example repo:owner@123/repository@456.
+
+  GitHubMainBranch:
+    Type: String
+    Default: main
+    AllowedPattern: "^[A-Za-z0-9._/-]+$"
+    Description: Exact protected branch allowed to read promoted packages.
+
+  ConsumerCodeBuildPrincipalArns:
+    Type: CommaDelimitedList
+    Default: ""
+    AllowedPattern: "^$|^arn:(aws|aws-us-gov|aws-cn):iam::[0-9]{12}:role/[A-Za-z0-9+=,.@_/-]+$"
+    Description: >-
+      Optional comma-delimited exact IAM role ARNs for consumer CodeBuild
+      projects. Leave empty until the consumer stack has emitted its service-role
+      ARNs, then update this stack to create the attributed CodeBuild reader.
+
+  AuditLogRetentionDays:
+    Type: Number
+    Default: 365
+    AllowedValues: [30, 60, 90, 120, 150, 180, 365, 400, 545, 731, 1096, 1827, 2192, 2557, 2922, 3288, 3653]
+    Description: CloudWatch retention for CodeArtifact CloudTrail API events.
+
+  AuditArchiveRetentionDays:
+    Type: Number
+    Default: 2555
+    MinValue: 365
+    MaxValue: 3653
+    Description: Retention for validated CloudTrail log objects in the retained archive.
+
+Conditions:
+  CreatePackageKmsKey: !Equals [!Ref PackageKmsKeyArn, ""]
+  CreateAuditKmsKey: !Equals [!Ref AuditLogKmsKeyArn, ""]
+  CreateGitHubOidcProvider: !Equals [!Ref GitHubOidcProviderArn, ""]
+  HasConsumerCodeBuildPrincipals: !Not
+    - !Equals [!Join ["", !Ref ConsumerCodeBuildPrincipalArns], ""]
+
+Resources:
+  PackageEncryptionKey:
+    Type: AWS::KMS::Key
+    Condition: CreatePackageKmsKey
+    DeletionPolicy: RetainExceptOnCreate
+    UpdateReplacePolicy: Retain
+    Properties:
+      Description: Dedicated key for the AIGP CodeArtifact domain.
+      EnableKeyRotation: true
+      KeySpec: SYMMETRIC_DEFAULT
+      KeyUsage: ENCRYPT_DECRYPT
+      PendingWindowInDays: !Ref KmsDeletionWindowDays
+      KeyPolicy:
+        Version: "2012-10-17"
+        Statement:
+          - Sid: EnableAccountIAMAdministration
+            Effect: Allow
+            Principal:
+              AWS: !Sub "arn:${AWS::Partition}:iam::${AWS::AccountId}:root"
+            Action: "kms:*"
+            Resource: "*"
+          - Sid: AllowCodeArtifactGrantManagement
+            Effect: Allow
+            Principal:
+              AWS: "*"
+            Action:
+              - kms:CreateGrant
+              - kms:DescribeKey
+            Resource: "*"
+            Condition:
+              StringEquals:
+                kms:CallerAccount: !Ref AWS::AccountId
+                kms:ViaService: !Sub "codeartifact.${AWS::Region}.${AWS::URLSuffix}"
+              Bool:
+                kms:GrantIsForAWSResource: "true"
+      Tags:
+        - {Key: product, Value: agentic-harness}
+        - {Key: component, Value: package-encryption}
+        - {Key: environment, Value: !Ref EnvironmentName}
+        - {Key: managed-by, Value: cloudformation}
+
+  PackageEncryptionKeyAlias:
+    Type: AWS::KMS::Alias
+    Condition: CreatePackageKmsKey
+    DeletionPolicy: RetainExceptOnCreate
+    UpdateReplacePolicy: Retain
+    Properties:
+      AliasName: !Sub "alias/aigp-agentic-harness-${EnvironmentName}-codeartifact"
+      TargetKeyId: !Ref PackageEncryptionKey
+
+  AuditEncryptionKey:
+    Type: AWS::KMS::Key
+    Condition: CreateAuditKmsKey
+    DeletionPolicy: RetainExceptOnCreate
+    UpdateReplacePolicy: Retain
+    Properties:
+      Description: Dedicated key for CodeArtifact operational and CloudTrail audit evidence.
+      EnableKeyRotation: true
+      KeySpec: SYMMETRIC_DEFAULT
+      KeyUsage: ENCRYPT_DECRYPT
+      PendingWindowInDays: !Ref KmsDeletionWindowDays
+      KeyPolicy:
+        Version: "2012-10-17"
+        Statement:
+          - Sid: EnableAccountIAMAdministration
+            Effect: Allow
+            Principal:
+              AWS: !Sub "arn:${AWS::Partition}:iam::${AWS::AccountId}:root"
+            Action: "kms:*"
+            Resource: "*"
+          - Sid: AllowRegionalCloudWatchLogsEncryption
+            Effect: Allow
+            Principal:
+              Service: !Sub "logs.${AWS::Region}.${AWS::URLSuffix}"
+            Action:
+              - kms:Encrypt
+              - kms:Decrypt
+              - "kms:ReEncrypt*"
+              - "kms:GenerateDataKey*"
+              - kms:DescribeKey
+            Resource: "*"
+            Condition:
+              ArnEquals:
+                "kms:EncryptionContext:aws:logs:arn": !Sub >-
+                  arn:${AWS::Partition}:logs:${AWS::Region}:${AWS::AccountId}:log-group:/aigp/agentic-harness/codeartifact/${EnvironmentName}
+          - Sid: AllowCloudTrailEncryption
+            Effect: Allow
+            Principal:
+              Service: cloudtrail.amazonaws.com
+            Action:
+              - "kms:GenerateDataKey*"
+              - kms:DescribeKey
+            Resource: "*"
+            Condition:
+              StringEquals:
+                aws:SourceArn: !Sub >-
+                  arn:${AWS::Partition}:cloudtrail:${AWS::Region}:${AWS::AccountId}:trail/aigp-agentic-harness-${EnvironmentName}-${AWS::Region}-packages
+              StringLike:
+                "kms:EncryptionContext:aws:cloudtrail:arn": !Sub >-
+                  arn:${AWS::Partition}:cloudtrail:*:${AWS::AccountId}:trail/*
+      Tags:
+        - {Key: product, Value: agentic-harness}
+        - {Key: component, Value: package-audit-encryption}
+        - {Key: environment, Value: !Ref EnvironmentName}
+        - {Key: managed-by, Value: cloudformation}
+
+  AuditEncryptionKeyAlias:
+    Type: AWS::KMS::Alias
+    Condition: CreateAuditKmsKey
+    DeletionPolicy: RetainExceptOnCreate
+    UpdateReplacePolicy: Retain
+    Properties:
+      AliasName: !Sub "alias/aigp-agentic-harness-${EnvironmentName}-package-audit"
+      TargetKeyId: !Ref AuditEncryptionKey
+
+  ReleaseSigningKey:
+    Type: AWS::KMS::Key
+    DeletionPolicy: RetainExceptOnCreate
+    UpdateReplacePolicy: Retain
+    Properties:
+      Description: Dedicated asymmetric key for AIGP release manifests.
+      KeySpec: ECC_NIST_P256
+      KeyUsage: SIGN_VERIFY
+      MultiRegion: false
+      PendingWindowInDays: !Ref KmsDeletionWindowDays
+      KeyPolicy:
+        Version: "2012-10-17"
+        Statement:
+          - Sid: EnableAccountIAMAdministration
+            Effect: Allow
+            Principal:
+              AWS: !Sub "arn:${AWS::Partition}:iam::${AWS::AccountId}:root"
+            Action: "kms:*"
+            Resource: "*"
+      Tags:
+        - {Key: product, Value: agentic-harness}
+        - {Key: component, Value: release-signing}
+        - {Key: environment, Value: !Ref EnvironmentName}
+        - {Key: managed-by, Value: cloudformation}
+
+  ReleaseSigningKeyAlias:
+    Type: AWS::KMS::Alias
+    DeletionPolicy: RetainExceptOnCreate
+    UpdateReplacePolicy: Retain
+    Properties:
+      AliasName: !Sub "alias/aigp-agentic-harness-${EnvironmentName}-release-signing"
+      TargetKeyId: !Ref ReleaseSigningKey
+
+  PackageDomain:
+    Type: AWS::CodeArtifact::Domain
+    DeletionPolicy: RetainExceptOnCreate
+    UpdateReplacePolicy: Retain
+    Properties:
+      DomainName: !Ref DomainName
+      EncryptionKey: !If
+        - CreatePackageKmsKey
+        - !GetAtt PackageEncryptionKey.Arn
+        - !Ref PackageKmsKeyArn
+      PermissionsPolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Sid: DenyInsecureTransport
+            Effect: Deny
+            Principal: "*"
+            Action: "codeartifact:*"
+            Resource: "*"
+            Condition:
+              Bool:
+                aws:SecureTransport: "false"
+      Tags:
+        - {Key: product, Value: agentic-harness}
+        - {Key: component, Value: package-registry}
+        - {Key: environment, Value: !Ref EnvironmentName}
+        - {Key: managed-by, Value: cloudformation}
+
+  PublicRepository:
+    Type: AWS::CodeArtifact::Repository
+    DeletionPolicy: RetainExceptOnCreate
+    UpdateReplacePolicy: Retain
+    Properties:
+      DomainName: !GetAtt PackageDomain.Name
+      DomainOwner: !GetAtt PackageDomain.Owner
+      RepositoryName: !Ref PublicRepositoryName
+      Description: Controlled upstream proxy for third-party Python dependencies from PyPI.
+      ExternalConnections:
+        - public:pypi
+      PermissionsPolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Sid: DenyInsecureTransport
+            Effect: Deny
+            Principal: "*"
+            Action: "codeartifact:*"
+            Resource: "*"
+            Condition:
+              Bool:
+                aws:SecureTransport: "false"
+      Tags:
+        - {Key: product, Value: agentic-harness}
+        - {Key: component, Value: package-public-proxy}
+        - {Key: environment, Value: !Ref EnvironmentName}
+        - {Key: managed-by, Value: cloudformation}
+
+  StagingRepository:
+    Type: AWS::CodeArtifact::Repository
+    DeletionPolicy: RetainExceptOnCreate
+    UpdateReplacePolicy: Retain
+    Properties:
+      DomainName: !GetAtt PackageDomain.Name
+      DomainOwner: !GetAtt PackageDomain.Owner
+      RepositoryName: !Ref StagingRepositoryName
+      Description: Build-once landing repository for certified AIGP artifacts.
+      Upstreams:
+        - !GetAtt PublicRepository.Name
+      PermissionsPolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Sid: DenyInsecureTransport
+            Effect: Deny
+            Principal: "*"
+            Action: "codeartifact:*"
+            Resource: "*"
+            Condition:
+              Bool:
+                aws:SecureTransport: "false"
+      Tags:
+        - {Key: product, Value: agentic-harness}
+        - {Key: component, Value: package-staging}
+        - {Key: environment, Value: !Ref EnvironmentName}
+        - {Key: managed-by, Value: cloudformation}
+
+  ReleaseRepository:
+    Type: AWS::CodeArtifact::Repository
+    DeletionPolicy: RetainExceptOnCreate
+    UpdateReplacePolicy: Retain
+    Properties:
+      DomainName: !GetAtt PackageDomain.Name
+      DomainOwner: !GetAtt PackageDomain.Owner
+      RepositoryName: !Ref ReleaseRepositoryName
+      Description: Immutable promoted AIGP releases.
+      Upstreams:
+        - !GetAtt PublicRepository.Name
+      PermissionsPolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Sid: DenyInsecureTransport
+            Effect: Deny
+            Principal: "*"
+            Action: "codeartifact:*"
+            Resource: "*"
+            Condition:
+              Bool:
+                aws:SecureTransport: "false"
+      Tags:
+        - {Key: product, Value: agentic-harness}
+        - {Key: component, Value: package-release}
+        - {Key: environment, Value: !Ref EnvironmentName}
+        - {Key: managed-by, Value: cloudformation}
+
+  HarnessPackageGroup:
+    Type: AWS::CodeArtifact::PackageGroup
+    DeletionPolicy: RetainExceptOnCreate
+    UpdateReplacePolicy: Retain
+    Properties:
+      DomainName: !GetAtt PackageDomain.Name
+      DomainOwner: !GetAtt PackageDomain.Owner
+      Pattern: "/pypi//aigp~"
+      Description: >-
+        Protect the AIGP Python namespace from public or unintended internal
+        origins while allowing only the governed lifecycle repositories.
+      ContactInfo: AIGP release owners
+      OriginConfiguration:
+        Restrictions:
+          Publish:
+            RestrictionMode: ALLOW_SPECIFIC_REPOSITORIES
+            Repositories:
+              - !GetAtt StagingRepository.Name
+          ExternalUpstream:
+            RestrictionMode: BLOCK
+          InternalUpstream:
+            RestrictionMode: BLOCK
+      Tags:
+        - {Key: product, Value: agentic-harness}
+        - {Key: component, Value: package-origin-control}
+        - {Key: environment, Value: !Ref EnvironmentName}
+        - {Key: managed-by, Value: cloudformation}
+
+  PublisherRole:
+    Type: AWS::IAM::Role
+    Properties:
+      RoleName: !Sub "aigp-agentic-harness-${EnvironmentName}-${AWS::Region}-publisher"
+      Description: Publish exact coordinated AIGP versions into staging only.
+      MaxSessionDuration: 3600
+      AssumeRolePolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Sid: ExactAttributedPublisher
+            Effect: Allow
+            Principal:
+              AWS: !Ref PublisherPrincipalArn
+            Action:
+              - sts:AssumeRole
+              - sts:SetSourceIdentity
+            Condition:
+              StringEquals:
+                aws:PrincipalAccount: !Ref AWS::AccountId
+                sts:SourceIdentity: harness-package-publisher
+          - Sid: DenyPublisherWithoutOperationTag
+            Effect: Deny
+            Principal:
+              AWS: !Ref PublisherPrincipalArn
+            Action: sts:AssumeRole
+            Condition:
+              "Null":
+                aws:RequestTag/harness-operation: "true"
+          - Sid: AllowPublisherSessionTag
+            Effect: Allow
+            Principal:
+              AWS: !Ref PublisherPrincipalArn
+            Action: sts:TagSession
+            Condition:
+              StringEquals:
+                aws:PrincipalAccount: !Ref AWS::AccountId
+                aws:RequestTag/harness-operation: publish
+              "ForAllValues:StringEquals":
+                aws:TagKeys: [harness-operation]
+              "Null":
+                aws:TagKeys: "false"
+      Policies:
+        - PolicyName: publish-staging-packages
+          PolicyDocument:
+            Version: "2012-10-17"
+            Statement:
+              - Sid: GetCodeArtifactBearerToken
+                Effect: Allow
+                Action: sts:GetServiceBearerToken
+                Resource: "*"
+                Condition:
+                  StringEquals:
+                    sts:AWSServiceName: codeartifact.amazonaws.com
+              - Sid: GetDomainAuthorizationToken
+                Effect: Allow
+                Action: codeartifact:GetAuthorizationToken
+                Resource: !GetAtt PackageDomain.Arn
+              - Sid: ResolveStagingEndpoint
+                Effect: Allow
+                Action: codeartifact:GetRepositoryEndpoint
+                Resource: !GetAtt StagingRepository.Arn
+              - Sid: PublishCoordinatedHarnessPackages
+                Effect: Allow
+                Action:
+                  - codeartifact:DescribePackageVersion
+                  - codeartifact:ListPackageVersionAssets
+                  - codeartifact:ListPackageVersions
+                  - codeartifact:PublishPackageVersion
+                  - codeartifact:PutPackageMetadata
+                Resource:
+                  - !Sub "arn:${AWS::Partition}:codeartifact:${AWS::Region}:${AWS::AccountId}:package/${DomainName}/${StagingRepositoryName}/pypi//aigp-agentic-harness"
+                  - !Sub "arn:${AWS::Partition}:codeartifact:${AWS::Region}:${AWS::AccountId}:package/${DomainName}/${StagingRepositoryName}/pypi//aigp-agentic-harness-delivery"
+                  - !Sub "arn:${AWS::Partition}:codeartifact:${AWS::Region}:${AWS::AccountId}:package/${DomainName}/${StagingRepositoryName}/pypi//aigp-agentic-harness-testing"
+              - Sid: SignReleaseCandidateManifest
+                Effect: Allow
+                Action: kms:Sign
+                Resource: !GetAtt ReleaseSigningKey.Arn
+                Condition:
+                  StringEquals:
+                    kms:SigningAlgorithm: ECDSA_SHA_256
+              - Sid: VerifySignedReleaseCandidateManifest
+                Effect: Allow
+                Action: kms:Verify
+                Resource: !GetAtt ReleaseSigningKey.Arn
+                Condition:
+                  StringEquals:
+                    kms:SigningAlgorithm: ECDSA_SHA_256
+              - Sid: ReadReleaseSigningPublicKey
+                Effect: Allow
+                Action: kms:GetPublicKey
+                Resource: !GetAtt ReleaseSigningKey.Arn
+      Tags:
+        - {Key: product, Value: agentic-harness}
+        - {Key: component, Value: package-publisher}
+        - {Key: environment, Value: !Ref EnvironmentName}
+
+  PromoterRole:
+    Type: AWS::IAM::Role
+    Properties:
+      RoleName: !Sub "aigp-agentic-harness-${EnvironmentName}-${AWS::Region}-promoter"
+      Description: Copy exact certified versions from staging into release.
+      MaxSessionDuration: 3600
+      AssumeRolePolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Sid: ExactAttributedPromoter
+            Effect: Allow
+            Principal:
+              AWS: !Ref PromoterPrincipalArn
+            Action:
+              - sts:AssumeRole
+              - sts:SetSourceIdentity
+            Condition:
+              StringEquals:
+                aws:PrincipalAccount: !Ref AWS::AccountId
+                sts:SourceIdentity: harness-package-promoter
+          - Sid: DenyPromoterWithoutOperationTag
+            Effect: Deny
+            Principal:
+              AWS: !Ref PromoterPrincipalArn
+            Action: sts:AssumeRole
+            Condition:
+              "Null":
+                aws:RequestTag/harness-operation: "true"
+          - Sid: AllowPromoterSessionTag
+            Effect: Allow
+            Principal:
+              AWS: !Ref PromoterPrincipalArn
+            Action: sts:TagSession
+            Condition:
+              StringEquals:
+                aws:PrincipalAccount: !Ref AWS::AccountId
+                aws:RequestTag/harness-operation: promote
+              "ForAllValues:StringEquals":
+                aws:TagKeys: [harness-operation]
+              "Null":
+                aws:TagKeys: "false"
+      Policies:
+        - PolicyName: promote-staging-to-release
+          PolicyDocument:
+            Version: "2012-10-17"
+            Statement:
+              - Sid: ReadStagingForCopy
+                Effect: Allow
+                Action: codeartifact:ReadFromRepository
+                Resource: !GetAtt StagingRepository.Arn
+              - Sid: InspectCoordinatedHarnessVersions
+                Effect: Allow
+                Action:
+                  - codeartifact:DescribePackageVersion
+                  - codeartifact:ListPackageVersionAssets
+                  - codeartifact:ListPackageVersions
+                Resource:
+                  - !Sub "arn:${AWS::Partition}:codeartifact:${AWS::Region}:${AWS::AccountId}:package/${DomainName}/${StagingRepositoryName}/pypi//aigp-agentic-harness"
+                  - !Sub "arn:${AWS::Partition}:codeartifact:${AWS::Region}:${AWS::AccountId}:package/${DomainName}/${StagingRepositoryName}/pypi//aigp-agentic-harness-delivery"
+                  - !Sub "arn:${AWS::Partition}:codeartifact:${AWS::Region}:${AWS::AccountId}:package/${DomainName}/${StagingRepositoryName}/pypi//aigp-agentic-harness-testing"
+                  - !Sub "arn:${AWS::Partition}:codeartifact:${AWS::Region}:${AWS::AccountId}:package/${DomainName}/${ReleaseRepositoryName}/pypi//aigp-agentic-harness"
+                  - !Sub "arn:${AWS::Partition}:codeartifact:${AWS::Region}:${AWS::AccountId}:package/${DomainName}/${ReleaseRepositoryName}/pypi//aigp-agentic-harness-delivery"
+                  - !Sub "arn:${AWS::Partition}:codeartifact:${AWS::Region}:${AWS::AccountId}:package/${DomainName}/${ReleaseRepositoryName}/pypi//aigp-agentic-harness-testing"
+              - Sid: CopyExactVersionsToRelease
+                Effect: Allow
+                Action: codeartifact:CopyPackageVersions
+                Resource:
+                  - !GetAtt ReleaseRepository.Arn
+                  - !Sub "arn:${AWS::Partition}:codeartifact:${AWS::Region}:${AWS::AccountId}:package/${DomainName}/${ReleaseRepositoryName}/pypi//aigp-agentic-harness"
+                  - !Sub "arn:${AWS::Partition}:codeartifact:${AWS::Region}:${AWS::AccountId}:package/${DomainName}/${ReleaseRepositoryName}/pypi//aigp-agentic-harness-delivery"
+                  - !Sub "arn:${AWS::Partition}:codeartifact:${AWS::Region}:${AWS::AccountId}:package/${DomainName}/${ReleaseRepositoryName}/pypi//aigp-agentic-harness-testing"
+              - Sid: VerifyReleaseCandidateManifest
+                Effect: Allow
+                Action: kms:Verify
+                Resource: !GetAtt ReleaseSigningKey.Arn
+                Condition:
+                  StringEquals:
+                    kms:SigningAlgorithm: ECDSA_SHA_256
+              - Sid: ReadReleaseSigningPublicKey
+                Effect: Allow
+                Action: kms:GetPublicKey
+                Resource: !GetAtt ReleaseSigningKey.Arn
+      Tags:
+        - {Key: product, Value: agentic-harness}
+        - {Key: component, Value: package-promoter}
+        - {Key: environment, Value: !Ref EnvironmentName}
+
+  GitHubActionsOidcProvider:
+    Type: AWS::IAM::OIDCProvider
+    Condition: CreateGitHubOidcProvider
+    DeletionPolicy: RetainExceptOnCreate
+    UpdateReplacePolicy: Retain
+    Properties:
+      Url: https://token.actions.githubusercontent.com
+      ClientIdList:
+        - sts.amazonaws.com
+      Tags:
+        - {Key: product, Value: agentic-harness}
+        - {Key: component, Value: github-actions-identity}
+        - {Key: environment, Value: !Ref EnvironmentName}
+        - {Key: managed-by, Value: cloudformation}
+
+  ReleaseReaderManagedPolicy:
+    Type: AWS::IAM::ManagedPolicy
+    Properties:
+      Description: Read and verify promoted AIGP packages only.
+      PolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Sid: GetCodeArtifactBearerToken
+            Effect: Allow
+            Action: sts:GetServiceBearerToken
+            Resource: "*"
+            Condition:
+              StringEquals:
+                sts:AWSServiceName: codeartifact.amazonaws.com
+          - Sid: GetDomainAuthorizationToken
+            Effect: Allow
+            Action: codeartifact:GetAuthorizationToken
+            Resource: !GetAtt PackageDomain.Arn
+          - Sid: ResolveAndReadReleaseRepository
+            Effect: Allow
+            Action:
+              - codeartifact:GetRepositoryEndpoint
+              - codeartifact:ReadFromRepository
+            Resource: !GetAtt ReleaseRepository.Arn
+          - Sid: VerifyPromotedHarnessPackages
+            Effect: Allow
+            Action:
+              - codeartifact:DescribePackageVersion
+              - codeartifact:ListPackageVersionAssets
+            Resource:
+              - !Sub "arn:${AWS::Partition}:codeartifact:${AWS::Region}:${AWS::AccountId}:package/${DomainName}/${ReleaseRepositoryName}/pypi//aigp-agentic-harness"
+              - !Sub "arn:${AWS::Partition}:codeartifact:${AWS::Region}:${AWS::AccountId}:package/${DomainName}/${ReleaseRepositoryName}/pypi//aigp-agentic-harness-delivery"
+              - !Sub "arn:${AWS::Partition}:codeartifact:${AWS::Region}:${AWS::AccountId}:package/${DomainName}/${ReleaseRepositoryName}/pypi//aigp-agentic-harness-testing"
+          - Sid: VerifyPromotedReleaseManifest
+            Effect: Allow
+            Action: kms:Verify
+            Resource: !GetAtt ReleaseSigningKey.Arn
+            Condition:
+              StringEquals:
+                kms:SigningAlgorithm: ECDSA_SHA_256
+          - Sid: ReadReleaseSigningPublicKey
+            Effect: Allow
+            Action: kms:GetPublicKey
+            Resource: !GetAtt ReleaseSigningKey.Arn
+
+  ReaderRole:
+    Type: AWS::IAM::Role
+    Properties:
+      RoleName: !Sub "aigp-agentic-harness-${EnvironmentName}-${AWS::Region}-reader"
+      Description: Read promoted AIGP packages without publish or promotion rights.
+      MaxSessionDuration: 3600
+      ManagedPolicyArns:
+        - !Ref ReleaseReaderManagedPolicy
+      AssumeRolePolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Sid: ExactAttributedReader
+            Effect: Allow
+            Principal:
+              AWS: !Ref ReaderPrincipalArn
+            Action:
+              - sts:AssumeRole
+              - sts:SetSourceIdentity
+            Condition:
+              StringEquals:
+                aws:PrincipalAccount: !Ref AWS::AccountId
+                sts:SourceIdentity: harness-package-reader
+          - Sid: DenyReaderWithoutOperationTag
+            Effect: Deny
+            Principal:
+              AWS: !Ref ReaderPrincipalArn
+            Action: sts:AssumeRole
+            Condition:
+              "Null":
+                aws:RequestTag/harness-operation: "true"
+          - Sid: AllowReaderSessionTag
+            Effect: Allow
+            Principal:
+              AWS: !Ref ReaderPrincipalArn
+            Action: sts:TagSession
+            Condition:
+              StringEquals:
+                aws:PrincipalAccount: !Ref AWS::AccountId
+                aws:RequestTag/harness-operation: read
+              "ForAllValues:StringEquals":
+                aws:TagKeys: [harness-operation]
+              "Null":
+                aws:TagKeys: "false"
+      Tags:
+        - {Key: product, Value: agentic-harness}
+        - {Key: component, Value: package-reader}
+        - {Key: environment, Value: !Ref EnvironmentName}
+
+  GitHubActionsReaderRole:
+    Type: AWS::IAM::Role
+    Properties:
+      RoleName: !Sub "aigp-agentic-harness-${EnvironmentName}-${AWS::Region}-github-reader"
+      Description: Read promoted AIGP packages from one exact GitHub workflow identity.
+      MaxSessionDuration: 3600
+      ManagedPolicyArns:
+        - !Ref ReleaseReaderManagedPolicy
+      AssumeRolePolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Sid: ExactConsumerGitHubActionsSubjects
+            Effect: Allow
+            Principal:
+              Federated: !If
+                - CreateGitHubOidcProvider
+                - !Ref GitHubActionsOidcProvider
+                - !Ref GitHubOidcProviderArn
+            Action: sts:AssumeRoleWithWebIdentity
+            Condition:
+              StringEquals:
+                token.actions.githubusercontent.com:aud: sts.amazonaws.com
+                token.actions.githubusercontent.com:sub:
+                  - !Sub "${GitHubSubjectPrefix}:ref:refs/heads/${GitHubMainBranch}"
+                  - !Sub "${GitHubSubjectPrefix}:pull_request"
+      Tags:
+        - {Key: product, Value: agentic-harness}
+        - {Key: component, Value: package-github-reader}
+        - {Key: environment, Value: !Ref EnvironmentName}
+        - {Key: consumer, Value: !Ref ConsumerName}
+
+  ConsumerCodeBuildReaderRole:
+    Type: AWS::IAM::Role
+    Condition: HasConsumerCodeBuildPrincipals
+    Properties:
+      RoleName: !Sub "aigp-agentic-harness-${EnvironmentName}-${AWS::Region}-codebuild-reader"
+      Description: Read promoted AIGP packages from exact attributed consumer CodeBuild roles.
+      MaxSessionDuration: 3600
+      ManagedPolicyArns:
+        - !Ref ReleaseReaderManagedPolicy
+      AssumeRolePolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Sid: ExactAttributedConsumerCodeBuildReaders
+            Effect: Allow
+            Principal:
+              AWS: !Sub "arn:${AWS::Partition}:iam::${AWS::AccountId}:root"
+            Action:
+              - sts:AssumeRole
+              - sts:SetSourceIdentity
+            Condition:
+              ArnEquals:
+                aws:PrincipalArn: !Ref ConsumerCodeBuildPrincipalArns
+              StringEquals:
+                aws:PrincipalAccount: !Ref AWS::AccountId
+                sts:SourceIdentity: !Sub "${ConsumerName}-codebuild-package-reader"
+          - Sid: DenyConsumerCodeBuildWithoutOperationTag
+            Effect: Deny
+            Principal:
+              AWS: !Sub "arn:${AWS::Partition}:iam::${AWS::AccountId}:root"
+            Action: sts:AssumeRole
+            Condition:
+              ArnEquals:
+                aws:PrincipalArn: !Ref ConsumerCodeBuildPrincipalArns
+              "Null":
+                aws:RequestTag/harness-operation: "true"
+          - Sid: DenyConsumerCodeBuildWithoutConsumerTag
+            Effect: Deny
+            Principal:
+              AWS: !Sub "arn:${AWS::Partition}:iam::${AWS::AccountId}:root"
+            Action: sts:AssumeRole
+            Condition:
+              ArnEquals:
+                aws:PrincipalArn: !Ref ConsumerCodeBuildPrincipalArns
+              "Null":
+                aws:RequestTag/harness-consumer: "true"
+          - Sid: AllowExactConsumerCodeBuildSessionTags
+            Effect: Allow
+            Principal:
+              AWS: !Sub "arn:${AWS::Partition}:iam::${AWS::AccountId}:root"
+            Action: sts:TagSession
+            Condition:
+              ArnEquals:
+                aws:PrincipalArn: !Ref ConsumerCodeBuildPrincipalArns
+              StringEquals:
+                aws:PrincipalAccount: !Ref AWS::AccountId
+                aws:RequestTag/harness-operation: read
+                aws:RequestTag/harness-consumer: !Ref ConsumerName
+              "ForAllValues:StringEquals":
+                aws:TagKeys:
+                  - harness-operation
+                  - harness-consumer
+              "Null":
+                aws:TagKeys: "false"
+      Tags:
+        - {Key: product, Value: agentic-harness}
+        - {Key: component, Value: package-codebuild-reader}
+        - {Key: environment, Value: !Ref EnvironmentName}
+        - {Key: consumer, Value: !Ref ConsumerName}
+
+  PackageAuditArchive:
+    Type: AWS::S3::Bucket
+    DeletionPolicy: RetainExceptOnCreate
+    UpdateReplacePolicy: Retain
+    Properties:
+      BucketEncryption:
+        ServerSideEncryptionConfiguration:
+          # T9.9: S3 sends the bucket ARN as aws:s3:arn with a Bucket Key; no audit-key condition names an object ARN.
+          - BucketKeyEnabled: true
+            ServerSideEncryptionByDefault:
+              KMSMasterKeyID: !If
+                - CreateAuditKmsKey
+                - !GetAtt AuditEncryptionKey.Arn
+                - !Ref AuditLogKmsKeyArn
+              SSEAlgorithm: aws:kms
+      LifecycleConfiguration:
+        Rules:
+          - Id: ExpireValidatedAuditArchive
+            Status: Enabled
+            ExpirationInDays: !Ref AuditArchiveRetentionDays
+            NoncurrentVersionExpiration:
+              NoncurrentDays: !Ref AuditArchiveRetentionDays
+      OwnershipControls:
+        Rules:
+          - ObjectOwnership: BucketOwnerEnforced
+      PublicAccessBlockConfiguration:
+        BlockPublicAcls: true
+        BlockPublicPolicy: true
+        IgnorePublicAcls: true
+        RestrictPublicBuckets: true
+      VersioningConfiguration:
+        Status: Enabled
+      Tags:
+        - {Key: product, Value: agentic-harness}
+        - {Key: component, Value: package-audit-archive}
+        - {Key: environment, Value: !Ref EnvironmentName}
+        - {Key: managed-by, Value: cloudformation}
+
+  PackageAuditArchivePolicy:
+    Type: AWS::S3::BucketPolicy
+    Properties:
+      Bucket: !Ref PackageAuditArchive
+      PolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Sid: DenyInsecureTransport
+            Effect: Deny
+            Principal: "*"
+            Action: "s3:*"
+            Resource:
+              - !GetAtt PackageAuditArchive.Arn
+              - !Sub "${PackageAuditArchive.Arn}/*"
+            Condition:
+              Bool:
+                aws:SecureTransport: "false"
+          - Sid: AllowCloudTrailBucketAclCheck
+            Effect: Allow
+            Principal:
+              Service: cloudtrail.amazonaws.com
+            Action: s3:GetBucketAcl
+            Resource: !GetAtt PackageAuditArchive.Arn
+            Condition:
+              StringEquals:
+                aws:SourceArn: !Sub >-
+                  arn:${AWS::Partition}:cloudtrail:${AWS::Region}:${AWS::AccountId}:trail/aigp-agentic-harness-${EnvironmentName}-${AWS::Region}-packages
+          - Sid: AllowCloudTrailWrite
+            Effect: Allow
+            Principal:
+              Service: cloudtrail.amazonaws.com
+            Action: s3:PutObject
+            Resource: !Sub "${PackageAuditArchive.Arn}/AWSLogs/${AWS::AccountId}/*"
+            Condition:
+              StringEquals:
+                aws:SourceArn: !Sub >-
+                  arn:${AWS::Partition}:cloudtrail:${AWS::Region}:${AWS::AccountId}:trail/aigp-agentic-harness-${EnvironmentName}-${AWS::Region}-packages
+                s3:x-amz-acl: bucket-owner-full-control
+
+  PackageAuditTrail:
+    Type: AWS::CloudTrail::Trail
+    DependsOn: PackageAuditArchivePolicy
+    Properties:
+      TrailName: !Sub "aigp-agentic-harness-${EnvironmentName}-${AWS::Region}-packages"
+      S3BucketName: !Ref PackageAuditArchive
+      KMSKeyId: !If
+        - CreateAuditKmsKey
+        - !GetAtt AuditEncryptionKey.Arn
+        - !Ref AuditLogKmsKeyArn
+      EnableLogFileValidation: true
+      EventSelectors:
+        - IncludeManagementEvents: true
+          ReadWriteType: All
+      IncludeGlobalServiceEvents: false
+      IsLogging: true
+      IsMultiRegionTrail: false
+      Tags:
+        - {Key: product, Value: agentic-harness}
+        - {Key: component, Value: package-cloudtrail-audit}
+        - {Key: environment, Value: !Ref EnvironmentName}
+        - {Key: managed-by, Value: cloudformation}
+
+  PackageAuditLogGroup:
+    Type: AWS::Logs::LogGroup
+    DeletionPolicy: RetainExceptOnCreate
+    UpdateReplacePolicy: Retain
+    Properties:
+      LogGroupName: !Sub "/aigp/agentic-harness/codeartifact/${EnvironmentName}"
+      KmsKeyId: !If
+        - CreateAuditKmsKey
+        - !GetAtt AuditEncryptionKey.Arn
+        - !Ref AuditLogKmsKeyArn
+      RetentionInDays: !Ref AuditLogRetentionDays
+      Tags:
+        - {Key: product, Value: agentic-harness}
+        - {Key: component, Value: package-audit}
+        - {Key: environment, Value: !Ref EnvironmentName}
+
+  PackageAuditRule:
+    Type: AWS::Events::Rule
+    DependsOn: PackageAuditLogDeliveryPolicy
+    Properties:
+      Description: Mirror CodeArtifact CloudTrail API events into operational logs.
+      EventPattern:
+        source: [aws.codeartifact]
+        detail-type: [AWS API Call via CloudTrail]
+        detail:
+          eventSource: [codeartifact.amazonaws.com]
+      Name: !Sub "aigp-agentic-harness-${EnvironmentName}-${AWS::Region}-codeartifact-audit"
+      State: ENABLED
+      Targets:
+        - Arn: !GetAtt PackageAuditLogGroup.Arn
+          Id: PackageAuditLogGroup
+          RetryPolicy:
+            MaximumEventAgeInSeconds: 86400
+            MaximumRetryAttempts: 185
+
+  PackageAuditLogDeliveryPolicy:
+    Type: AWS::Logs::ResourcePolicy
+    Properties:
+      PolicyName: !Sub "${AWS::StackName}-eventbridge-audit"
+      PolicyDocument: !Sub
+        - >-
+          {"Version":"2012-10-17","Statement":[{"Sid":"AllowEventBridgePackageAudit",
+          "Effect":"Allow","Principal":{"Service":"events.amazonaws.com"},
+          "Action":["logs:CreateLogStream","logs:PutLogEvents"],
+          "Resource":"${LogGroupArn}",
+          "Condition":{"ArnEquals":{"aws:SourceArn":"${RuleArn}"}}}]}
+        - LogGroupArn: !GetAtt PackageAuditLogGroup.Arn
+          RuleArn: !Sub >-
+            arn:${AWS::Partition}:events:${AWS::Region}:${AWS::AccountId}:rule/aigp-agentic-harness-${EnvironmentName}-${AWS::Region}-codeartifact-audit
+
+Outputs:
+  AccountId:
+    Description: AWS account that owns the package lifecycle.
+    Value: !Ref AWS::AccountId
+  Region:
+    Description: AWS Region containing the package lifecycle.
+    Value: !Ref AWS::Region
+  DomainName:
+    Description: CodeArtifact domain name.
+    Value: !GetAtt PackageDomain.Name
+  DomainArn:
+    Description: CodeArtifact domain ARN.
+    Value: !GetAtt PackageDomain.Arn
+  DomainOwner:
+    Description: CodeArtifact domain owner account.
+    Value: !GetAtt PackageDomain.Owner
+  PublicRepositoryName:
+    Description: Controlled PyPI proxy used only as an upstream.
+    Value: !GetAtt PublicRepository.Name
+  PublicRepositoryArn:
+    Description: ARN of the controlled PyPI proxy.
+    Value: !GetAtt PublicRepository.Arn
+  StagingRepositoryName:
+    Description: Repository that accepts build-once artifacts.
+    Value: !GetAtt StagingRepository.Name
+  StagingRepositoryArn:
+    Description: ARN of the staging repository.
+    Value: !GetAtt StagingRepository.Arn
+  ReleaseRepositoryName:
+    Description: Repository that serves promoted artifacts.
+    Value: !GetAtt ReleaseRepository.Name
+  ReleaseRepositoryArn:
+    Description: ARN of the release repository.
+    Value: !GetAtt ReleaseRepository.Arn
+  PackageGroupArn:
+    Description: ARN of the AIGP Python namespace origin-control group.
+    Value: !GetAtt HarnessPackageGroup.Arn
+  PackageEncryptionKeyArn:
+    Description: KMS key encrypting the CodeArtifact domain.
+    Value: !If
+      - CreatePackageKmsKey
+      - !GetAtt PackageEncryptionKey.Arn
+      - !Ref PackageKmsKeyArn
+  AuditEncryptionKeyArn:
+    Description: KMS key encrypting CloudTrail and CloudWatch package audit evidence.
+    Value: !If
+      - CreateAuditKmsKey
+      - !GetAtt AuditEncryptionKey.Arn
+      - !Ref AuditLogKmsKeyArn
+  ReleaseSigningKeyArn:
+    Description: Asymmetric KMS key used to sign and verify release manifests.
+    Value: !GetAtt ReleaseSigningKey.Arn
+  PublisherRoleArn:
+    Description: Role used only to publish into staging.
+    Value: !GetAtt PublisherRole.Arn
+  PromoterRoleArn:
+    Description: Role used only to copy staging versions into release.
+    Value: !GetAtt PromoterRole.Arn
+  ReaderRoleArn:
+    Description: Operator/bootstrap role used only to consume promoted packages.
+    Value: !GetAtt ReaderRole.Arn
+  GitHubOidcProviderArn:
+    Description: GitHub Actions OIDC provider used by the independent Consumer consumer.
+    Value: !If
+      - CreateGitHubOidcProvider
+      - !Ref GitHubActionsOidcProvider
+      - !Ref GitHubOidcProviderArn
+  GitHubActionsReaderRoleArn:
+    Description: Read-only role restricted to exact Consumer GitHub Actions subjects.
+    Value: !GetAtt GitHubActionsReaderRole.Arn
+  ConsumerCodeBuildReaderRoleArn:
+    Description: >-
+      Read-only role restricted to exact attributed consumer CodeBuild roles;
+      empty until ConsumerCodeBuildPrincipalArns is supplied.
+    Value: !If
+      - HasConsumerCodeBuildPrincipals
+      - !GetAtt ConsumerCodeBuildReaderRole.Arn
+      - ""
+  AuditLogGroupName:
+    Description: CloudWatch log group receiving CodeArtifact CloudTrail events.
+    Value: !Ref PackageAuditLogGroup
+  AuditLogGroupArn:
+    Description: ARN of the package audit log group.
+    Value: !GetAtt PackageAuditLogGroup.Arn
+  AuditTrailArn:
+    Description: ARN of the regional management-event trail containing CodeArtifact calls.
+    Value: !GetAtt PackageAuditTrail.Arn
+  AuditArchiveBucketName:
+    Description: Retained S3 archive containing validated CloudTrail log files.
+    Value: !Ref PackageAuditArchive
+  AuditArchiveBucketArn:
+    Description: ARN of the retained CloudTrail audit archive.
+    Value: !GetAtt PackageAuditArchive.Arn

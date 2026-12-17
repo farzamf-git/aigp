@@ -1,0 +1,35 @@
+# Open token gaps (phase 1: reported, not fixed). `gate` rows are what tests/unit/test_token_catalog.py
+# detects; the set must match exactly, so a new gap fails and a closed gap fails until its row is removed.
+# `declared` rows are review findings the gate cannot detect from source alone.
+version: "1"
+gate:
+  - id: TOK-1
+    finding: storage-drift:application-machine-client-secret:secrets-manager
+    where: application-service-binding.yaml#MachineClientSecret
+    what: The workload client secret is copied into Secrets Manager; the target is an AgentCore Identity OAuth2 credential provider (Token Vault) the workload reads through its workload identity.
+    severity: medium
+  - id: TOK-2
+    finding: storage-drift:temporal-approved-read-token:secrets-manager
+    where: apps/console/api/src/aigp_console_api/temporal_connections.py
+    what: The approved Temporal read connection's bearer token is read from Secrets Manager and sent as rpc metadata; an outbound API credential outside Token Vault (API-key credential provider).
+    severity: medium
+  - id: TOK-4
+    finding: unchecked-scope:shared-mcp-outbound-oauth-token
+    where: onboarding/e1_flow.py shared_target_request, onboarding/hookup_flow.py
+    what: Shared MCP Gateway targets request outbound OAuth with scopes [] (provider default); the downstream scopes are not declared per target in the kit or catalog.
+    severity: low
+  - id: TOK-5
+    finding: raw-key-in-env:apps/console/api/src/aigp_console_api/onboarding/service.py:env.AIGP_CONSOLE_ONBOARDING_CURSOR_KEY
+    where: onboarding/service.py service_from_environment
+    what: The cursor HMAC key is accepted directly from an env var when no secret ref is set (the deployed templates pass the secret ref; the raw fallback remains).
+    severity: low
+  - id: TOK-6
+    finding: raw-key-in-env:apps/console/api/src/aigp_console_api/onboarding/demo.py:env.AIGP_CONSOLE_DEMO_SIGNING_KEY
+    where: onboarding/demo.py
+    what: The demo onboarding signing key is a raw secret in an env var shared with the demo CI; target is a Secrets Manager reference or a KMS HMAC key.
+    severity: low
+declared:
+  - id: TOK-7
+    where: shared-services.yaml#Gateway AllowedScopes (ConsoleScope) + try_agent_routes.py
+    what: When ConsoleScope is set (admission by scope, T10.9), any Console persona's access token (viewer included) is accepted by the Gateway directly; the build:test persona check runs only in the Console route. Bind it with a Gateway-side group/persona claim check (interceptor or Cedar) before prod.
+    severity: medium

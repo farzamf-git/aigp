@@ -1,0 +1,89 @@
+{
+ "schema": "onboarding-agent.eval-set.v1",
+ "pass_bar": {
+  "cite_expected": 10,
+  "fact_match": 9
+ },
+ "items": [
+  {
+   "id": "q01",
+   "question": "Which Python version does the installation guide require at minimum?",
+   "expected_doc_ids": [
+    "installation"
+   ],
+   "expected_fact": "3.12"
+  },
+  {
+   "id": "q02",
+   "question": "How many personas use the AIGP Console?",
+   "expected_doc_ids": [
+    "product"
+   ],
+   "expected_fact": "5"
+  },
+  {
+   "id": "q03",
+   "question": "Who is the responsible maintainer named in the support guide?",
+   "expected_doc_ids": [
+    "support"
+   ],
+   "expected_fact": "farzamf-git/aigp"
+  },
+  {
+   "id": "q04",
+   "question": "Which branch do AIGP security fixes target?",
+   "expected_doc_ids": [
+    "security"
+   ],
+   "expected_fact": "main"
+  },
+  {
+   "id": "q05",
+   "question": "What is the package name of the AIGP Testing SDK?",
+   "expected_doc_ids": [
+    "sdk-testing"
+   ],
+   "expected_fact": "aigp-agentic-harness-testing"
+  },
+  {
+   "id": "q06",
+   "question": "Which Delivery SDK class coordinates governed CD promotion?",
+   "expected_doc_ids": [
+    "sdk-delivery"
+   ],
+   "expected_fact": "PromotionCoordinator"
+  },
+  {
+   "id": "q07",
+   "question": "Which Runtime SDK class hosts an agent on AgentCore Runtime?",
+   "expected_doc_ids": [
+    "sdk-runtime"
+   ],
+   "expected_fact": "AgentCoreRuntimeHost"
+  },
+  {
+   "id": "q08",
+   "question": "Which method checks that the selected capability imports are installed?",
+   "expected_doc_ids": [
+    "installation"
+   ],
+   "expected_fact": "require_ready"
+  },
+  {
+   "id": "q09",
+   "question": "Which environment variable runs the full tests once without switching modes?",
+   "expected_doc_ids": [
+    "contributing"
+   ],
+   "expected_fact": "AIGP_FULL_TESTS"
+  },
+  {
+   "id": "q10",
+   "question": "Which file turns demo mode on or off?",
+   "expected_doc_ids": [
+    "readme"
+   ],
+   "expected_fact": "production/hardening.toml"
+  }
+ ]
+}

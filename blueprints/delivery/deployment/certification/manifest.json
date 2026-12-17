@@ -1,0 +1,82 @@
+{
+  "schema_version": "1",
+  "capability": "deployment",
+  "owner": "aigp-agentic-harness-delivery",
+  "catalog_ref": "deployment",
+  "fingerprint_paths": [
+    "blueprints/delivery/deployment/**",
+    "sdk/delivery/src/agentic_harness_delivery/deployment/**"
+  ],
+  "probes": [
+    {
+      "probe_id": "deployment.contracts",
+      "title": "Deployment public contracts and immutable plan schemas",
+      "owner": "aigp-agentic-harness-delivery",
+      "phase": "contracts",
+      "runner_kind": "adapter",
+      "runner_ref": "blueprints.delivery.deployment.certification.adapters:contracts"
+    },
+    {
+      "probe_id": "deployment.architecture",
+      "title": "Deployment ownership and dependency-direction architecture",
+      "owner": "aigp-agentic-harness-delivery",
+      "phase": "architecture",
+      "dependencies": [
+        "deployment.contracts"
+      ],
+      "runner_kind": "adapter",
+      "runner_ref": "blueprints.delivery.deployment.certification.adapters:architecture"
+    },
+    {
+      "probe_id": "deployment.local",
+      "title": "Deployment plans, ordering, and guarded teardown semantics",
+      "owner": "aigp-agentic-harness-delivery",
+      "phase": "local",
+      "dependencies": [
+        "deployment.architecture"
+      ],
+      "runner_kind": "adapter",
+      "runner_ref": "blueprints.delivery.deployment.certification.adapters:local"
+    },
+    {
+      "probe_id": "deployment.lifecycle",
+      "title": "Deployment lifecycle and rollback behavior",
+      "owner": "aigp-agentic-harness-delivery",
+      "phase": "local",
+      "dependencies": [
+        "deployment.local"
+      ],
+      "runner_kind": "adapter",
+      "runner_ref": "blueprints.delivery.deployment.certification.adapters:lifecycle"
+    },
+    {
+      "probe_id": "deployment.observability.edge",
+      "title": "Deployment consumes observability intent through public ports",
+      "owner": "aigp-agentic-harness-delivery",
+      "phase": "local",
+      "dependencies": [
+        "deployment.lifecycle"
+      ],
+      "runner_kind": "adapter",
+      "runner_ref": "blueprints.delivery.deployment.certification.adapters:integration_observability"
+    }
+  ],
+  "integration_edges": [
+    {
+      "edge_id": "deployment.observability.materialization",
+      "provider": "observability",
+      "consumer": "deployment",
+      "contract": "agentic.observability.deployment-intent@v1",
+      "probe_id": "deployment.observability.edge",
+      "required": true
+    }
+  ],
+  "provider_live_requirements": [
+    {
+      "requirement_id": "provider-live.deployment",
+      "evidence_contract": "agentic.testing.provider-live-evidence@v1",
+      "description": "The adopting workload must prove deployment behavior against its selected live provider through content-bound certification evidence.",
+      "required": true
+    }
+  ]
+}

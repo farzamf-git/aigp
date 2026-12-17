@@ -1,0 +1,123 @@
+{
+  "scopes": [
+    {
+      "scope_type": "environment",
+      "safe_ref": "environment:reference",
+      "display_name": "Reference environment",
+      "parent_ref": null,
+      "security_domain_ref": "security-domain:local",
+      "environment": "environment:reference"
+    },
+    {
+      "scope_type": "application",
+      "safe_ref": "application:reference",
+      "display_name": "Reference application",
+      "parent_ref": "environment:reference",
+      "security_domain_ref": "security-domain:local",
+      "environment": "environment:reference"
+    }
+  ],
+  "control_profiles": [
+    {
+      "schema_version": "1.0",
+      "profile_id": "control:reference",
+      "version": 1,
+      "scope_ref": "application:reference",
+      "parent_profile_refs": [],
+      "identity_profile_ref": "identity:console@1",
+      "policy_profile_refs": [
+        "policy:reference@1"
+      ],
+      "contract_profile_refs": [
+        "contracts:reference@1"
+      ],
+      "guardrail_profile_refs": [],
+      "context_profile_ref": null,
+      "rate_limit_profile_refs": [],
+      "finops_profile_ref": null,
+      "hitl_profile_ref": null,
+      "observability_profile_ref": "observability:console@1",
+      "health_profile_ref": "health:reference@1",
+      "ci_profile_ref": "ci:reference@1",
+      "cd_profile_ref": "cd:reviewed@1",
+      "deployment_profile_ref": "deployment:reviewed@1",
+      "mode": "enforce"
+    }
+  ],
+  "systems": [
+    {
+      "schema_version": "1.0",
+      "system_ref": "system:reference",
+      "version": 1,
+      "application_ref": "application:reference",
+      "environment": "environment:reference",
+      "control_profile_ref": "control:reference@1",
+      "control_profile_digest": "sha256:2507a70cb1e0ef519ea381670f73a2d576c824226a481cfae80eef45bab16252",
+      "agents": [
+        {
+          "agent_ref": "agent:digest",
+          "registry_manifest_ref": "registry:reference-digest@1",
+          "prompt_bundle_ref": "prompt:deterministic@1",
+          "context_profile_ref": "context:bounded@1",
+          "inference_requirement_ref": "inference:deterministic@1",
+          "memory_profile_ref": null,
+          "input_contract_ref": "contract:text@1",
+          "output_contract_ref": "contract:sha256@1",
+          "capability_refs": [
+            "tool:sha256@1"
+          ],
+          "runtime_requirement_ref": "runtime:python@1",
+          "identity_requirement_ref": "identity:worker@1"
+        }
+      ],
+      "edges": [
+        {
+          "edge_ref": "edge:input-digest",
+          "source_ref": "boundary:input",
+          "target_ref": "agent:digest",
+          "operation": "digest",
+          "input_contract_ref": "contract:text@1",
+          "output_contract_ref": "contract:sha256@1",
+          "authorization_action": "reference:digest",
+          "context_fields": [],
+          "max_iterations": null,
+          "termination_condition_ref": null,
+          "verifier_agent_ref": null
+        }
+      ],
+      "entry_boundaries": [
+        "boundary:input"
+      ],
+      "output_contract_refs": [
+        "contract:sha256@1"
+      ],
+      "evaluation_profile_refs": [
+        "evaluation:reference@1"
+      ],
+      "runtime_requirements": [
+        "runtime:python@1"
+      ]
+    }
+  ],
+  "targets": [
+    {
+      "target_ref": "target:reference",
+      "display_name": "AIGP reference stack",
+      "environment": "environment:reference",
+      "application_ref": "application:reference",
+      "provider": "aws",
+      "scope_ref": "aws:aws:000000000000"
+    }
+  ],
+  "control_activations": [
+    {
+      "profile_ref": "control:reference@1",
+      "digest": "sha256:2507a70cb1e0ef519ea381670f73a2d576c824226a481cfae80eef45bab16252",
+      "activated_by_ref": "bootstrap:reference-adoption",
+      "authorization_decision_ref": "bootstrap:reference-initialization",
+      "activated_at": "2026-10-16T11:05:40.210000Z",
+      "previous_profile_ref": null,
+      "evidence_refs": []
+    }
+  ]
+}

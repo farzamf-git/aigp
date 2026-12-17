@@ -1,0 +1,25 @@
+# GatewayOperatorTaskRole grants (gateway-operator-flow.yaml, T10.13). The task Lambda only computes (request check,
+# approvals, the UpdateGateway request, the read-back comparison) and writes the parked operation and its receipt to
+# the Console state table. No AgentCore call of its own: only the operator role calls the Gateway.
+role: gateway-operator-flow.GatewayOperatorTaskRole
+policies:
+  GatewayOperatorTask:
+    - Sid: GatewayOperations
+      Requirement: harness.console.state
+      Action: dynamodb:PutItem
+      Resource: !Sub "arn:${AWS::Partition}:dynamodb:${AWS::Region}:${AWS::AccountId}:table/${ConsoleStateTableName}"
+      Condition:
+        ForAllValues:StringEquals:
+          dynamodb:LeadingKeys: [gateway_operations, gateway_receipts]
+    - Sid: ConsoleStateKey
+      Requirement: harness.console.state
+      KeyRow: console.ConsoleKey
+      Resource: !Ref ConsoleKeyArn
+    - Sid: OwnLogStreams
+      Requirement: harness.observability.emit
+      Action: [logs:CreateLogStream, logs:PutLogEvents]
+      Resource: !GetAtt TaskLog.Arn
+    - Sid: Tracing
+      Requirement: harness.observability.emit
+      Action: [xray:PutTraceSegments, xray:PutTelemetryRecords]
+      Resource: "*"

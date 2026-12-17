@@ -1,0 +1,74 @@
+{
+  "schema_version": "1",
+  "capability": "registry",
+  "owner": "aigp-agentic-harness",
+  "catalog_ref": "registry",
+  "fingerprint_paths": [
+    "blueprints/control_plane/registry/**",
+    "sdk/runtime/src/agentic_harness/control_plane/registry/**",
+    "tests/unit/agentic_registry/**"
+  ],
+  "probes": [
+    {
+      "probe_id": "control_plane.registry.local",
+      "title": "Registry deterministic local behavior",
+      "owner": "aigp-agentic-harness",
+      "phase": "local",
+      "runner_kind": "adapter",
+      "runner_ref": "blueprints.control_plane.registry.certification.adapters:local"
+    },
+    {
+      "probe_id": "control_plane.registry.architecture",
+      "title": "Registry description-only architecture",
+      "owner": "aigp-agentic-harness",
+      "phase": "architecture",
+      "dependencies": [
+        "control_plane.registry.local"
+      ],
+      "runner_kind": "adapter",
+      "runner_ref": "blueprints.control_plane.registry.certification.adapters:architecture"
+    },
+    {
+      "probe_id": "control_plane.registry.contracts",
+      "title": "Registry admission, identity-requirement, and prompt-reference contracts",
+      "owner": "aigp-agentic-harness",
+      "phase": "contracts",
+      "dependencies": [
+        "control_plane.registry.local"
+      ],
+      "runner_kind": "adapter",
+      "runner_ref": "blueprints.control_plane.registry.certification.adapters:contracts"
+    }
+  ],
+  "integration_edges": [
+    {
+      "edge_id": "registry.contracts.safe-evidence",
+      "provider": "contracts",
+      "consumer": "registry",
+      "contract": "agentic.contracts.safe-reference-and-evidence@v1",
+      "probe_id": "control_plane.registry.contracts"
+    },
+    {
+      "edge_id": "registry.identity.target-requirements",
+      "provider": "identity",
+      "consumer": "registry",
+      "contract": "agentic.identity.target-requirements@v1",
+      "probe_id": "control_plane.registry.contracts"
+    },
+    {
+      "edge_id": "registry.prompts.reference-catalog",
+      "provider": "prompts",
+      "consumer": "registry",
+      "contract": "agentic.prompts.reference-catalog@v1",
+      "probe_id": "control_plane.registry.contracts"
+    }
+  ],
+  "provider_live_requirements": [
+    {
+      "requirement_id": "provider-live.registry",
+      "evidence_contract": "agentic.testing.provider-live-evidence@v1",
+      "description": "The adopting workload must prove registry behavior against its selected live provider through content-bound certification evidence.",
+      "required": true
+    }
+  ]
+}

@@ -1,0 +1,103 @@
+# ProvisioningTaskRole grants (provisioning-flow.yaml), rendered by tools/iam_render.py when host.py plans the stack.
+# The task Lambda reads the approved use-case records, writes the pending binding plans and reads the pinned
+# template version; the read-back (T8.13b) reads the binding stack and its resources' tags and writes the receipt.
+# No IAM, KMS key, Cognito or CloudFormation write of its own.
+role: provisioning-flow.ProvisioningTaskRole
+policies:
+  ProvisioningTask:
+    - Sid: UseCaseRecords
+      Requirement: harness.console.state
+      Action: dynamodb:GetItem
+      Resource: !Sub "arn:${AWS::Partition}:dynamodb:${AWS::Region}:${AWS::AccountId}:table/${ConsoleStateTableName}"
+      Condition:
+        ForAllValues:StringEquals:
+          dynamodb:LeadingKeys: [use_cases, binding_plans]
+    - Sid: BindingPlans
+      Requirement: harness.console.state
+      Action: dynamodb:PutItem
+      Resource: !Sub "arn:${AWS::Partition}:dynamodb:${AWS::Region}:${AWS::AccountId}:table/${ConsoleStateTableName}"
+      Condition:
+        ForAllValues:StringEquals:
+          dynamodb:LeadingKeys: [binding_plans, binding_receipts]
+    - Sid: ConsoleStateKey
+      Requirement: harness.console.state
+      KeyRow: console.ConsoleKey
+      Resource: !Ref ConsoleKeyArn
+    - Sid: PinnedBindingTemplate
+      Requirement: harness.console.state
+      Action: s3:GetObjectVersion
+      Resource: !Sub "arn:${AWS::Partition}:s3:::${TemplateBucket}/${TemplateKey}"
+    - Sid: BindingStackReadBack
+      Requirement: aigp.control.provisioning-flow.read-back
+      Action: [cloudformation:DescribeStacks, cloudformation:DescribeStackResources]
+      Resource: !Sub "arn:${AWS::Partition}:cloudformation:${AWS::Region}:${AWS::AccountId}:stack/aigp-np-uc-*/*"
+    # One list-tags call per tagged binding resource, on the provisioning service role's name patterns.
+    - Sid: BindingRoleTags
+      Requirement: aigp.control.provisioning-flow.read-back
+      Action: iam:ListRoleTags
+      Resource:
+        - !Sub "arn:${AWS::Partition}:iam::${AWS::AccountId}:role/aigp-np-stage-*"
+        - !Sub "arn:${AWS::Partition}:iam::${AWS::AccountId}:role/aigp-np-uc-*"
+    - Sid: BindingKeyTags  # use-case keys only, by their tags (matrix row conditions); an untagged key is denied
+      Requirement: aigp.control.provisioning-flow.read-back
+      KeyRow: use-case-key.UseCaseKey
+      Resource: !Sub "arn:${AWS::Partition}:kms:${AWS::Region}:${AWS::AccountId}:key/*"
+    - Sid: BindingTableTags
+      Requirement: aigp.control.provisioning-flow.read-back
+      Action: dynamodb:ListTagsOfResource
+      Resource: !Sub "arn:${AWS::Partition}:dynamodb:${AWS::Region}:${AWS::AccountId}:table/aigp-np-uc-*"
+    - Sid: BindingRepositoryTags
+      Requirement: aigp.control.provisioning-flow.read-back
+      Action: ecr:ListTagsForResource
+      Resource: !Sub "arn:${AWS::Partition}:ecr:${AWS::Region}:${AWS::AccountId}:repository/aigp-np-*"
+    - Sid: BindingProfileTags  # the profile ARN carries a generated ID (as ModelRouteProfiles)
+      Requirement: aigp.control.provisioning-flow.read-back
+      Action: bedrock:ListTagsForResource
+      Resource: !Sub "arn:${AWS::Partition}:bedrock:${AWS::Region}:${AWS::AccountId}:application-inference-profile/*"
+    - Sid: BindingCredentialProviderTags  # AgentCore Identity also authorizes the parent vault (np 2026-12-08 denial)
+      Requirement: aigp.control.provisioning-flow.read-back
+      Action: bedrock-agentcore:ListTagsForResource
+      Resource:
+        - !Sub "arn:${AWS::Partition}:bedrock-agentcore:${AWS::Region}:${AWS::AccountId}:token-vault/default"
+        - !Sub "arn:${AWS::Partition}:bedrock-agentcore:${AWS::Region}:${AWS::AccountId}:token-vault/default/oauth2credentialprovider/aigp-np-uc-*"
+    # T10.12: the model route's application profile, created tagged aigp:component = model-route (the np boundary's
+    # DenyModelRouteTagWritesOutsideProvisioning must name this role for the create to pass).
+    - Sid: ModelRouteProfileCreation
+      Requirement: aigp.control.provisioning-flow.model-route
+      Action: [bedrock:CreateInferenceProfile, bedrock:TagResource]
+      Resource: !Sub "arn:${AWS::Partition}:bedrock:${AWS::Region}:${AWS::AccountId}:application-inference-profile/*"
+      Condition:
+        StringEquals:
+          aws:RequestTag/aigp:component: model-route
+    # T10.12: model_profile and model_profile_remove read the Console's step approval (hookup_flow.put_model_route,
+    # pk model-route#<use case>); the table is under the platform key, which Sid ConsoleStateKey covers in np.
+    - Sid: ModelRouteApprovals
+      Requirement: harness.console.state
+      Action: dynamodb:GetItem
+      Resource: !Sub "arn:${AWS::Partition}:dynamodb:${AWS::Region}:${AWS::AccountId}:table/${HookupApprovalTableName}"
+      Condition:
+        ForAllValues:StringLike:
+          dynamodb:LeadingKeys: ["model-route#*"]
+        "Null":
+          dynamodb:LeadingKeys: "false"
+    - Sid: ModelRouteProfileSources  # CreateInferenceProfile also authorizes the copied system profile and its models
+      Requirement: aigp.control.provisioning-flow.model-route
+      Action: bedrock:CreateInferenceProfile
+      Resource:
+        - !Sub "arn:${AWS::Partition}:bedrock:${AWS::Region}:${AWS::AccountId}:inference-profile/*"
+        - !Sub "arn:${AWS::Partition}:bedrock:*::foundation-model/*"
+    - Sid: ModelRouteProfileRemoval
+      Requirement: aigp.control.provisioning-flow.model-route
+      Action: bedrock:DeleteInferenceProfile
+      Resource: !Sub "arn:${AWS::Partition}:bedrock:${AWS::Region}:${AWS::AccountId}:application-inference-profile/*"
+      Condition:
+        StringEquals:
+          aws:ResourceTag/aigp:component: model-route
+    - Sid: OwnLogStreams
+      Requirement: harness.observability.emit
+      Action: [logs:CreateLogStream, logs:PutLogEvents]
+      Resource: !GetAtt TaskLog.Arn
+    - Sid: Tracing
+      Requirement: harness.observability.emit
+      Action: [xray:PutTraceSegments, xray:PutTelemetryRecords]
+      Resource: "*"

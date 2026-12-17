@@ -1,0 +1,22 @@
+# Registry handler permission names that are not IAM action names, and the IAM actions that authorize each call
+# (an empty list: nothing to grant; the call authorizes as another action the same handler already lists).
+# Source: cfn-lint 1.59 W3037 and the service authorization references, as recorded for aigp-np-live-check (#292).
+names:
+  apigateway:TagResource: {iam: [], why: "API Gateway v2 tags authorize as apigateway:POST and apigateway:DELETE"}
+  apigateway:UntagResource: {iam: [], why: "API Gateway v2 tags authorize as apigateway:POST and apigateway:DELETE"}
+  bedrock-agentcore:CreateTokenVault: {iam: [], why: "not an IAM action (cfn-lint 1.60 W3037, absent from the service authorization reference); only a live create proves nothing else is asked"}
+  cloudfront:CreateDistributionWithTags: {iam: [cloudfront:CreateDistribution, cloudfront:TagResource], why: API name}
+  cloudfront:updateDistribution: {iam: [cloudfront:UpdateDistribution], why: registry schema spelling}
+  kms:ReEncrypt: {iam: [kms:ReEncryptFrom, kms:ReEncryptTo], why: KMS::Key handler spelling}
+  logs:AllowVendedLogDeliveryForResource: {iam: [], why: "vended delivery authorizes as <source service>:AllowVendedLogDeliveryForResource"}
+  s3:DeleteBucketAnalyticsConfiguration: {iam: [s3:PutAnalyticsConfiguration], why: API name}
+  s3:DeleteBucketCors: {iam: [s3:PutBucketCORS], why: API name}
+  s3:DeleteBucketEncryption: {iam: [s3:PutEncryptionConfiguration], why: API name}
+  s3:DeleteBucketLifecycle: {iam: [s3:PutLifecycleConfiguration], why: API name}
+  s3:DeleteBucketMetricsConfiguration: {iam: [s3:PutMetricsConfiguration], why: API name}
+  s3:DeleteBucketReplication: {iam: [s3:PutReplicationConfiguration], why: API name}
+  s3:GetObjectMetadata: {iam: [s3:GetObject], why: object metadata reads authorize as s3:GetObject}
+  s3:PutBucketReplication: {iam: [s3:PutReplicationConfiguration], why: API name}
+  s3:PutObjectLockConfiguration: {iam: [s3:PutBucketObjectLockConfiguration], why: API name}
+  s3:REST.PUT.OBJECT: {iam: [], why: registry schema spelling; the same handler lists the IAM spelling}
+  s3:getObject: {iam: [s3:GetObject], why: registry schema spelling}

@@ -1,0 +1,4 @@
+boto3==1.42.94
+psycopg[binary]==3.3.3
+temporalio==1.33.0
+cryptography==46.0.5

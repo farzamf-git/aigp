@@ -1,0 +1,372 @@
+# AWS-documented call paths: the actions a caller needs for one AWS operation path, copied from the AWS page cited,
+# independent of what the catalog grants, including the checks a service makes with the caller's permissions (S3 and
+# SQS on a KMS key, CloudFormation iam:PassRole, the Gateway on its policy engine). DR31.
+# - The wiring preflight hop agentcore-wiring/documented-paths simulates every path against its live role, on the ARNs
+#   its `resources` name (wiring_preflight.hop_documented_paths); a path with no `resources` is documented only.
+# - tests/test_documented_call_paths.py requires each path's actions in the IAM catalog role (or in `gaps`, which
+#   lists them instead of granting), and every AWS call the `components` files make to be on a path of that role.
+# Placeholders in resources: {partition} {region} {account} {pool}, {output:<stack role>.<Key>},
+# {param:<stack role>.<Key>}, {pin} (the served approved-configuration object).
+version: '1'
+components:  # code that calls AWS, by the catalog roles it runs as; the services whose boto3 calls are checked
+- id: console-api
+  roles: [console.ConsoleApiRole]
+  services: [s3, dynamodb, stepfunctions, cognito-idp]
+  files:
+  - apps/console/api/src/aigp_console_api/control_bundles.py
+  - apps/console/api/src/aigp_console_api/build_review_routes.py
+  - apps/console/api/src/aigp_console_api/providers/aws/state.py
+  - apps/console/api/src/aigp_console_api/hookup_routes.py
+  - apps/console/api/src/aigp_console_api/gateway_operator_routes.py
+  - apps/console/api/src/aigp_console_api/providers/aws/admin_identity.py
+  - apps/console/api/src/aigp_console_api/providers/aws/spoke_groups.py
+- id: console-overrides-publisher
+  roles: [console.ConsoleApiRole]
+  services: [appconfig]
+  files: [apps/console/api/src/aigp_console_api/providers/aws/override_publisher.py]
+- id: console-conversations
+  roles: [console.ConsoleApiRole]
+  services: [logs]
+  files: [apps/console/api/src/aigp_console_api/providers/aws/conversations.py]
+- id: control-bundle-outbox
+  roles: [console.ControlBundleOutboxRole]
+  services: [appconfig, dynamodb, events, s3]
+  files: [apps/console/api/src/aigp_console_api/providers/aws/control_bundle_outbox.py]
+- id: shared-interceptors
+  roles: [shared-interceptors.RequestRole, shared-interceptors.ResponseRole, shared-interceptors.ReconcileRole,
+          shared-interceptors.ObservationRole]
+  services: [s3, appconfigdata, dynamodb, sqs]
+  files:
+  - apps/console/api/src/aigp_console_api/providers/aws/shared_gateway.py
+  - apps/console/api/src/aigp_console_api/providers/aws/observation_outbox.py
+  - apps/console/api/src/aigp_console_api/providers/aws/override_reader.py
+  - apps/console/api/src/aigp_console_api/providers/aws/platform_onboarding.py
+- id: hookup-task
+  roles: [hookup-flow.TaskRole]
+  services: [s3, kms, stepfunctions, cloudformation, cloudcontrol, cloudtrail, bedrock-agent, bedrock-agent-runtime,
+             bedrock-agentcore, bedrock-agentcore-control]
+  files: [apps/console/api/src/aigp_console_api/onboarding/hookup_lambda.py]
+paths:
+- id: agentcore.policy-publish
+  requirement: aigp.console.console-api-role.gateway-policy-publisher
+  role: console.ConsoleApiRole
+  doc: https://docs.aws.amazon.com/bedrock-agentcore/latest/devguide/policy-permissions.html
+  resources:
+    gateway: ['{output:gateway_foundation.GatewayArn}']
+    policy-engine: ['{output:gateway_foundation.PolicyEngineArn}', '{output:gateway_foundation.PolicyEngineArn}/policy/preflight']
+  sections:
+  - Resource Management Role / Permission Policy (GatewayManagement, PolicyEngineManagement, PolicyManagement,
+    PolicyScopeManagement) and the summary-actions note
+  - Troubleshooting / "Insufficient permissions to call gateway" on CreatePolicy (InvokeGateway on the Gateway ARN)
+  verified: '2026-11-13'
+  live_evidence:
+  - np 2026-11-13 CreatePolicy 403 ManageResourceScopedPolicy on gateway/aigp-np-gw-exampleid1 (CloudTrail 26328e88-8c88-4893-b542-f26e3bce4e8d)
+  - np 2026-11-13 CreatePolicy 403 'Failed to confirm existence on AgentCore Gateway', GetGateway (request 4bea4628-5e4f-4864-b61a-b3aa983aef30; CloudTrail GetGateway AccessDenied 0d10dc3d-249f-4c73-ab6d-83752897198b)
+  # The read and validate subset of the page's management role, for policies on one exact Gateway and one engine.
+  # Grouped by the ARN family they are simulated on; resource_types routes each to the ARNs it applies to.
+  actions:
+    gateway:
+    - bedrock-agentcore:GetGateway
+    - bedrock-agentcore:GetGatewayTarget
+    - bedrock-agentcore:InvokeGateway
+    - bedrock-agentcore:ListGatewayTargets
+    - bedrock-agentcore:ManageResourceScopedPolicy
+    policy-engine:  # the engine and its policies
+    - bedrock-agentcore:GetPolicyEngine
+    - bedrock-agentcore:GetPolicyEngineSummary
+    - bedrock-agentcore:CreatePolicy
+    - bedrock-agentcore:DeletePolicy  # T10.11: the remove route deletes a removed policy
+    - bedrock-agentcore:GetPolicy
+    - bedrock-agentcore:GetPolicySummary
+    - bedrock-agentcore:ListPolicies
+    - bedrock-agentcore:ListPolicySummaries
+    - bedrock-agentcore:UpdatePolicy
+  # Listed on the page but deliberately not on this path; each needs its own owner decision to add.
+  excluded:
+    bedrock-agentcore:ManageAdminPolicy: wildcard (gateway/*) Cedar policies; every AIGP statement names one Gateway
+    bedrock-agentcore:ListPolicyEngines: account-wide list; the engine ARN comes from the foundation stack output
+    bedrock-agentcore:ListPolicyEngineSummaries: account-wide list; the engine ARN comes from the foundation stack output
+    gateway, target and engine writes: the foundation stack owns the Gateway, its targets and the engine
+    policy generation and iam reads: no policy generation or role inspection on this path
+
+- id: console.control-bundle-publish
+  role: console.ConsoleApiRole
+  doc: https://docs.aws.amazon.com/AmazonS3/latest/userguide/using-with-s3-policy-actions.html
+  docs:
+  - https://docs.aws.amazon.com/kms/latest/APIReference/API_Sign.html
+  verified: '2026-11-13'
+  # Create-only signed objects in the SSE-S3 bundle bucket (no KMS check on the bucket); the envelope signed with the
+  # Console's asymmetric key. GetObject with a VersionId is authorized as s3:GetObjectVersion: build review reads the
+  # pinned version (build_review_routes.S3PinnedReader). Keys are control-bundles/<sha256>.json; the simulated ARN is
+  # one object under that prefix.
+  actions:
+    bundle-objects: [s3:PutObject, s3:GetObject, s3:GetObjectVersion]
+    signing-key: [kms:Sign, kms:GetPublicKey, kms:DescribeKey]
+  resources:
+    bundle-objects: ['arn:{partition}:s3:::{output:console.ControlBundleBucketName}/control-bundles/preflight']
+    signing-key: ['{output:console.ControlBundleSigningKeyArn}']
+- id: console.control-bundle-head
+  role: console.ConsoleApiRole
+  doc: https://docs.aws.amazon.com/amazondynamodb/latest/developerguide/transaction-apis-iam.html
+  docs:
+  - https://docs.aws.amazon.com/amazondynamodb/latest/developerguide/encryption.usagenotes.html
+  verified: '2026-11-13'
+  # The head and the Console state are items of the ConsoleKey-encrypted state table; TransactWriteItems is authorized
+  # per item as the operation of each item. The Console writes only Put items (state.persist_transaction), so no
+  # UpdateItem and no ConditionCheckItem here; it never deletes a head (spoke deletes: console.spoke-records). The
+  # KMS key uses are DynamoDB's, made on the caller's behalf (kms:ViaService dynamodb), so the key policy and the role
+  # both decide them.
+  actions:
+    state-table: [dynamodb:GetItem, dynamodb:PutItem, dynamodb:Query]
+    console-key: [kms:Decrypt, kms:Encrypt, kms:GenerateDataKey]
+  resources:
+    state-table: ['arn:{partition}:dynamodb:{region}:{account}:table/{output:console.ConsoleStateTableName}']
+- id: console.spoke-records
+  role: console.ConsoleApiRole
+  doc: https://docs.aws.amazon.com/amazondynamodb/latest/developerguide/specifying-conditions.html
+  verified: '2026-12-10'
+  # DELETE /v1/spokes/{id} removes the spoke and its scope (state.DynamoModelMap.__delitem__). The grant (SpokeRecords)
+  # needs dynamodb:LeadingKeys [spokes, scopes] with a Null guard, which a simulation without request context denies,
+  # so no `resources`: documented only, like the live hop cannot check it.
+  actions:
+    state-table: [dynamodb:DeleteItem]
+- id: console.use-case-deletion
+  role: console.ConsoleApiRole
+  doc: https://docs.aws.amazon.com/amazondynamodb/latest/developerguide/specifying-conditions.html
+  verified: '2026-12-12'
+  # POST /v1/admin/use-cases/{id}/delete removes the head, the versions and the binding plan (use_case_registry.delete).
+  # The grant (UseCaseDeletion) has the same LeadingKeys and Null guard as console.spoke-records: documented only.
+  actions:
+    state-table: [dynamodb:DeleteItem]
+- id: console.hookup-start
+  role: console.ConsoleApiRole
+  doc: https://docs.aws.amazon.com/step-functions/latest/dg/concept-create-iam-advanced.html
+  verified: '2026-11-13'
+  # Start a hook-up, read its execution, resume the approval task token.
+  actions:
+    state-machine: [states:StartExecution]
+    execution: [states:DescribeExecution]
+    task-token: [states:SendTaskSuccess]  # no resource type: authorized on *
+- id: console.conversation-query
+  role: console.ConsoleApiRole
+  doc: https://docs.aws.amazon.com/AmazonCloudWatchLogs/latest/APIReference/API_StartQuery.html
+  docs:
+  - https://docs.aws.amazon.com/AmazonCloudWatchLogs/latest/APIReference/API_GetQueryResults.html
+  - https://docs.aws.amazon.com/AmazonCloudWatch/latest/logs/CWL_QuerySyntax-Source.html
+  verified: '2026-11-14'
+  # DR16 conversation view (providers/aws/conversations.py): two Logs Insights queries by session.id, read only.
+  # The platform logs view (GET /v1/observe/platform/logs) runs the same two steps on the same prefixes.
+  actions:
+    log-group: [logs:StartQuery, logs:GetQueryResults]
+- id: console.cognito-admin
+  role: console.ConsoleApiRole
+  doc: https://docs.aws.amazon.com/service-authorization/latest/reference/list_amazoncognitouserpools.html
+  verified: '2026-11-13'
+  # Console user and group administration on the shared pool (admin_identity, spoke_groups).
+  actions:
+    user-pool: [cognito-idp:AdminCreateUser, cognito-idp:AdminGetUser, cognito-idp:AdminUserGlobalSignOut,
+                cognito-idp:AdminAddUserToGroup, cognito-idp:AdminRemoveUserFromGroup,
+                cognito-idp:AdminListGroupsForUser, cognito-idp:CreateGroup, cognito-idp:DeleteGroup,
+                cognito-idp:GetGroup]
+  resources:
+    user-pool: ['arn:{partition}:cognito-idp:{region}:{account}:userpool/{pool}']
+- id: console.overrides-appconfig-deploy
+  role: console.ConsoleApiRole
+  doc: https://docs.aws.amazon.com/appconfig/latest/userguide/appconfig-security-iam.html
+  docs:
+  - https://docs.aws.amazon.com/appconfig/2019-10-09/APIReference/API_CreateHostedConfigurationVersion.html
+  - https://docs.aws.amazon.com/appconfig/latest/userguide/appconfig-deploying.html
+  verified: '2026-11-14'
+  # DR20: the Gateway overrides publisher (override_publisher.py) reads the newest hosted version (the
+  # LatestVersionNumber precondition) and the environment's deployments (one at a time) before it writes.
+  actions:
+    appconfig: [appconfig:CreateHostedConfigurationVersion, appconfig:ListDeployments,
+                appconfig:ListHostedConfigurationVersions, appconfig:StartDeployment]
+- id: console.api-approved-pin
+  requirement: aigp.console.console-api-role.console-state
+  role: console.ConsoleApiRole
+  doc: https://docs.aws.amazon.com/appconfig/latest/userguide/appconfig-retrieving-the-configuration.html
+  verified: '2026-11-15'
+  # DR24 A1: the pause forbid path (policy_routes.pause_forbids_from_environment) resolves the approved configuration
+  # through the pin profile (platform_onboarding.pinned_values); the pinned object is read under the Manifests grant.
+  actions:
+    configuration: [appconfig:StartConfigurationSession, appconfig:GetLatestConfiguration]
+- id: console.outbox-appconfig-deploy
+  role: console.ControlBundleOutboxRole
+  doc: https://docs.aws.amazon.com/appconfig/latest/userguide/appconfig-security-iam.html
+  docs:
+  - https://docs.aws.amazon.com/lambda/latest/dg/services-dynamodb-eventsourcemapping.html
+  - https://docs.aws.amazon.com/lambda/latest/dg/invocation-async-retain-records.html
+  verified: '2026-11-14'
+  # The outbox (its own role, not ConsoleApiRole) turns a head into AppConfig hosted versions and deployments, reads
+  # the hook-up bindings, and is fed by the state table's stream, read by Lambda with the function's role. Lambda
+  # sends the stream and async on-failure records to the outbox dead-letter queue as the function's role (DR25).
+  actions:
+    appconfig: [appconfig:CreateHostedConfigurationVersion, appconfig:GetHostedConfigurationVersion,
+                appconfig:ListDeployments, appconfig:StartDeployment]
+    bindings: [dynamodb:Query]
+    committed-head: [dynamodb:GetItem]  # DR25 host.py rebuild-head reads the committed hub head item
+    stream: [dynamodb:DescribeStream, dynamodb:GetRecords, dynamodb:GetShardIterator, dynamodb:ListStreams]
+    events: [events:PutEvents]
+    dead-letters: [sqs:SendMessage]
+- id: interceptors.gateway-control-read
+  role: shared-interceptors.RequestRole
+  also_roles: [shared-interceptors.ResponseRole, shared-interceptors.ReconcileRole, shared-interceptors.ObservationRole]
+  doc: https://docs.aws.amazon.com/appconfig/latest/userguide/appconfig-retrieving-the-configuration.html
+  verified: '2026-11-13'
+  # override_reader polls the head and overrides profiles through AppConfig Data.
+  actions:
+    configuration: [appconfig:StartConfigurationSession, appconfig:GetLatestConfiguration]
+- id: interceptors.approved-pin
+  role: shared-interceptors.RequestRole
+  also_roles: [shared-interceptors.ResponseRole, shared-interceptors.ReconcileRole, shared-interceptors.ObservationRole]
+  doc: https://docs.aws.amazon.com/AmazonS3/latest/userguide/using-with-s3-policy-actions.html
+  docs:
+  - https://docs.aws.amazon.com/AmazonS3/latest/userguide/UsingKMSEncryption.html
+  verified: '2026-11-13'
+  # platform_onboarding reads the pinned approved configuration by version id (s3:GetObjectVersion); an SSE-KMS
+  # object is decrypted by S3 with the caller's kms:Decrypt (the interceptor grants, T8.11, grant both).
+  actions:
+    pin-object: [s3:GetObjectVersion]
+    platform-key: [kms:Decrypt]
+  resources:
+    pin-object: ['{pin}']
+- id: interceptors.ledger
+  role: shared-interceptors.RequestRole
+  also_roles: [shared-interceptors.ResponseRole, shared-interceptors.ObservationRole]
+  doc: https://docs.aws.amazon.com/amazondynamodb/latest/developerguide/transaction-apis-iam.html
+  verified: '2026-11-13'
+  # The routing, ledger and correlation tables of the approved configuration (the interceptor grants scope each role by
+  # the table's tags, T8.11); TransactWriteItems is authorized per item.
+  actions:
+    tables: [dynamodb:GetItem, dynamodb:PutItem, dynamodb:UpdateItem, dynamodb:ConditionCheckItem, dynamodb:Query]
+- id: interceptors.observation-enqueue
+  role: shared-interceptors.ResponseRole
+  doc: https://docs.aws.amazon.com/AWSSimpleQueueService/latest/SQSDeveloperGuide/troubleshooting-access-denied.html
+  verified: '2026-11-13'
+  # Producer on the platform-key SSE queue: SQS checks kms:GenerateDataKey and kms:Decrypt as the caller.
+  actions:
+    queue: [sqs:SendMessage]
+    platform-key: [kms:GenerateDataKey, kms:Decrypt]
+  resources:
+    platform-key: ['{param:gateway_interceptors.PlatformEncryptionKeyArn}']
+- id: interceptors.observation-consume
+  role: shared-interceptors.ObservationRole
+  doc: https://docs.aws.amazon.com/lambda/latest/dg/with-sqs.html
+  docs:
+  - https://docs.aws.amazon.com/AWSSimpleQueueService/latest/SQSDeveloperGuide/troubleshooting-access-denied.html
+  verified: '2026-11-13'
+  # The SQS event source mapping polls with the function's role; the consumer needs kms:Decrypt.
+  actions:
+    queue: [sqs:ReceiveMessage, sqs:DeleteMessage, sqs:GetQueueAttributes]
+    platform-key: [kms:Decrypt]
+  resources:
+    platform-key: ['{param:gateway_interceptors.PlatformEncryptionKeyArn}']
+- id: hookup.task
+  role: hookup-flow.TaskRole
+  doc: https://docs.aws.amazon.com/service-authorization/latest/reference/list_amazonbedrock.html
+  docs:
+  - https://docs.aws.amazon.com/service-authorization/latest/reference/list_amazonbedrockagentcore.html
+  - https://docs.aws.amazon.com/cloudcontrolapi/latest/userguide/security.html
+  - https://docs.aws.amazon.com/service-authorization/latest/reference/list_awskeymanagementservice.html
+  verified: '2026-11-13'
+  # hookup_lambda steps. bedrock-agent and bedrock-agent-runtime calls are authorized as bedrock:*; Cloud Control
+  # GetResource as cloudformation:GetResource. No register stack role names the hook-up stack: documented only.
+  actions:
+    knowledge-base: [bedrock:StartIngestionJob, bedrock:GetIngestionJob, bedrock:ListIngestionJobs, bedrock:Retrieve,
+                     bedrock:ListKnowledgeBaseDocuments]
+    gateway: [bedrock-agentcore:CreateGatewayTarget, bedrock-agentcore:GetGatewayTarget,
+              bedrock-agentcore:ListGatewayRateLimits, bedrock-agentcore:CreateGatewayRateLimit,
+              bedrock-agentcore:UpdateGatewayRateLimit, bedrock-agentcore:GetGatewayRateLimit]
+    parameters: [ssm:GetParameter]  # T10.7 RateLimitFunction: a record's published Gateway client
+    runtime: [bedrock-agentcore:GetAgentRuntime, bedrock-agentcore:GetMemory, bedrock-agentcore:CreateEvent,
+              bedrock-agentcore:GetEvent, bedrock-agentcore:DeleteEvent]
+    stacks: [cloudformation:DescribeStacks, cloudformation:GetResource]
+    flow: [states:DescribeExecution]
+    kit: [s3:GetObject, s3:GetObjectVersion, kms:Verify]
+    # Only APPROVED Agent Registry records deploy (hookup_flow.registry_result, spoke_mcp_targets); the stage of each
+    # registry is its aigp:stage tag (list_agentregistry.html).
+    registry: [agent-registry:ListTagsForResource]
+    registry-record: [agent-registry:GetRegistryRecord]
+    # Decision 14: the key rule approves the kit's key by its aigp:use-case-ref tag (list_awskeymanagementservice.html).
+    key: [kms:ListResourceTags]
+- id: hookup.flow-change-sets
+  role: hookup-flow.FlowRole
+  doc: https://docs.aws.amazon.com/AWSCloudFormation/latest/UserGuide/using-iam-servicerole.html
+  verified: '2026-11-13'
+  # The change sets are the Step Functions flow's (aws-sdk integrations, FlowRole), not the TaskRole's; a change set
+  # with a RoleARN makes CloudFormation check iam:PassRole on it as the caller.
+  actions:
+    stacks: [cloudformation:CreateChangeSet, cloudformation:DescribeChangeSet, cloudformation:ExecuteChangeSet,
+             cloudformation:DescribeStacks, cloudformation:DeleteStack]
+    service-role: [iam:PassRole]
+- id: live-check.agent-registry-stack
+  role: np-live-check-role.LiveCheckRole
+  doc: https://docs.aws.amazon.com/AWSCloudFormation/latest/TemplateReference/aws-resource-agentregistry-registry.html
+  docs:
+  - https://docs.aws.amazon.com/bedrock-agentcore/latest/devguide/registry-kms-key-policy.html
+  - https://docs.aws.amazon.com/service-authorization/latest/reference/list_awsagentregistry.html
+  verified: '2026-11-15'
+  # Track A (np-agent-registry): CloudFormation calls the registry handlers as the live-check role, and the registry
+  # checks the caller's key permissions on the platform key through FAS (CreateRegistry: DescribeKey, CreateGrant,
+  # Decrypt, GenerateDataKey). Documented only: the registries have no register output yet.
+  actions:
+    registries: [agent-registry:CreateRegistry, agent-registry:GetRegistry, agent-registry:UpdateRegistry,
+                 agent-registry:TagResource]
+    workload-identity: [bedrock-agentcore:CreateWorkloadIdentity, bedrock-agentcore:GetWorkloadIdentity,
+                        bedrock-agentcore:DeleteWorkloadIdentity]
+    service-linked-role: [iam:CreateServiceLinkedRole]
+    key: [kms:DescribeKey, kms:CreateGrant, kms:Decrypt, kms:GenerateDataKey]
+- id: live-check.deployed-code
+  role: np-live-check-role.LiveCheckRole
+  doc: https://docs.aws.amazon.com/lambda/latest/api/API_GetFunctionConfiguration.html
+  docs:
+  - https://docs.aws.amazon.com/service-authorization/latest/reference/list_awslambda.html
+  verified: '2026-11-13'
+  # DR20 point 4 (wiring_preflight agentcore-wiring/deployed-code): the deployed CodeSha256 of every artifact-coded
+  # Lambda, and of the interceptor aliases the Gateway names (an alias ARN reads the version it points to, T1.4).
+  # Simulated on the aliases; the unqualified functions have no register output.
+  actions:
+    functions: [lambda:GetFunctionConfiguration]
+  resources:
+    functions: ['{output:gateway_interceptors.RequestInterceptorArn}', '{output:gateway_interceptors.ResponseInterceptorArn}']
+- id: gateway.policy-evaluation
+  role: shared-gateway-execution-role.GatewayExecutionRole
+  doc: https://docs.aws.amazon.com/bedrock-agentcore/latest/devguide/policy-permissions.html
+  sections:
+  - Gateway Execution Role / Permission Policy (PolicyEngineConfiguration, PolicyEngineAuthorization)
+  - IAM permissions for temporal policies (GetWorkloadAccessToken)
+  verified: '2026-11-13'
+  # Checked by the Gateway as its execution role on every call under a policy engine; GetWorkloadAccessToken when a
+  # policy session (temporal policy) is supplied, granted by the role's PolicySessionWorkloadIdentity statement on any
+  # pinned Gateway (no OAuth-target condition) with the page's trailing * on the Gateway's workload identity.
+  actions:
+    policy-engine: [bedrock-agentcore:GetPolicyEngine, bedrock-agentcore:AuthorizeAction,
+                    bedrock-agentcore:PartiallyAuthorizeActions]
+    workload-identity: [bedrock-agentcore:GetWorkloadAccessToken]
+  resources:
+    policy-engine: ['{output:gateway_foundation.PolicyEngineArn}', '{output:gateway_foundation.GatewayArn}']
+    workload-identity: ['arn:{partition}:bedrock-agentcore:{region}:{account}:workload-identity-directory/default',
+                        'arn:{partition}:bedrock-agentcore:{region}:{account}:workload-identity-directory/default/workload-identity/{output:gateway_foundation.GatewayId}*']
+- id: gateway.interceptor-invoke
+  role: shared-gateway-execution-role.GatewayExecutionRole
+  doc: https://docs.aws.amazon.com/bedrock-agentcore/latest/devguide/gateway-interceptors-permissions.html
+  sections:
+  - Permissions for interceptors
+  verified: '2026-11-14'
+  # The Gateway invokes the interceptor aliases the foundation names (T1.4), as its execution role. DR35: the role
+  # grants <function>:* (OnlyQualifiedInterceptors), which covers the aliases, so a code roll needs no role update.
+  actions:
+    functions: [lambda:InvokeFunction]
+  resources:
+    functions: ['{output:gateway_interceptors.RequestInterceptorArn}', '{output:gateway_interceptors.ResponseInterceptorArn}']
+- id: gateway.policy-guardrail-checks
+  role: shared-gateway-execution-role.GatewayExecutionRole
+  doc: https://docs.aws.amazon.com/bedrock-agentcore/latest/devguide/policy-guardrails-in-policies.html
+  sections:
+  - Before you begin / Permissions
+  verified: '2026-11-14'
+  # DR18: a policy with a guardrail condition makes the engine call the guardrail checks with forward access session
+  # credentials of the Gateway execution role. Documented only (no resources): the action has no resource type.
+  actions:
+    guardrail: [bedrock:InvokeGuardrailChecks]

@@ -1,0 +1,39 @@
+# GatewayOperatorRole grants (gateway-operator-flow.yaml, T10.13), rendered by tools/iam_render.py when host.py plans
+# the stack. The Gateway operator flow's execution role: GetGateway and UpdateGateway on the account's Gateways. The
+# np boundary (np-live-check-role.yaml) keeps the shared Gateway out of reach and names this role and the deploy role
+# as the only UpdateGateway callers. UpdateGateway sends the Gateway's own role back unchanged, so
+# the flow passes only that role, only to AgentCore.
+role: gateway-operator-flow.GatewayOperatorRole
+policies:
+  GatewayOperatorFlow:
+    - Sid: TaskSteps
+      Requirement: aigp.control.gateway-operator-flow.flow
+      Action: lambda:InvokeFunction
+      Resource: !GetAtt GatewayOperatorTaskFunction.Arn
+    - Sid: GatewayReadAndUpdate
+      Requirement: aigp.control.gateway-operator-flow.flow
+      Action: [bedrock-agentcore:GetGateway, bedrock-agentcore:UpdateGateway]
+      Resource: !Sub "arn:${AWS::Partition}:bedrock-agentcore:${AWS::Region}:${AWS::AccountId}:gateway/*"
+    - Sid: PassOnlyTheGatewayRole
+      Requirement: harness.iam.inspect-and-pass
+      Action: iam:PassRole
+      Resource: !Ref GatewayExecutionRoleArn
+      Condition:
+        StringEquals:
+          iam:PassedToService: bedrock-agentcore.amazonaws.com
+    - Sid: FlowLogDelivery
+      Requirement: aigp.control.gateway-operator-flow.flow
+      Action:
+        - logs:CreateLogDelivery
+        - logs:GetLogDelivery
+        - logs:UpdateLogDelivery
+        - logs:DeleteLogDelivery
+        - logs:ListLogDeliveries
+        - logs:PutResourcePolicy
+        - logs:DescribeResourcePolicies
+        - logs:DescribeLogGroups
+      Resource: "*"
+    - Sid: Tracing
+      Requirement: harness.observability.emit
+      Action: [xray:PutTraceSegments, xray:PutTelemetryRecords]
+      Resource: "*"

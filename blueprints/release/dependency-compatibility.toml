@@ -1,0 +1,19 @@
+schema_version = "1"
+harness_release = "1.0.0"
+python_requires = ">=3.12"
+
+[pins]
+pydantic = "2.13.5"
+bedrock_agentcore = "1.24.0"
+
+[ownership]
+pydantic = "shared-contract-models"
+bedrock_agentcore = "agentcore-runtime-adapters"
+
+[consumer_policy]
+mode = "exact-match"
+upgrade_order = [
+  "harness",
+  "consumer-lock",
+  "consumer-runtime-certification",
+]

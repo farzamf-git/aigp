@@ -1,0 +1,14 @@
+# KMS access matrix (plan F1.1): the hook-up task role's identity-policy row on the passed-in platform key
+# (hookup-flow.yaml PlatformEncryptionKeyArn, the platform key console.ConsoleKey in np since T9.9), which encrypts its HookupTable. Same key as
+# platform-encryption.yaml, kept apart because that file mirrors only the Gateway execution role.
+key: PlatformEncryptionKey
+template: apps/console/infra/templates/hookup-flow.yaml
+parameter: PlatformEncryptionKeyArn
+rows:
+  - principal: TaskRole
+    role_sid: TableKey
+    path_kind: iam-policy-via-service TaskRole HookupTask (hookup-flow.yaml Sid TableKey), the HookupTable reads and writes
+    operations: [kms:Decrypt, kms:GenerateDataKey]
+    conditions:
+      StringEquals: {"kms:ViaService": {"Fn::Sub": "dynamodb.${AWS::Region}.${AWS::URLSuffix}"}}
+    evidence: "https://docs.aws.amazon.com/amazondynamodb/latest/developerguide/encryption.usagenotes.html; pending live check (np hook-up roll, CloudTrail Decrypt invokedBy dynamodb, table aigp-np-hookup-HookupTable-*)"

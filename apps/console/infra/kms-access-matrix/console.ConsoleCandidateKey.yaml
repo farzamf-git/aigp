@@ -1,0 +1,30 @@
+template: console.yaml
+key: ConsoleCandidateKey
+rows:
+  - principal: {AWS: {"Fn::Sub": "arn:${AWS::Partition}:iam::${AWS::AccountId}:root"}}
+    path_kind: account-identity-policies
+    operations: ["kms:*"]
+    evidence: https://docs.aws.amazon.com/kms/latest/developerguide/key-policy-default.html
+  # EXE-1: the Console prepare route verifies the inline hook-up kit envelope (kit_verifier, KmsSignatureVerifier).
+  - principal: ConsoleApiRole
+    role_sid: VerifyHookupKits
+    path_kind: iam-policy ConsoleApiRole HookupFlowConsole (console.yaml, condition HasHookupFlow)
+    operations: ["kms:Verify"]
+    evidence: "pending live check (np POST /v1/execute/hookups, CloudTrail Verify by the Console API role)"
+  # EXE-1: the hook-up task verifies the kit signature before it deploys (hookup-flow.yaml KitKeyArn).
+  - principal: TaskRole
+    role_sid: VerifyKitSignature
+    path_kind: iam-policy TaskRole HookupTask (hookup-flow.yaml)
+    operations: ["kms:Verify"]
+    evidence: "pending live check (np hook-up roll, CloudTrail Verify by the hook-up task role)"
+  # KMS-1: the worker signs and verifies candidates (identity policy ReferenceWorker).
+  - principal: ConsoleWorkerRole
+    path_kind: iam-policy ConsoleWorkerRole ReferenceWorker (console.yaml)
+    operations: ["kms:Sign", "kms:Verify"]
+    evidence: "pending live check (np candidate sign, CloudTrail Sign/Verify by the Console worker role)"
+  # KMS-4: the live-check role creates and administers the aigp-np-console keys (np-live-check-role.yaml Sids
+  # NpConsoleKeys, NpConsoleKeyCreation), bound by the tags host.py puts on the stack (references/parameters.yaml tags).
+  - principal: LiveCheckRole
+    path_kind: iam-policy LiveCheckRole aigp-np-live-check (Sids NpConsoleKeys, NpConsoleKeyCreation; tag-bound aigp:environment=np and aigp:capability=console)
+    operations: [kms:CreateKey, kms:CreateAlias, kms:CreateGrant, kms:Decrypt, kms:DeleteAlias, kms:DescribeKey, kms:DisableKey, kms:DisableKeyRotation, kms:EnableKey, kms:EnableKeyRotation, kms:Encrypt, kms:GenerateDataKey, kms:GenerateDataKeyWithoutPlaintext, kms:GetKeyPolicy, kms:GetKeyRotationStatus, kms:GetPublicKey, kms:ListGrants, kms:ListResourceTags, kms:PutKeyPolicy, kms:ReEncryptFrom, kms:ReEncryptTo, kms:RetireGrant, kms:RevokeGrant, kms:ScheduleKeyDeletion, kms:Sign, kms:TagResource, kms:UntagResource, kms:UpdateAlias, kms:UpdateKeyDescription, kms:Verify]
+    evidence: "IAM-2 action list (iam-catalog/live-check-actions.yaml); pending live check (np console create, update and down, CloudTrail by aigp-np-live-check)"

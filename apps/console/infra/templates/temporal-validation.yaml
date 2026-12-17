@@ -1,0 +1,159 @@
+AWSTemplateFormatVersion: "2010-09-09"
+Description: Isolated AIGP nonproduction Temporal validation; encrypted public mTLS only after local negative probes.
+Parameters:
+  VpcId:
+    Type: AWS::EC2::VPC::Id
+  SubnetId:
+    Type: AWS::EC2::Subnet::Id
+  AmiId:
+    Type: AWS::EC2::Image::Id
+  ValidationId:
+    Type: String
+    AllowedPattern: "^[a-f0-9]{32}$"
+  BundleUrl:
+    Type: String
+    NoEcho: true
+    AllowedPattern: "^https://[A-Za-z0-9.-]+\\.s3\\.us-west-2\\.amazonaws\\.com/approved-validation/temporal/.*$"
+  BundleSha256:
+    Type: String
+    AllowedPattern: "^[a-f0-9]{64}$"
+  OwnedSecretArns:
+    Type: CommaDelimitedList
+  ExposeIngress:
+    Type: String
+    Default: "false"
+    AllowedValues: ["false", "true"]
+Conditions:
+  OpenValidatedTls: !Equals [!Ref ExposeIngress, "true"]
+Resources:
+  ValidationSecurityGroup:
+    Type: AWS::EC2::SecurityGroup
+    Properties:
+      GroupDescription: Validation TLS edge; initial ingress closed, no plaintext or SSH.
+      VpcId: !Ref VpcId
+      SecurityGroupEgress:
+        - IpProtocol: tcp
+          FromPort: 443
+          ToPort: 443
+          CidrIp: 0.0.0.0/0
+        - IpProtocol: udp
+          FromPort: 53
+          ToPort: 53
+          CidrIp: 172.31.0.2/32
+        - IpProtocol: tcp
+          FromPort: 53
+          ToPort: 53
+          CidrIp: 172.31.0.2/32
+      Tags:
+        - Key: aigp:validation-id
+          Value: !Ref ValidationId
+        - Key: aigp:purpose
+          Value: temporal-native-validation
+  ValidatedTlsIngress:
+    Type: AWS::EC2::SecurityGroupIngress
+    Condition: OpenValidatedTls
+    Properties:
+      Description: Public gRPC with mandatory mTLS and per-namespace method authority.
+      GroupId: !Ref ValidationSecurityGroup
+      IpProtocol: tcp
+      FromPort: 443
+      ToPort: 443
+      CidrIp: 0.0.0.0/0
+  ValidationRole:
+    Type: AWS::IAM::Role
+    Properties:
+      AssumeRolePolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Effect: Allow
+            Principal:
+              Service: ec2.amazonaws.com
+            Action: sts:AssumeRole
+      ManagedPolicyArns:
+        - !Sub "arn:${AWS::Partition}:iam::aws:policy/AmazonSSMManagedInstanceCore"
+      Policies:
+        - PolicyName: ExactOwnedValidationMaterial
+          PolicyDocument:
+            Version: "2012-10-17"
+            Statement:
+              - Effect: Allow
+                Action: secretsmanager:GetSecretValue
+                Resource: !Ref OwnedSecretArns
+      Tags:
+        - Key: aigp:validation-id
+          Value: !Ref ValidationId
+  ValidationInstanceProfile:
+    Type: AWS::IAM::InstanceProfile
+    Properties:
+      Roles: [!Ref ValidationRole]
+  ValidationInstance:
+    Type: AWS::EC2::Instance
+    DeletionPolicy: Delete
+    UpdateReplacePolicy: Delete
+    Properties:
+      ImageId: !Ref AmiId
+      InstanceType: t3.medium
+      IamInstanceProfile: !Ref ValidationInstanceProfile
+      MetadataOptions:
+        HttpTokens: required
+        HttpEndpoint: enabled
+        HttpPutResponseHopLimit: 1
+      BlockDeviceMappings:
+        - DeviceName: /dev/xvda
+          Ebs:
+            VolumeType: gp3
+            VolumeSize: 20
+            Encrypted: true
+            DeleteOnTermination: true
+      NetworkInterfaces:
+        - DeviceIndex: "0"
+          AssociatePublicIpAddress: true
+          SubnetId: !Ref SubnetId
+          GroupSet: [!Ref ValidationSecurityGroup]
+      Tags:
+        - Key: Name
+          Value: !Sub "${AWS::StackName}-temporal-validation"
+        - Key: aigp:validation-id
+          Value: !Ref ValidationId
+        - Key: aigp:purpose
+          Value: temporal-native-validation
+        - Key: aigp:production-ready
+          Value: "false"
+      UserData:
+        Fn::Base64: !Sub |
+          #!/bin/bash
+          set -eu
+          umask 077
+          dnf install -y python3.11
+          mkdir -p /opt/aigp-temporal-validation /var/lib/aigp-temporal-validation
+          python3.11 - <<'PY'
+          import hashlib,io,tarfile,urllib.request
+          from pathlib import Path
+          root=Path("/opt/aigp-temporal-validation")
+          try:
+              raw=urllib.request.urlopen("${BundleUrl}",timeout=60).read(104857601)
+              if len(raw)>104857600 or hashlib.sha256(raw).hexdigest()!="${BundleSha256}":
+                  raise ValueError("digest")
+              with tarfile.open(fileobj=io.BytesIO(raw),mode="r:gz") as archive:
+                  for member in archive.getmembers():
+                      target=root/member.name
+                      if member.issym() or member.islnk() or not target.resolve().is_relative_to(root):
+                          raise ValueError("path")
+                  archive.extractall(root,filter="data")
+          except Exception:
+              raise SystemExit("Pinned validation bundle unavailable; ingress remains closed")
+          PY
+          PYTHONPATH=/opt/aigp-temporal-validation/python python3.11 /opt/aigp-temporal-validation/setup.py
+Outputs:
+  InstanceId:
+    Value: !Ref ValidationInstance
+  PublicDnsName:
+    Value: !GetAtt ValidationInstance.PublicDnsName
+  SecurityGroupId:
+    Value: !Ref ValidationSecurityGroup
+  ValidationId:
+    Value: !Ref ValidationId
+  BundleSha256:
+    Value: !Ref BundleSha256
+  Coverage:
+    Value: nonproduction-sqlite-temporal-native-validation-only

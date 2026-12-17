@@ -1,0 +1,1 @@
+"""Console provider adapters."""

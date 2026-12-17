@@ -1,0 +1,10 @@
+# AWS::Lambda::Permission: deploy-time permissions (registry handlers + overlay), IAM module (README.md).
+type: AWS::Lambda::Permission
+doc: https://docs.aws.amazon.com/AWSCloudFormation/latest/TemplateReference/aws-resource-lambda-permission.html
+registry: {schema_sha256: a62f0a334ca9b4bcc4d11cadae20566c48d18ba7f483d7920fb4a89c4c2f7563, time_created: '2020-02-13T16:05:17.189000+00:00',
+  fetched: '2026-11-11'}
+deploy:
+  create: ['lambda:AddPermission']
+  read: ['lambda:GetPolicy']
+  delete: ['lambda:RemovePermission']
+  list: ['lambda:GetPolicy']

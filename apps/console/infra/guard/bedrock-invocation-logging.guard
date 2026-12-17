@@ -1,0 +1,22 @@
+# Bedrock invocation logging (Track D): one bounded role Bedrock assumes, writing only its log stream.
+let roles = Resources.*[ Type == 'AWS::IAM::Role' ]
+let groups = Resources.*[ Type == 'AWS::Logs::LogGroup' ]
+
+rule the_logging_role_is_bounded_and_write_only {
+    %roles !empty
+    %roles[*] {
+        Properties.PermissionsBoundary.Ref == 'PermissionsBoundaryArn'
+        Properties.AssumeRolePolicyDocument.Statement[*].Principal.Service == 'bedrock.amazonaws.com'
+        Properties.AssumeRolePolicyDocument.Statement[*].Condition.StringEquals."aws:SourceAccount".Ref == 'AWS::AccountId'
+        Properties.AssumeRolePolicyDocument.Statement[*].Condition.ArnLike."aws:SourceArn" exists
+        Properties.Policies[*].PolicyDocument.Statement[*].Action[*] in ['logs:CreateLogStream', 'logs:PutLogEvents']
+    }
+}
+
+rule the_log_group_is_encrypted_and_expires {
+    %groups !empty
+    %groups[*] {
+        Properties.KmsKeyId.Ref == 'PlatformEncryptionKeyArn'
+        Properties.RetentionInDays.Ref == 'LogRetentionDays'
+    }
+}

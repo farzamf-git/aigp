@@ -1,0 +1,3 @@
+# AWS::S3Vectors::Index: resource requirements, non-IAM facts only (tools/resource_requirements.py, README.md).
+type: AWS::S3Vectors::Index
+key_property: VectorBucketName (the vector bucket's key)

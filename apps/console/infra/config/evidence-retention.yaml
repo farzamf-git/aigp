@@ -1,0 +1,49 @@
+# Evidence retention (Ticket 0, 17 Nov): what AIGP keeps, for how long, and who owns the duration.
+# One rule per evidence kind. `owner` points at the file that already holds the duration (never copied here);
+# `days` is set here only where no other owner exists (this file is then the owner). Clean-up (manual or scripted)
+# deletes only what a rule lets go, never anything a rule keeps, and never the retained-by-design stacks
+# (stack-tiers.toml "permanent"), aigp-shared-gateway or the shared Cognito pool.
+# Gate: tests/unit/test_evidence_retention.py (every owner path exists; every rule has exactly one of owner / days).
+version: "1"
+
+rules:
+  - kind: cloudtrail
+    what: CloudTrail management and AgentCore data events (stack aigp-np-agentcore-data-events)
+    owner: apps/console/infra/templates/agentcore-data-events.yaml
+    keep: never deleted by AIGP clean-up; the trail bucket is retained with its stack
+  - kind: audit-archive
+    what: Object Lock audit archive (approvals, activation and promotion records)
+    owner: apps/console/infra/templates/audit-archive.yaml
+    keep: the hub bundle's keys_storage.retention_days, Object Lock GOVERNANCE in np, COMPLIANCE in production
+  - kind: log-groups
+    what: Console, Gateway interceptor and kit Lambda log groups
+    owner: production/hardening.toml
+    keep: LogRetentionDays per profile; a log group whose stack is gone is deleted after the same period
+  - kind: hub-heads
+    what: Recorded hub catalog versions (np-hub-v*.json) and their signed control-bundle heads
+    owner: apps/console/infra/config/value-owners.yaml
+    keep: every recorded version in git (immutable signed records); the active head is the highest version
+  - kind: control-bundle-objects
+    what: S3 object versions of control bundles and deploy artifacts (pinned by VersionId and SHA-256)
+    days: 90
+    keep: every version pinned by an active head, a receipt or a register record; other noncurrent versions after 90 days
+  - kind: receipts
+    what: Hook-up, bootstrap, acceptance (np-accept), promotion and binding read-back (ConsoleStateTable binding_receipts) receipts in S3 or DynamoDB
+    days: 365
+    keep: receipts referenced by the register or a plan document always; others for 365 days
+  - kind: approvals-and-drafts
+    what: Approval records, Agent Registry record approvals, control drafts
+    days: 90
+    keep: approved records while referenced; open drafts with no activity and rejected drafts for 90 days
+  - kind: lambda-versions
+    what: Published versions of AIGP Lambda functions
+    days: 30
+    keep: every version an alias or a Gateway interceptor references, plus the newest 3; others after 30 days
+  - kind: register-history
+    what: The live-state register (build/live/np/live-state.json and its lock) and stack-step receipts
+    owner: apps/console/infra/tools/live_state.py
+    keep: the current register always (local state, not in git); superseded local copies are deleted
+  - kind: local-build-copies
+    what: build/console.prev-*, build/packaging.prev-*, superseded probe-kit-* and np-accept run folders
+    days: 1
+    keep: the current build/console and probe-kit folders and folders a plan document names; others after 1 day

@@ -1,0 +1,101 @@
+{
+  "schema_version": "1",
+  "capability": "ci",
+  "owner": "aigp-agentic-harness-delivery",
+  "catalog_ref": "ci",
+  "fingerprint_paths": [
+    "blueprints/delivery/ci/**",
+    "sdk/delivery/src/agentic_harness_delivery/ci/**"
+  ],
+  "probes": [
+    {
+      "probe_id": "ci.contracts",
+      "title": "CI evidence, profile, and release-candidate contracts",
+      "owner": "aigp-agentic-harness-delivery",
+      "phase": "contracts",
+      "runner_kind": "adapter",
+      "runner_ref": "blueprints.delivery.ci.certification.adapters:contracts"
+    },
+    {
+      "probe_id": "ci.architecture",
+      "title": "CI ownership and dependency-direction architecture",
+      "owner": "aigp-agentic-harness-delivery",
+      "phase": "architecture",
+      "dependencies": [
+        "ci.contracts"
+      ],
+      "runner_kind": "adapter",
+      "runner_ref": "blueprints.delivery.ci.certification.adapters:architecture"
+    },
+    {
+      "probe_id": "ci.local",
+      "title": "CI profiles, evidence, and release-candidate gates",
+      "owner": "aigp-agentic-harness-delivery",
+      "phase": "local",
+      "dependencies": [
+        "ci.architecture"
+      ],
+      "runner_kind": "adapter",
+      "runner_ref": "blueprints.delivery.ci.certification.adapters:local"
+    },
+    {
+      "probe_id": "ci.supply-chain",
+      "title": "CI supply-chain and immutable artifact standards",
+      "owner": "aigp-agentic-harness-delivery",
+      "phase": "local",
+      "dependencies": [
+        "ci.architecture"
+      ],
+      "runner_kind": "adapter",
+      "runner_ref": "blueprints.delivery.ci.certification.adapters:supply_chain"
+    },
+    {
+      "probe_id": "ci.evaluation.edge",
+      "title": "CI consumes normalized Evaluation evidence",
+      "owner": "aigp-agentic-harness-delivery",
+      "phase": "local",
+      "dependencies": [
+        "ci.local"
+      ],
+      "runner_kind": "adapter",
+      "runner_ref": "blueprints.delivery.ci.certification.adapters:integration_evaluation"
+    },
+    {
+      "probe_id": "ci.observability.edge",
+      "title": "CI projects privacy-safe release evidence",
+      "owner": "aigp-agentic-harness-delivery",
+      "phase": "local",
+      "dependencies": [
+        "ci.local"
+      ],
+      "runner_kind": "adapter",
+      "runner_ref": "blueprints.delivery.ci.certification.adapters:integration_observability"
+    }
+  ],
+  "integration_edges": [
+    {
+      "edge_id": "ci.evaluation.release-gate",
+      "provider": "evaluation",
+      "consumer": "ci",
+      "contract": "agentic.evaluation.release-evidence@v1",
+      "probe_id": "ci.evaluation.edge",
+      "required": true
+    },
+    {
+      "edge_id": "ci.observability.release-evidence",
+      "provider": "observability",
+      "consumer": "ci",
+      "contract": "agentic.observability.release-evidence@v1",
+      "probe_id": "ci.observability.edge",
+      "required": true
+    }
+  ],
+  "provider_live_requirements": [
+    {
+      "requirement_id": "provider-live.ci",
+      "evidence_contract": "agentic.testing.provider-live-evidence@v1",
+      "description": "The adopting workload must prove ci behavior against its selected live provider through content-bound certification evidence.",
+      "required": true
+    }
+  ]
+}

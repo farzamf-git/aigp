@@ -1,0 +1,11 @@
+# AWS::ApiGatewayV2::Stage: deploy-time permissions (registry handlers + overlay), IAM module (README.md).
+type: AWS::ApiGatewayV2::Stage
+doc: https://docs.aws.amazon.com/AWSCloudFormation/latest/TemplateReference/aws-resource-apigatewayv2-stage.html
+registry: {schema_sha256: cb5bafea25d10392218eca7194fe502f9df41117c1524d3df2bba039548a8ea1, time_created: '2025-10-28T18:08:38.131000+00:00',
+  fetched: '2026-11-11'}
+deploy:
+  create: ['apigateway:POST', 'apigateway:TagResource']
+  read: ['apigateway:GET']
+  update: ['apigateway:DELETE', 'apigateway:PATCH', 'apigateway:POST', 'apigateway:TagResource', 'apigateway:UntagResource']
+  delete: ['apigateway:DELETE']
+  list: ['apigateway:GET']

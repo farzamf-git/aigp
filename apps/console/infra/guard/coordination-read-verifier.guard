@@ -1,0 +1,102 @@
+# Hardening values are parameters: the defaults must stay production and resources must reference them.
+let functions = Resources.*[ Type == 'AWS::Lambda::Function' ]
+let versions = Resources.*[ Type == 'AWS::Lambda::Version' ]
+let permissions = Resources.*[ Type == 'AWS::Lambda::Permission' ]
+let roles = Resources.*[ Type == 'AWS::IAM::Role' ]
+let logs = Resources.*[ Type == 'AWS::Logs::LogGroup' ]
+let function_count = count(%functions)
+let version_count = count(%versions)
+let permission_count = count(%permissions)
+let role_count = count(%roles)
+let log_count = count(%logs)
+let resource_count = count(Resources.*)
+let environment_variable_count = count(Resources.VerifierFunction.Properties.Environment.Variables.*)
+
+rule isolated_bounded_verifier {
+    %function_count == 1
+    %environment_variable_count == 7  # the 6 native-read inputs and AIGP_CONSOLE_AUTH_MODE oidc (S4)
+    %functions !empty
+    %functions.Properties.Runtime == 'python3.12'
+    %functions.Properties.Architectures == ['arm64']
+    %functions.Properties.Handler == 'aigp_console_api.providers.aws.coordination_read_verifier.lambda_handler'
+    %functions.Properties.Timeout == 15
+    %functions.Properties.MemorySize == 256
+    %functions.Properties.ReservedConcurrentExecutions == 2
+    %functions.Properties.Code.S3ObjectVersion.Ref == 'CodeObjectVersion'
+    %functions.Properties.VpcConfig !exists
+    %functions.Properties.Layers !exists
+    %functions.Properties.Environment.Variables.AIGP_NATIVE_READ_ACCOUNT_ID.Ref == 'AWS::AccountId'
+    %functions.Properties.Environment.Variables.AIGP_NATIVE_READ_REGION.Ref == 'AWS::Region'
+    %functions.Properties.Environment.Variables.AIGP_NATIVE_READ_INVENTORY_VERSION.Ref == 'InventoryObjectVersion'
+    %functions.Properties.Environment.Variables.AIGP_NATIVE_READ_INVENTORY_SHA256.Ref == 'InventorySha256'
+    %functions.Properties.LoggingConfig.LogGroup.Ref == 'VerifierLog'
+    %functions.Properties.LoggingConfig.ApplicationLogLevel == 'WARN'
+    %functions.Properties.LoggingConfig.SystemLogLevel == 'WARN'
+}
+
+rule immutable_qualified_version {
+    %version_count == 1
+    %permission_count == 1
+    %versions !empty
+    %versions.Properties.CodeSha256.Ref == 'CodeSha256'
+    %versions.DeletionPolicy == 'Retain'
+    %versions.UpdateReplacePolicy == 'Retain'
+    %permissions !empty
+    %permissions.Properties.Action == 'lambda:InvokeFunction'
+    %permissions.Properties.FunctionName.Ref == 'VerifierVersion'
+    %permissions.Properties.Principal.'Fn::Sub' == 'arn:${AWS::Partition}:iam::${AWS::AccountId}:role/${ConsoleApiRoleName}'
+    %permissions.Properties.PrincipalOrgID !exists
+}
+
+rule exact_read_only_role {
+    %role_count == 1
+    %roles !empty
+    %roles.Properties.ManagedPolicyArns !exists
+    Resources.VerifierRole.Properties.AssumeRolePolicyDocument.Statement[0].Principal.Service == 'lambda.amazonaws.com'
+    Resources.VerifierRole.Properties.AssumeRolePolicyDocument.Statement[0].Action == 'sts:AssumeRole'
+    Resources.VerifierRole.Properties.AssumeRolePolicyDocument.Statement[1] !exists
+    Resources.VerifierRole.Properties.Policies[0].PolicyDocument.Statement[0].Action == 'cognito-idp:DescribeUserPoolClient'
+    Resources.VerifierRole.Properties.Policies[0].PolicyDocument.Statement[0].Resource.'Fn::Sub' == 'arn:${AWS::Partition}:cognito-idp:${AWS::Region}:${AWS::AccountId}:userpool/${CognitoUserPoolId}'
+    Resources.VerifierRole.Properties.Policies[0].PolicyDocument.Statement[1].Action == 's3:GetObjectVersion'
+    Resources.VerifierRole.Properties.Policies[0].PolicyDocument.Statement[1].Resource.'Fn::Sub' == 'arn:${AWS::Partition}:s3:::${InventoryBucket}/${InventoryKey}'
+    Resources.VerifierRole.Properties.Policies[0].PolicyDocument.Statement[1].Condition.StringEquals.'s3:VersionId'.Ref == 'InventoryObjectVersion'
+    Resources.VerifierRole.Properties.Policies[0].PolicyDocument.Statement[1].Condition.StringEquals.'s3:ResourceAccount'.Ref == 'AWS::AccountId'
+    Resources.VerifierRole.Properties.Policies[0].PolicyDocument.Statement[2].Action == 'kms:Decrypt'
+    Resources.VerifierRole.Properties.Policies[0].PolicyDocument.Statement[2].Resource.'Fn::Sub' == 'arn:${AWS::Partition}:kms:${AWS::Region}:${AWS::AccountId}:key/${PlatformEncryptionKeyId}'
+    Resources.VerifierRole.Properties.Policies[0].PolicyDocument.Statement[2].Condition.StringEquals.'kms:CallerAccount'.Ref == 'AWS::AccountId'
+    Resources.VerifierRole.Properties.Policies[0].PolicyDocument.Statement[2].Condition.StringEquals.'kms:ViaService'.'Fn::Sub' == 's3.${AWS::Region}.${AWS::URLSuffix}'
+    Resources.VerifierRole.Properties.Policies[0].PolicyDocument.Statement[2].Condition.StringEquals.'kms:EncryptionContext:aws:s3:arn'.'Fn::If'[0] == 'InventoryUsesBucketKey'
+    Resources.VerifierRole.Properties.Policies[0].PolicyDocument.Statement[2].Condition.StringEquals.'kms:EncryptionContext:aws:s3:arn'.'Fn::If'[1].'Fn::Sub' == 'arn:${AWS::Partition}:s3:::${InventoryBucket}'
+    Resources.VerifierRole.Properties.Policies[0].PolicyDocument.Statement[2].Condition.StringEquals.'kms:EncryptionContext:aws:s3:arn'.'Fn::If'[2].'Fn::Sub' == 'arn:${AWS::Partition}:s3:::${InventoryBucket}/${InventoryKey}'
+    Resources.VerifierRole.Properties.Policies[0].PolicyDocument.Statement[3].Action == ['logs:CreateLogStream', 'logs:PutLogEvents']
+    Resources.VerifierRole.Properties.Policies[0].PolicyDocument.Statement[3].Resource.'Fn::GetAtt' == ['VerifierLog', 'Arn']
+    Resources.VerifierRole.Properties.Policies[0].PolicyDocument.Statement[4] !exists
+    Resources.VerifierRole.Properties.Policies[1] !exists
+}
+
+rule retained_owned_encrypted_logs {
+    %log_count == 1
+    %logs !empty
+    %logs.DeletionPolicy.Ref == 'NamedDataDeletionPolicy'
+    %logs.UpdateReplacePolicy.Ref == 'DataDeletionPolicy'
+    %logs.Properties.RetentionInDays.Ref == 'LogRetentionDays'
+    Parameters.DataDeletionPolicy.Default == 'Retain'
+    Parameters.LogRetentionDays.Default == 30
+    %logs.Properties.LogGroupName.'Fn::Sub' == '/aigp/console/${AWS::StackName}/read-verifier'
+    %logs.Properties.KmsKeyId.'Fn::Sub' == 'arn:${AWS::Partition}:kms:${AWS::Region}:${AWS::AccountId}:key/${PlatformEncryptionKeyId}'
+}
+
+rule no_public_or_consumer_resources {
+    Resources.*[ Type == 'AWS::Lambda::Url' ] empty
+    Resources.*[ Type == 'AWS::ApiGatewayV2::Api' ] empty
+    Resources.*[ Type == 'AWS::Cognito::UserPool' ] empty
+    Resources.*[ Type == 'AWS::Cognito::UserPoolClient' ] empty
+    Resources.*[ Type == 'AWS::KMS::Key' ] empty
+    Resources.*[ Type == 'AWS::KMS::Alias' ] empty
+    Resources.*[ Type == 'AWS::DynamoDB::Table' ] empty
+    %resource_count == 5
+    Rules.FencedDeployment.Assertions[0].Assert.'Fn::Equals'[0].Ref == 'ExpectedAccountId'
+    Rules.FencedDeployment.Assertions[0].Assert.'Fn::Equals'[1].Ref == 'AWS::AccountId'
+    Rules.FencedDeployment.Assertions[1].Assert.'Fn::Equals'[0].Ref == 'ExpectedRegion'
+    Rules.FencedDeployment.Assertions[1].Assert.'Fn::Equals'[1].Ref == 'AWS::Region'
+}

@@ -1,0 +1,25 @@
+# AWS::EC2::Instance: deploy-time permissions (registry handlers + overlay), IAM module (README.md).
+type: AWS::EC2::Instance
+doc: https://docs.aws.amazon.com/AWSCloudFormation/latest/TemplateReference/aws-resource-ec2-instance.html
+registry: {schema_sha256: e19ffb5ba229e4410c5e23238956df0659df15e1b3fe0fd060f0962b93e9a15a, time_created: '2023-06-12T20:08:21.890000+00:00',
+  fetched: '2026-11-11'}
+deploy:
+  create: ['ec2:AssociateIamInstanceProfile', 'ec2:AttachVolume', 'ec2:CreateTags', 'ec2:DescribeIamInstanceProfileAssociations',
+    'ec2:DescribeInstanceAttribute', 'ec2:DescribeInstanceCreditSpecifications', 'ec2:DescribeInstances', 'ec2:DescribeKeyPairs',
+    'ec2:DescribeLaunchTemplateVersions', 'ec2:DescribeLaunchTemplates', 'ec2:DescribeNetworkInterfaces', 'ec2:DescribeSecurityGroups',
+    'ec2:DescribeSubnets', 'ec2:DescribeVolumes', 'ec2:DescribeVpcs', 'ec2:DetachVolume', 'ec2:DisassociateIamInstanceProfile',
+    'ec2:ModifyInstanceAttribute', 'ec2:ModifyInstanceCreditSpecification', 'ec2:ModifyInstancePlacement', 'ec2:ModifyPrivateDnsNameOptions',
+    'ec2:MonitorInstances', 'ec2:ReplaceIamInstanceProfileAssociation', 'ec2:RunInstances', 'ec2:StartInstances', 'iam:PassRole',
+    'ssm:CreateAssociation', 'ssm:DescribeAssociation', 'ssm:ListAssociations']
+  read: ['ec2:DescribeInstanceAttribute', 'ec2:DescribeInstanceCreditSpecifications', 'ec2:DescribeInstances', 'ec2:DescribeLaunchTemplates',
+    'ec2:DescribeNetworkInterfaces', 'ec2:DescribeVolumes', 'ssm:DescribeAssociation', 'ssm:ListAssociations']
+  update: ['ec2:AssociateIamInstanceProfile', 'ec2:AttachVolume', 'ec2:CreateTags', 'ec2:DeleteTags', 'ec2:DescribeIamInstanceProfileAssociations',
+    'ec2:DescribeInstanceAttribute', 'ec2:DescribeInstanceCreditSpecifications', 'ec2:DescribeInstances', 'ec2:DescribeKeyPairs',
+    'ec2:DescribeLaunchTemplates', 'ec2:DescribeNetworkInterfaces', 'ec2:DescribeSecurityGroups', 'ec2:DescribeSubnets', 'ec2:DescribeVpcs',
+    'ec2:DetachVolume', 'ec2:DisassociateIamInstanceProfile', 'ec2:ModifyInstanceAttribute', 'ec2:ModifyInstanceCreditSpecification',
+    'ec2:ModifyInstanceMaintenanceOptions', 'ec2:ModifyInstanceMetadataOptions', 'ec2:ModifyInstancePlacement', 'ec2:ModifyPrivateDnsNameOptions',
+    'ec2:MonitorInstances', 'ec2:ReplaceIamInstanceProfileAssociation', 'ec2:StartInstances', 'ec2:StopInstances', 'ec2:UnmonitorInstances',
+    'ssm:CreateAssociation', 'ssm:DeleteAssociation', 'ssm:DescribeAssociation', 'ssm:ListAssociations']
+  delete: ['ec2:DescribeInstanceAttribute', 'ec2:DescribeInstanceCreditSpecifications', 'ec2:DescribeInstances', 'ec2:DescribeLaunchTemplates',
+    'ec2:DescribeNetworkInterfaces', 'ec2:DescribeVolumes', 'ec2:TerminateInstances', 'ssm:DescribeAssociation', 'ssm:ListAssociations']
+  list: ['ec2:DescribeInstances']

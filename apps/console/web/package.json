@@ -1,0 +1,39 @@
+{
+  "name": "@aigp/console-web",
+  "private": true,
+  "version": "0.4.0",
+  "license": "Apache-2.0",
+  "type": "module",
+  "scripts": {
+    "dev": "vite --config vite.config.ts",
+    "prebuild": "npm run licenses:check",
+    "build": "tsc -b && vite build --config vite.config.ts",
+    "licenses:generate": "node scripts/collect-third-party-licenses.mjs --write",
+    "licenses:check": "node scripts/collect-third-party-licenses.mjs --check",
+    "test:licenses": "node --test scripts/collect-third-party-licenses.test.mjs",
+    "test": "npm run test:licenses && vitest run --config vite.config.ts",
+    "test:e2e": "playwright test",
+    "test:hosted": "playwright test --config playwright.hosted.config.ts"
+  },
+  "dependencies": {
+    "@cloudscape-design/components": "3.0.1401",
+    "@cloudscape-design/global-styles": "1.0.71",
+    "@tanstack/react-query": "5.104.2",
+    "@xyflow/react": "12.12.0",
+    "oidc-client-ts": "3.5.0",
+    "react": "19.3.0",
+    "react-dom": "19.3.0",
+    "react-router-dom": "7.18.4"
+  },
+  "devDependencies": {
+    "@axe-core/playwright": "4.14.0",
+    "@playwright/test": "1.64.0",
+    "@types/node": "26.6.5",
+    "@types/react": "19.2.2",
+    "@types/react-dom": "19.2.2",
+    "@vitejs/plugin-react": "6.1.2",
+    "typescript": "7.0.2",
+    "vite": "8.3.4",
+    "vitest": "5.0.4"
+  }
+}

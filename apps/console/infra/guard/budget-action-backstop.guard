@@ -1,0 +1,31 @@
+# CTL-7 Budget Action backstop: a human approves every run, and the policy it applies is the deny.
+let actions = Resources.*[ Type == 'AWS::Budgets::BudgetsAction' ]
+let roles = Resources.*[ Type == 'AWS::IAM::Role' ]
+
+rule budget_actions_need_manual_approval {
+    %actions !empty
+    %actions[*] {
+        Properties.ApprovalModel == 'MANUAL'
+        Properties.ActionType == 'APPLY_IAM_POLICY'
+        Properties.Definition.IamActionDefinition.PolicyArn.Ref == 'InvokeDenyPolicy'
+    }
+}
+
+rule the_applied_policy_denies_model_and_agentcore_invoke {
+    Resources.InvokeDenyPolicy.Properties.PolicyDocument.Statement[*] {
+        Effect == 'Deny'
+        Resource == '*'
+    }
+    some Resources.InvokeDenyPolicy.Properties.PolicyDocument.Statement[*].Action[*] == 'bedrock:InvokeModel*'
+    some Resources.InvokeDenyPolicy.Properties.PolicyDocument.Statement[*].Action[*] == 'bedrock-agentcore:InvokeAgentRuntime*'
+    some Resources.InvokeDenyPolicy.Properties.PolicyDocument.Statement[*].Action[*] == 'bedrock-agentcore:InvokeGateway'
+}
+
+rule the_budgets_role_is_bounded_and_attaches_only_the_deny {
+    %roles[*] {
+        Properties.PermissionsBoundary.Ref == 'PermissionsBoundaryArn'
+        Properties.AssumeRolePolicyDocument.Statement[*].Principal.Service == 'budgets.amazonaws.com'
+        Properties.AssumeRolePolicyDocument.Statement[*].Condition.StringEquals."aws:SourceAccount".Ref == 'AWS::AccountId'
+        Properties.Policies[*].PolicyDocument.Statement[*].Condition.ArnEquals."iam:PolicyARN".Ref == 'InvokeDenyPolicy'
+    }
+}

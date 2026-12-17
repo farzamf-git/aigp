@@ -1,0 +1,28 @@
+# TestCallRole grants (hookup-test-call.yaml), rendered by tools/iam_render.py when host.py plans the stack. T8.1: the
+# test call reads each use case's stages from its approved record (hookup_lambda.test_call), as the hook-up task does.
+role: hookup-test-call.TestCallRole
+policies:
+  test-call:
+    - Sid: ReadStageStacks
+      Requirement: harness.cd.verify-release
+      Action: cloudformation:DescribeStacks
+      Resource: !Sub "arn:${AWS::Partition}:cloudformation:${AWS::Region}:${AWS::AccountId}:stack/${StageStackPrefix}*/*"
+    - Sid: OwnLogStreams
+      Requirement: harness.observability.emit
+      Action: [logs:CreateLogStream, logs:PutLogEvents]
+      Resource: !GetAtt TestCallLog.Arn
+    - Sid: Tracing
+      Requirement: harness.observability.emit
+      Action: [xray:PutTraceSegments, xray:PutTelemetryRecords]
+      Resource: "*"
+    - Sid: UseCaseRecords
+      Requirement: harness.console.state
+      Action: dynamodb:Query
+      Resource: !Sub "arn:${AWS::Partition}:dynamodb:${AWS::Region}:${AWS::AccountId}:table/${ConsoleStateTableName}"
+      Condition:
+        ForAllValues:StringEquals:
+          dynamodb:LeadingKeys: [use_cases]
+    - Sid: UseCaseRecordsKey
+      Requirement: harness.config.kms-use
+      KeyRow: console.ConsoleKey
+      Resource: !Ref ConsoleKeyArn

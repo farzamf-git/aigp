@@ -1,0 +1,70 @@
+# ReconcileRole grants (shared-interceptors.yaml), rendered by tools/iam_render.py when host.py plans the stack
+# (T8.11). Owners as in console.ConsoleApiRole.yaml: actions from the IAM catalog, Sid, Resource, Condition and If
+# here. Trust policy, boundary and explicit denies stay in the template.
+role: shared-interceptors.ReconcileRole
+policies:
+  NativeLogging:
+    - Requirement: harness.observability.emit
+      Action: [logs:CreateLogStream, logs:PutLogEvents]
+      Resource: !GetAtt ReconcileLog.Arn
+  GatewayControlRead:
+    - Requirement: aigp.observability.observation-role.gateway-control-read
+      Action: [appconfig:StartConfigurationSession, appconfig:GetLatestConfiguration]
+      Resource:
+        - !Sub "arn:${AWS::Partition}:appconfig:${AWS::Region}:${AWS::AccountId}:application/${AppConfigApplicationId}/environment/${HeadEnvironmentId}/configuration/${HeadProfileId}"
+        - !Sub "arn:${AWS::Partition}:appconfig:${AWS::Region}:${AWS::AccountId}:application/${AppConfigApplicationId}/environment/${OverridesEnvironmentId}/configuration/${OverridesProfileId}"
+        - !Sub "arn:${AWS::Partition}:appconfig:${AWS::Region}:${AWS::AccountId}:application/${AppConfigApplicationId}/environment/${ApprovedConfigurationEnvironmentId}/configuration/${ApprovedConfigurationProfileId}"
+  ApprovedSharedGatewayAuthority:
+    # T8.11: one owner for the interceptors' table authority, the tables' own tags (aigp:component; client tables also
+    # aigp:application-ref), so a new client or table needs no interceptor deploy. DynamoDB indexes inherit the
+    # table's tags (attribute-based-access-control.html). Replaces shared_gateway_permissions.synthesize.
+    - Sid: ApprovedConfigurationObjects  # any published approved configuration; the reader checks version and SHA-256
+      Requirement: aigp.execution.shared-gateway-authority
+      Action: s3:GetObjectVersion
+      Resource: !Sub "arn:${AWS::Partition}:s3:::${ApprovedConfigurationBucket}/approved-platform/onboarding/*"
+    - Sid: ApprovedConfigurationKey  # the Console key: the configuration objects and the client tables
+      Requirement: aigp.execution.shared-gateway-authority
+      KeyRow: console.ConsoleKey
+      Resource: !Ref ConsoleKeyArn
+    - Sid: GatewayTableKey  # the routing and shared ledger tables' key
+      Requirement: aigp.execution.shared-gateway-authority
+      KeyRow: external/platform-encryption-interceptors
+      Resource: !Ref PlatformEncryptionKeyArn
+    - Sid: SharedLedgerCounters
+      Requirement: aigp.execution.shared-gateway-authority
+      Action: [dynamodb:ConditionCheckItem, dynamodb:GetItem, dynamodb:UpdateItem]
+      Resource: !Sub "arn:${AWS::Partition}:dynamodb:${AWS::Region}:${AWS::AccountId}:table/*"
+      Condition:
+        StringEquals: {"aws:ResourceTag/aigp:component": finops}
+        ForAllValues:StringLike: {"dynamodb:LeadingKeys": ["budget#v2#_#*"]}
+        "Null": {"dynamodb:LeadingKeys": "false"}
+    - Sid: ClientLedgers
+      Requirement: aigp.execution.shared-gateway-authority
+      Action: [dynamodb:ConditionCheckItem, dynamodb:GetItem, dynamodb:PutItem, dynamodb:UpdateItem]
+      Resource: !Sub "arn:${AWS::Partition}:dynamodb:${AWS::Region}:${AWS::AccountId}:table/*"
+      Condition:
+        StringEquals: {"aws:ResourceTag/aigp:component": finops}
+        "Null": {"aws:ResourceTag/aigp:application-ref": "false"}
+    - Sid: ClientCorrelation
+      Requirement: aigp.execution.shared-gateway-authority
+      Action: [dynamodb:GetItem, dynamodb:UpdateItem]
+      Resource: !Sub "arn:${AWS::Partition}:dynamodb:${AWS::Region}:${AWS::AccountId}:table/*"
+      Condition:
+        StringEquals: {"aws:ResourceTag/aigp:component": gateway}
+        "Null": {"aws:ResourceTag/aigp:application-ref": "false"}
+    - Sid: LedgerTimeoutIndex
+      Requirement: aigp.execution.shared-gateway-authority
+      Action: [dynamodb:Query]
+      Resource: !Sub "arn:${AWS::Partition}:dynamodb:${AWS::Region}:${AWS::AccountId}:table/*/index/runtime-timeout"
+      Condition:
+        StringEquals: {"aws:ResourceTag/aigp:component": finops}
+        ForAllValues:StringEquals: {"dynamodb:LeadingKeys": ["gateway-reservation#pending"]}
+        "Null": {"aws:ResourceTag/aigp:application-ref": "false", "dynamodb:LeadingKeys": "false"}
+    - Sid: CorrelationExpiryIndex
+      Requirement: aigp.execution.shared-gateway-authority
+      Action: [dynamodb:Query]
+      Resource: !Sub "arn:${AWS::Partition}:dynamodb:${AWS::Region}:${AWS::AccountId}:table/*/index/pending-expiry"
+      Condition:
+        StringEquals: {"aws:ResourceTag/aigp:component": gateway}
+        ForAllValues:StringEquals: {"dynamodb:LeadingKeys": [reserved, settling]}
+        "Null": {"aws:ResourceTag/aigp:application-ref": "false", "dynamodb:LeadingKeys": "false"}

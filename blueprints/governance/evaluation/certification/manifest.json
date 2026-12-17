@@ -1,0 +1,199 @@
+{
+  "schema_version": "1",
+  "capability": "evaluation",
+  "owner": "aigp-agentic-harness",
+  "catalog_ref": "evaluation",
+  "fingerprint_paths": [
+    "blueprints/governance/evaluation/**",
+    "sdk/runtime/src/agentic_harness/governance/evaluation/**",
+    "tests/unit/agentic_evaluation/**/*.py",
+    "tests/evaluation/test_harness_certification.py",
+    "tests/evaluation/test_sdk_contracts.py"
+  ],
+  "probes": [
+    {
+      "probe_id": "evaluation.local",
+      "title": "Evaluation deterministic local behavior",
+      "owner": "aigp-agentic-harness",
+      "phase": "local",
+      "runner_kind": "adapter",
+      "runner_ref": "blueprints.governance.evaluation.certification.adapters:local"
+    },
+    {
+      "probe_id": "evaluation.architecture",
+      "title": "Evaluation ownership and import boundaries",
+      "owner": "aigp-agentic-harness",
+      "phase": "architecture",
+      "dependencies": [
+        "evaluation.local"
+      ],
+      "runner_kind": "adapter",
+      "runner_ref": "blueprints.governance.evaluation.certification.adapters:architecture"
+    },
+    {
+      "probe_id": "evaluation.contracts",
+      "title": "Evaluation public contract compatibility",
+      "owner": "aigp-agentic-harness",
+      "phase": "contracts",
+      "dependencies": [
+        "evaluation.architecture"
+      ],
+      "runner_kind": "adapter",
+      "runner_ref": "blueprints.governance.evaluation.certification.adapters:contracts"
+    },
+    {
+      "probe_id": "evaluation.integration.config",
+      "title": "Evaluation consumes reusable configuration contracts",
+      "owner": "aigp-agentic-harness",
+      "phase": "integration",
+      "dependencies": [
+        "evaluation.contracts"
+      ],
+      "runner_kind": "adapter",
+      "runner_ref": "blueprints.governance.evaluation.certification.adapters:integration_config"
+    },
+    {
+      "probe_id": "evaluation.integration.contracts",
+      "title": "Evaluation consumes immutable evidence references",
+      "owner": "aigp-agentic-harness",
+      "phase": "integration",
+      "dependencies": [
+        "evaluation.contracts"
+      ],
+      "runner_kind": "adapter",
+      "runner_ref": "blueprints.governance.evaluation.certification.adapters:integration_contracts"
+    },
+    {
+      "probe_id": "evaluation.integration.identity",
+      "title": "Evaluation consumes least-privilege identity scope",
+      "owner": "aigp-agentic-harness",
+      "phase": "integration",
+      "dependencies": [
+        "evaluation.contracts"
+      ],
+      "runner_kind": "adapter",
+      "runner_ref": "blueprints.governance.evaluation.certification.adapters:integration_identity"
+    },
+    {
+      "probe_id": "evaluation.integration.observability",
+      "title": "Evaluation consumes bounded lifecycle observation",
+      "owner": "aigp-agentic-harness",
+      "phase": "integration",
+      "dependencies": [
+        "evaluation.contracts"
+      ],
+      "runner_kind": "adapter",
+      "runner_ref": "blueprints.governance.evaluation.certification.adapters:integration_observability"
+    },
+    {
+      "probe_id": "evaluation.integration.health",
+      "title": "Evaluation publishes expiring quality health",
+      "owner": "aigp-agentic-harness",
+      "phase": "integration",
+      "dependencies": [
+        "evaluation.contracts"
+      ],
+      "runner_kind": "adapter",
+      "runner_ref": "blueprints.governance.evaluation.certification.adapters:integration_health"
+    },
+    {
+      "probe_id": "evaluation.integration.finops",
+      "title": "Evaluation records bounded provider usage",
+      "owner": "aigp-agentic-harness",
+      "phase": "integration",
+      "dependencies": [
+        "evaluation.contracts"
+      ],
+      "runner_kind": "adapter",
+      "runner_ref": "blueprints.governance.evaluation.certification.adapters:integration_finops"
+    },
+    {
+      "probe_id": "evaluation.integration.inference",
+      "title": "Evaluation delegates model judging through Inference",
+      "owner": "aigp-agentic-harness",
+      "phase": "integration",
+      "dependencies": [
+        "evaluation.contracts"
+      ],
+      "runner_kind": "adapter",
+      "runner_ref": "blueprints.governance.evaluation.certification.adapters:integration_inference"
+    },
+    {
+      "probe_id": "evaluation.integration.routing",
+      "title": "Evaluation consumes normalized routing evidence",
+      "owner": "aigp-agentic-harness",
+      "phase": "integration",
+      "dependencies": [
+        "evaluation.contracts"
+      ],
+      "runner_kind": "adapter",
+      "runner_ref": "blueprints.governance.evaluation.certification.adapters:integration_routing"
+    }
+  ],
+  "integration_edges": [
+    {
+      "edge_id": "evaluation.config.settings",
+      "provider": "config",
+      "consumer": "evaluation",
+      "contract": "agentic_config.ConfigModel",
+      "probe_id": "evaluation.integration.config"
+    },
+    {
+      "edge_id": "evaluation.contracts.references",
+      "provider": "contracts",
+      "consumer": "evaluation",
+      "contract": "agentic_contracts.SafeReference",
+      "probe_id": "evaluation.integration.contracts"
+    },
+    {
+      "edge_id": "evaluation.identity.scope",
+      "provider": "identity",
+      "consumer": "evaluation",
+      "contract": "agentic_evaluation.IdentityScopeProvider",
+      "probe_id": "evaluation.integration.identity"
+    },
+    {
+      "edge_id": "evaluation.observability.events",
+      "provider": "observability",
+      "consumer": "evaluation",
+      "contract": "agentic_evaluation.EvaluationObserver",
+      "probe_id": "evaluation.integration.observability"
+    },
+    {
+      "edge_id": "evaluation.health.quality",
+      "provider": "health",
+      "consumer": "evaluation",
+      "contract": "agentic_evaluation.EvaluationHealthPublisher",
+      "probe_id": "evaluation.integration.health"
+    },
+    {
+      "edge_id": "evaluation.finops.usage",
+      "provider": "finops",
+      "consumer": "evaluation",
+      "contract": "agentic_evaluation.EvaluationUsageRecorder",
+      "probe_id": "evaluation.integration.finops"
+    },
+    {
+      "edge_id": "evaluation.inference.judge",
+      "provider": "inference",
+      "consumer": "evaluation",
+      "contract": "agentic_evaluation.JudgeInference",
+      "probe_id": "evaluation.integration.inference"
+    },
+    {
+      "edge_id": "evaluation.routing.evidence",
+      "provider": "routing",
+      "consumer": "evaluation",
+      "contract": "agentic_evaluation.RoutingEvidenceProjector",
+      "probe_id": "evaluation.integration.routing"
+    }
+  ],
+  "provider_live_requirements": [
+    {
+      "requirement_id": "provider-live.evaluation",
+      "evidence_contract": "agentic.testing.provider-live-evidence@v1",
+      "description": "The adopting workload must prove evaluation behavior against its selected live provider through content-bound certification evidence.",
+      "required": true
+    }
+  ]
+}

@@ -1,0 +1,2272 @@
+AWSTemplateFormatVersion: "2010-09-09"
+Transform: [AWS::LanguageExtensions, AWS::Serverless-2016-10-31]
+Description: Product-neutral AIGP Console edge, API, state, eventing, and observability.
+Metadata:
+  AWSToolsMetrics:
+    AWSAgentToolkit: aws-cloudformation@3
+
+Parameters:
+  PermissionsBoundaryArn:
+    Type: String
+    Default: ""
+    AllowedPattern: "^$|^arn:aws:iam::[0-9]{12}:policy/[A-Za-z0-9+=,.@_/-]+$"
+    Description: Permissions boundary for every role in this stack; np sets aigp-np-boundary (plan X-2, G16).
+  StageName:
+    Type: String
+    Default: dev
+    AllowedPattern: "^[a-z][a-z0-9-]{1,31}$"
+  JwtIssuer:
+    Type: String
+    Default: ""
+    AllowedPattern: "^$|^https://.+$"
+  JwtAudience:
+    Type: CommaDelimitedList
+    Default: ""
+  IdentityProviderKind:
+    Type: String
+    Default: generic_oidc
+    AllowedValues: [generic_oidc, cognito, entra_id]
+  ProviderTenantMappingsJson:
+    Type: String
+    Default: "{}"
+  RoleActionMappingsJson:
+    Type: String
+    Default: "{}"
+  ReviewerPoolsJson:
+    Type: String
+    Default: "{}"
+    Description: Per-use-case human-review pools (scope ref to groups or subject:<key>), from config/roles.json.
+  DemoUseCase:
+    Type: String
+    Default: ""
+    AllowedPattern: "^([a-z][a-z0-9-]{0,31})?$"
+    Description: The demo use-case id the Control delete route refuses (np.toml [approved_configuration] use_case).
+  AuthorizationArtifactBucket:
+    Type: String
+    Default: ""
+    MaxLength: 63
+  AuthorizationArtifactKey:
+    Type: String
+    Default: ""
+    AllowedPattern: "^$|^authorization-config/[a-f0-9]{64}\\.json$"
+  AuthorizationArtifactVersion:
+    Type: String
+    Default: ""
+    MaxLength: 1024
+  AuthorizationArtifactSha256:
+    Type: String
+    Default: ""
+    AllowedPattern: "^$|^[a-f0-9]{64}$"
+  ScopeClaim:
+    Type: String
+    Default: "aigp:scope_refs"
+    AllowedPattern: "^[A-Za-z0-9:_-]{1,128}$"
+    Description: Verified JWT claim containing authorized AIGP scope references.
+  AvpPolicyStoreId:
+    Type: String
+    Default: ""
+    AllowedPattern: "^$|^[a-zA-Z0-9-]{1,64}$"
+    Description: Optional Amazon Verified Permissions store for Console resource policy.
+  AdoptionFactory:
+    Type: String
+    Default: "aigp_console_api.providers.aws.reference:adoption_factory"
+    Description: Adopter projection factory, isolated from reusable AIGP code.
+  AdoptionLayerArn:
+    Type: String
+    Default: ""
+    Description: Optional Lambda layer containing only adopter projection code.
+  AssistantModelRegion:
+    Type: String
+    Default: us-west-2
+    AllowedPattern: "^[a-z]{2}-[a-z]+-[0-9]+$"
+  # AIGP agents (X-6b, X-12) and native registry approval (CTL-4). The values reach the API through
+  # the AigpAgentsSettings SSM parameter, not the Lambda environment, which is at its 4 KB limit.
+  AigpAgentsPrimaryModelId:
+    Type: String
+    Default: ""
+    AllowedPattern: "^$|^[a-z][a-z0-9.-]{0,127}$"
+    Description: model_profiles.toml assistive primary (inference profile id); host.py passes it.
+  AigpAgentsFallbackModelId:
+    Type: String
+    Default: ""
+    AllowedPattern: "^$|^[a-z][a-z0-9.-]{0,127}$"
+    Description: model_profiles.toml assistive fallback (inference profile id); host.py passes it.
+  AigpAgentsGatewayUrl:
+    Type: String
+    Default: ""
+    AllowedPattern: "^$|^https://[a-z0-9-]{1,100}[.]gateway[.]bedrock-agentcore[.][a-z]{2}-[a-z]+-[0-9][.]amazonaws[.]com(/mcp)?$"
+    Description: Optional AgentCore Gateway MCP URL for agent model calls; empty calls Bedrock Runtime.
+  TryAgentGatewayUrl:
+    Type: String
+    Default: ""
+    AllowedPattern: "^$|^https://[a-z0-9-]{1,100}[.]gateway[.]bedrock-agentcore[.][a-z]{2}-[a-z]+-[0-9][.]amazonaws[.]com(/mcp)?$"
+    Description: BLD-3 Try the agent Gateway URL (the demo Gateway's GatewayUrl output); empty answers 503.
+  TryAgentTargetsJson:
+    Type: String
+    Default: "{}"
+    Description: BLD-3 emptied (T8.5b); each use cases Try-the-agent target comes from its registry record.
+  ConversationLogPrefixes:
+    Type: String
+    Default: ""
+    AllowedPattern: "^$|^[A-Za-z0-9_./#-]{1,512}(,[A-Za-z0-9_./#-]{1,512}){0,9}$"
+    Description: >-
+      DR16 conversation view: up to 10 comma-separated log group name prefixes (aws/spans, Runtime, interceptor and
+      model invocation log groups) the Logs Insights query reads; empty answers 503.
+  # #846/#849 Observer deep links: host.py fills them from ObserverConfig, their one owner; empty keeps its default.
+  ObserverConsoleUrlTemplate:
+    Type: String
+    Default: ""
+    AllowedPattern: "^$|^https://[^\"\\\\]*[{]region[}][^\"\\\\]*$"
+    Description: CloudWatch console base URL with a {region} part (AIGP_OBSERVER_CONSOLE_URL_TEMPLATE).
+  ObserverAgentCoreSessionFragment:
+    Type: String
+    Default: ""
+    AllowedPattern: "^$|^[A-Za-z0-9_{}/.-]{1,512}$"
+    Description: GenAI Observability AgentCore session URL fragment (AIGP_OBSERVER_AGENTCORE_SESSION_FRAGMENT).
+  ObserverRuntimeEndpoint:
+    Type: String
+    Default: ""
+    AllowedPattern: "^$|^[A-Za-z0-9_-]{1,64}$"
+    Description: AgentCore Runtime endpoint the session links name (AIGP_OBSERVER_RUNTIME_ENDPOINT).
+  # EXE-1 hook-up routes (prepare, approve, status, rollback, durable actions); host.py reads them from the
+  # aigp-<env>-hookup outputs (np.toml [platform_from_outputs]). Empty until that stack exists: the routes answer 503.
+  HookupStateMachineArn:
+    Type: String
+    Default: ""
+    AllowedPattern: "^$|^arn:aws[a-z-]*:states:[a-z0-9-]+:[0-9]{12}:stateMachine:[A-Za-z0-9_-]{1,80}$"
+    Description: The hook-up flow state machine (hookup-flow.yaml HookupFlowArn).
+  # #830 Build package view: the use case's source bucket (onboarding-agent-source SourceBucketName, np.toml
+  # [platform_from_outputs]); its hookup-kits/ prefix is the only S3 the Console reads for it. Empty: the routes answer 503.
+  BuildSourceBucketName:
+    Type: String
+    Default: ""
+    AllowedPattern: "^$|^[a-z0-9][a-z0-9.-]{1,61}[a-z0-9]$"
+    Description: The Build source bucket that holds the signed hook-up kits under hookup-kits/.
+  # T8.13: the Control provisioning flow (provisioning-flow.yaml ProvisioningFlowArn). Empty until that stack exists:
+  # an approved record is then not provisioned and the binding-plan routes answer 503.
+  ProvisioningStateMachineArn:
+    Type: String
+    Default: ""
+    AllowedPattern: "^$|^arn:aws[a-z-]*:states:[a-z0-9-]+:[0-9]{12}:stateMachine:[A-Za-z0-9_-]{1,80}$"
+  # T10.12 model routes: the two task Lambdas (provisioning-flow.yaml ProvisioningTaskFunctionArn, hookup-flow.yaml
+  # HookupTaskFunctionArn). Empty until both exist: the model routes answer 503.
+  ProvisioningTaskFunctionArn:
+    Type: String
+    Default: ""
+    AllowedPattern: "^$|^arn:aws[a-z-]*:lambda:[a-z0-9-]+:[0-9]{12}:function:[A-Za-z0-9_-]{1,64}$"
+  HookupTaskFunctionArn:
+    Type: String
+    Default: ""
+    AllowedPattern: "^$|^arn:aws[a-z-]*:lambda:[a-z0-9-]+:[0-9]{12}:function:[A-Za-z0-9_-]{1,64}$"
+  # T10.13 gateway_operator_routes: gateway-operator-flow.yaml GatewayOperatorFlowArn; empty: the routes answer 503.
+  GatewayOperatorStateMachineArn:
+    Type: String
+    Default: ""
+    AllowedPattern: "^$|^arn:aws[a-z-]*:states:[a-z0-9-]+:[0-9]{12}:stateMachine:[A-Za-z0-9_-]{1,80}$"
+  HookupApprovalTableName:
+    Type: String
+    Default: ""
+    AllowedPattern: "^$|^[A-Za-z0-9_.-]{3,255}$"
+    Description: The hook-up approval table (hookup-flow.yaml HookupTableName).
+  HookupTableKeyArn:
+    Type: String
+    Default: ""
+    AllowedPattern: "^$|^arn:aws[a-z-]*:kms:[a-z0-9-]+:[0-9]{12}:key/[a-f0-9-]{36}$"
+    Description: The approval table's CMK (hookup-flow.yaml PlatformEncryptionKeyArn).
+  AigpAgentsGuardrailId:
+    Type: String
+    Default: ""
+    AllowedPattern: "^$|^[a-z0-9]{1,64}$"
+    Description: Optional Bedrock Guardrail id (CTL-9 hub Guardrail) on every agent model call.
+  AigpAgentsGuardrailVersion:
+    Type: String
+    Default: ""
+    AllowedPattern: "^$|^[1-9][0-9]{0,7}$"
+    Description: The Guardrail's numbered (immutable) version; set with AigpAgentsGuardrailId.
+  AigpSecurityAgentSpaceId:
+    Type: String
+    Default: ""
+    AllowedPattern: "^$|^[A-Za-z0-9_-]{1,64}$"
+    Description: Optional AWS Security Agent space (us-east-1, preview); empty records unavailability.
+  AigpDevOpsAgentSpaceId:
+    Type: String
+    Default: ""
+    AllowedPattern: "^$|^[A-Za-z0-9_-]{1,64}$"
+    Description: Optional AWS DevOps Agent space (preview); empty records unavailability.
+  AigpDevOpsAgentRegion:
+    Type: String
+    Default: ""
+    AllowedPattern: "^$|^[a-z]{2}-[a-z]+-[0-9]+$"
+    Description: The DevOps Agent space's Region; set with AigpDevOpsAgentSpaceId.
+  StageRegistryArns:
+    Type: CommaDelimitedList
+    Default: ""
+    # One AWS Agent Registry per CD stage (agent-registry.yaml); the Console maps each to its stage by its
+    # aigp:stage tag and approves a stage's records only in that stage's registry (CTL-4, qualification.py).
+    Description: The per-stage Agent Registry ARNs for registry approval (CTL-4); empty answers 503 on approval.
+  StageRegistryKeyArn:
+    Type: String
+    Default: ""
+    AllowedPattern: "^$|^arn:aws[a-z-]*:kms:[a-z0-9-]+:[0-9]{12}:key/[a-f0-9-]{36}$"
+    Description: The stage registries' CMK (agent-registry.yaml PlatformEncryptionKeyArn); required with StageRegistryArns.
+  WebAclArn:
+    Type: String
+    Default: ""
+  # Hardening parameters: defaults are production; host.py passes production/hardening.toml values.
+  LogRetentionDays:
+    Type: Number
+    Default: 30
+    AllowedValues: [7, 14, 30, 60, 90, 120, 180, 365]
+  HardeningMode:
+    Type: String
+    Default: production
+    AllowedValues: [production, demo]
+  DataDeletionPolicy:
+    Type: String
+    Default: Retain
+    AllowedValues: [Retain, Delete]
+  NamedDataDeletionPolicy:
+    Type: String
+    Default: RetainExceptOnCreate
+    AllowedValues: [RetainExceptOnCreate, Delete]
+    Description: DeletionPolicy of data resources with a fixed physical name (F23.4); UpdateReplacePolicy stays DataDeletionPolicy.
+  PointInTimeRecovery:
+    Type: String
+    Default: "true"
+    AllowedValues: ["true", "false"]
+  BucketVersioning:
+    Type: String
+    Default: Enabled
+    AllowedValues: [Enabled, Suspended]
+
+  CreateCognito:
+    Type: String
+    Default: "true"
+    AllowedValues: ["true", "false"]
+    Description: Provision a built-in pool; retained during migration to a shared issuer.
+  UseExternalIdentity:
+    Type: String
+    Default: "false"
+    AllowedValues: ["true", "false"]
+  ExternalUserPoolId:
+    Type: String
+    Default: ""
+  ExternalIdentityRegion:
+    Type: String
+    Default: ""
+  EnableIdentityDirectory:
+    Type: String
+    Default: "true"
+    AllowedValues: ["true", "false"]
+    Description: Read only AIGP-assigned groups and safe configuration from the selected Cognito pool.
+  EnableAdminIdentity:
+    Type: String
+    Default: "false"
+    AllowedValues: ["true", "false"]
+    Description: Let the Admin persona invite users and change console-* and spoke-* memberships in the selected pool (CON-3).
+  EnableSpokeGroups:
+    Type: String
+    Default: "false"
+    AllowedValues: ["true", "false"]
+    Description: Let the Controller create and delete spoke-* groups in the external Cognito pool (CTL-2). Group calls only, no membership calls.
+  NativeReadVerifierFunctionArn:
+    Type: String
+    Default: ""
+    AllowedPattern: "^$|^arn:aws(-[a-z0-9-]+)?:lambda:[a-z0-9-]+:[0-9]{12}:function:[A-Za-z0-9_-]{1,64}:[1-9][0-9]{0,18}$"
+    Description: Exact numeric version of the separately permissioned native identity read verifier.
+  NativeReadInventoryDigest:
+    Type: String
+    Default: ""
+    AllowedPattern: "^$|^sha256:[a-f0-9]{64}$"
+    Description: Immutable digest of the verifier's separately pinned scoped client inventory.
+  ExternalLoginOrigin:
+    Type: String
+    Default: ""
+    AllowedPattern: "^$|^https://[^/]+$"
+  IssuerTenantId:
+    Type: String
+    Default: ""
+    Description: Application-owned tenant bound to the exact verified issuer and client.
+  GroupScopeMappingsJson:
+    Type: String
+    Default: "{}"
+  ExternalGroupPrefix:
+    Type: String
+    Default: "aigp-console-"
+  CallbackOrigin:
+    Type: String
+    Default: "https://localhost"
+    AllowedPattern: "^https://[^/]+$"
+  OidcConnectSources:
+    Type: String
+    Default: "https://example.invalid"
+  RequiredOAuthScope:
+    Type: String
+    Default: {"Aigp::Scope": console}  # the token catalog's platform_scopes fill it at plan time (iam_render, T4.2)
+  TenantId:
+    Type: String
+    Default: "aigp-console"
+  SecurityDomain:
+    Type: String
+    Default: "security-domain:aigp-console"
+  LambdaArtifactBucket:
+    Type: String
+  LambdaArtifactKey:
+    Type: String
+  LambdaArtifactVersion:
+    Type: String
+  # S25: host.py plan fills it from the template and every other parameter, so any `up` that changes a function's
+  # code or configuration publishes new `live` versions (SAM AutoPublishCodeSha256); a code roll moves the alias.
+  LambdaReleaseDigest:
+    Type: String
+    Default: "unset"
+  SourceRevision:
+    Type: String
+    AllowedPattern: "^[a-f0-9]{40}$"
+  ReferenceStackName:
+    Type: String
+    Default: "aigp-console-reference"
+  AigpEnvironment:
+    Type: String
+    Default: ""
+    Description: The aigp:environment tag (tag policy) the worker puts on the reference stack; host.py plan fills it from the environment data. Empty outside an environment.
+  WorkerFactory:
+    Type: String
+    Default: "aigp_console_api.providers.aws.reference:worker_factory"
+  ApprovalIssuer:
+    Type: String
+    Default: "aigp_console_api.providers.aws.reference:approval_issuer_factory"
+  OnboardingPoliciesJson:
+    Type: String
+    Default: "[]"
+    Description: Trusted allocation policies; an empty list disables new application allocation.
+  OnboardingFactory:
+    Type: String
+    Default: ""
+    Description: Approved adopter factory for onboarding effects; empty disables provider writes.
+  TemporalFactory:
+    Type: String
+    Default: ""
+    Description: Approved platform factory for scoped Temporal read adapters; empty disables native connections.
+  FinOpsFactory:
+    Type: String
+    Default: ""
+    Description: Approved read-only ledger adapter; absence keeps monetary observations unavailable.
+  TelemetryFactory:
+    Type: String
+    Default: ""
+    Description: Approved read-only adapter for closed scoped consumer traces and events.
+  OnboardingConfigurationBucket:
+    Type: String
+    Default: ""
+    MaxLength: 63
+  OnboardingConfigurationKey:
+    Type: String
+    Default: ""
+    AllowedPattern: "^$|^approved-platform/onboarding/[a-f0-9]{64}\\.json$"
+  OnboardingConfigurationVersion:
+    Type: String
+    Default: ""
+    MaxLength: 1024
+  OnboardingConfigurationSha256:
+    Type: String
+    Default: ""
+    AllowedPattern: "^$|^[a-f0-9]{64}$"
+  TemporalConfigurationBucket:
+    Type: String
+    Default: ""
+    MaxLength: 63
+  TemporalConfigurationKey:
+    Type: String
+    Default: ""
+    AllowedPattern: "^$|^approved-platform/temporal/[a-f0-9]{64}\\.json$"
+  TemporalConfigurationVersion:
+    Type: String
+    Default: ""
+    MaxLength: 1024
+  TemporalConfigurationSha256:
+    Type: String
+    Default: ""
+    AllowedPattern: "^$|^[a-f0-9]{64}$"
+  TemporalCredentialArns:
+    Type: CommaDelimitedList
+    Default: ""
+    Description: Exact Secrets Manager credentials for an approved Temporal read connection; no account-wide grant.
+  RuntimeObservationLambdaArns:
+    Type: CommaDelimitedList
+    Default: ""
+    Description: Exact approved function and version ARNs for read-only infrastructure observations.
+  ControlHubScopeRef:
+    Type: String
+    Default: ""
+    Description: Scope whose signed bundle head the AppConfig pointer caches; the outbox fails closed while empty.
+  GatewayHeadSchema:
+    Type: String
+    Default: ""
+    AllowedValues: ["", "v1", "v2"]
+    Description: DR24 A5. Empty or v1 keeps the v1 head; v2 makes the outbox copy the approved configuration pin into the Gateway head; set it only once every interceptor accepts v2 (runbook np-live-batch-1.md).
+  GatewayOverridesSchema:
+    Type: String
+    Default: ""
+    AllowedValues: ["", "v1", "v2"]
+    Description: Empty or v1 keeps the v1 Gateway overrides document (budget caps refused with 409); v2 lets the Console write budget caps; set it only once every interceptor reads v2 (runbook np-live-batch-1.md). In AigpAgentsSettings, not the Lambda environment (4 KB limit).
+  GatewayAppConfigApplicationId:
+    Type: String
+    Default: ""
+    AllowedPattern: "^$|^[a-z0-9]{4,7}$"
+    Description: EXE-2 GatewayHead AppConfig application (shared-interceptors AppConfigApplicationId); empty when no Gateway is hooked up.
+  GatewayHeadEnvironmentId:
+    Type: String
+    Default: ""
+    AllowedPattern: "^$|^[a-z0-9]{4,7}$"
+  GatewayHeadProfileId:
+    Type: String
+    Default: ""
+    AllowedPattern: "^$|^[a-z0-9]{4,7}$"
+  # DR24 A1: the approved configuration pin profile the interceptors enforce (shared-services); the outbox reads the
+  # pin at run time to advance the Gateway head. Separate from OnboardingConfiguration*, which enables the factory.
+  GatewayApprovedConfigurationEnvironmentId:
+    Type: String
+    Default: ""
+    AllowedPattern: "^$|^[a-z0-9]{4,7}$"
+  GatewayApprovedConfigurationProfileId:
+    Type: String
+    Default: ""
+    AllowedPattern: "^$|^[a-z0-9]{4,7}$"
+  GatewayPolicyEngineArn:
+    Type: String
+    Default: ""
+    AllowedPattern: "^$|^arn:aws:bedrock-agentcore:[a-z0-9-]+:[0-9]{12}:policy-engine/[A-Za-z0-9_-]+$"
+    Description: CTL-5 shared Gateway policy engine (shared-services PolicyEngineArn); empty publishes no Gateway policies.
+  GatewayPolicyEngineKeyArn:
+    Type: String
+    Default: ""
+    AllowedPattern: "^$|^arn:aws:kms:[a-z0-9-]+:[0-9]{12}:key/[a-f0-9-]{36}$"
+    Description: The engine's immutable CMK (shared-services PlatformEncryptionKeyArn).
+  GatewayPolicyGatewayArn:
+    Type: String
+    Default: ""
+    AllowedPattern: "^$|^arn:aws:bedrock-agentcore:[a-z0-9-]+:[0-9]{12}:gateway/[a-z0-9-]+$"
+    Description: The Gateway the engine's policies name (shared-services GatewayArn); required with the engine.
+  PolicyEngineMode:
+    Type: String
+    Default: ENFORCE
+    AllowedValues: [ENFORCE, LOG_ONLY]
+    Description: hardening.toml [platform] policy_engine_mode; host.py passes it.
+  GatewayOverridesEnvironmentId:
+    Type: String
+    Default: ""
+    AllowedPattern: "^$|^[a-z0-9]{4,7}$"
+    Description: EXE-2 GatewayOverrides AppConfig environment (shared-interceptors OverridesEnvironmentId); the Executor's Pause deploys here (CON-5).
+  GatewayOverridesProfileId:
+    Type: String
+    Default: ""
+    AllowedPattern: "^$|^[a-z0-9]{4,7}$"
+
+Rules:
+  PairedAigpAgentsGuardrail:
+    Assertions:
+      - Assert:
+          Fn::Or:
+            - Fn::And:
+                - Fn::Equals: [!Ref AigpAgentsGuardrailId, ""]
+                - Fn::Equals: [!Ref AigpAgentsGuardrailVersion, ""]
+            - Fn::And:
+                - Fn::Not:
+                    - Fn::Equals: [!Ref AigpAgentsGuardrailId, ""]
+                - Fn::Not:
+                    - Fn::Equals: [!Ref AigpAgentsGuardrailVersion, ""]
+        AssertDescription: Supply the agents' Guardrail id and its numbered version together, or neither.
+  PairedDevOpsAgentSpace:
+    Assertions:
+      - Assert:
+          Fn::Or:
+            - Fn::And:
+                - Fn::Equals: [!Ref AigpDevOpsAgentSpaceId, ""]
+                - Fn::Equals: [!Ref AigpDevOpsAgentRegion, ""]
+            - Fn::And:
+                - Fn::Not:
+                    - Fn::Equals: [!Ref AigpDevOpsAgentSpaceId, ""]
+                - Fn::Not:
+                    - Fn::Equals: [!Ref AigpDevOpsAgentRegion, ""]
+        AssertDescription: Supply the DevOps Agent space and its Region together, or neither.
+  PairedNativeReadVerifier:
+    Assertions:
+      - Assert:
+          Fn::Or:
+            - Fn::And:
+                - Fn::Equals: [!Ref NativeReadVerifierFunctionArn, ""]
+                - Fn::Equals: [!Ref NativeReadInventoryDigest, ""]
+            - Fn::And:
+                - Fn::Not:
+                    - Fn::Equals: [!Ref NativeReadVerifierFunctionArn, ""]
+                - Fn::Not:
+                    - Fn::Equals: [!Ref NativeReadInventoryDigest, ""]
+        AssertDescription: Supply both the fixed verifier version and its inventory digest, or neither.
+  PairedGatewayPolicyEngineKey:
+    Assertions:
+      - Assert:
+          Fn::Or:
+            - Fn::And:
+                - Fn::Equals: [!Ref GatewayPolicyEngineArn, ""]
+                - Fn::Equals: [!Ref GatewayPolicyEngineKeyArn, ""]
+                - Fn::Equals: [!Ref GatewayPolicyGatewayArn, ""]
+            - Fn::And:
+                - Fn::Not:
+                    - Fn::Equals: [!Ref GatewayPolicyEngineArn, ""]
+                - Fn::Not:
+                    - Fn::Equals: [!Ref GatewayPolicyEngineKeyArn, ""]
+                - Fn::Not:
+                    - Fn::Equals: [!Ref GatewayPolicyGatewayArn, ""]
+        AssertDescription: Supply the Gateway policy engine ARN, its CMK ARN and its Gateway ARN together, or none.
+  PairedStageRegistries:
+    Assertions:
+      - Assert:
+          Fn::Or:
+            - Fn::EachMemberEquals: [!Ref StageRegistryArns, ""]
+            - Fn::Not:
+                - Fn::Equals: [!Ref StageRegistryKeyArn, ""]
+        AssertDescription: Supply the stage registries' CMK with the stage registry ARNs (record reads decrypt under it).
+  PairedHookupFlow:
+    Assertions:
+      - Assert:
+          Fn::Or:
+            - Fn::And:
+                - Fn::Equals: [!Ref HookupStateMachineArn, ""]
+                - Fn::Equals: [!Ref HookupApprovalTableName, ""]
+            - Fn::And:
+                - Fn::Not:
+                    - Fn::Equals: [!Ref HookupStateMachineArn, ""]
+                - Fn::Not:
+                    - Fn::Equals: [!Ref HookupApprovalTableName, ""]
+                - Fn::Not:
+                    - Fn::Equals: [!Ref HookupTableKeyArn, ""]
+        AssertDescription: Supply the hook-up state machine, its approval table and the table key together, or no flow.
+
+Conditions:
+  HasPermissionsBoundary: !Not [!Equals [!Ref PermissionsBoundaryArn, ""]]
+  HasNativeReadVerifier: !Not [!Equals [!Ref NativeReadVerifierFunctionArn, ""]]
+  HasBuiltInCognito: !Equals [!Ref CreateCognito, "true"]
+  UsesBuiltInCognito: !And
+    - !Equals [!Ref CreateCognito, "true"]
+    - !Equals [!Ref UseExternalIdentity, "false"]
+  HasWebAcl: !Not [!Equals [!Ref WebAclArn, ""]]
+  HasAdoptionFactory: !Not [!Equals [!Ref AdoptionFactory, ""]]
+  HasAdoptionLayer: !Not [!Equals [!Ref AdoptionLayerArn, ""]]
+  HasAvpPolicyStore: !Not [!Equals [!Ref AvpPolicyStoreId, ""]]
+  HasAigpAgentsModel: !Not [!Equals [!Ref AigpAgentsPrimaryModelId, ""]]
+  HasAigpAgentsFallbackModel: !Not [!Equals [!Ref AigpAgentsFallbackModelId, ""]]
+  HasAigpAgentsGateway: !Not [!Equals [!Ref AigpAgentsGatewayUrl, ""]]
+  HasAigpAgentsGuardrail: !Not [!Equals [!Ref AigpAgentsGuardrailId, ""]]
+  HasSecurityAgentSpace: !Not [!Equals [!Ref AigpSecurityAgentSpaceId, ""]]
+  HasDevOpsAgentSpace: !Not [!Equals [!Ref AigpDevOpsAgentSpaceId, ""]]
+  HasAgentRegistry: !Not [!Equals [!Join [",", !Ref StageRegistryArns], ""]]
+  HasAuthorizationArtifact: !Not [!Equals [!Ref AuthorizationArtifactKey, ""]]
+  HasOnboardingFactory: !Not [!Equals [!Ref OnboardingFactory, ""]]
+  HasOnboardingConfiguration: !Not [!Equals [!Ref OnboardingConfigurationKey, ""]]
+  HasGatewayHead: !Not [!Equals [!Ref GatewayHeadProfileId, ""]]
+  HasGatewayHeadV2: !Equals [!Ref GatewayHeadSchema, "v2"]
+  HasApprovedConfigurationPin: !And
+    - !Condition HasGatewayHead
+    - !Not [!Equals [!Ref GatewayApprovedConfigurationEnvironmentId, ""]]
+    - !Not [!Equals [!Ref GatewayApprovedConfigurationProfileId, ""]]
+  # The API reads the pin (AigpAgentsSettings) instead when it is set: both would be ambiguous_reference.
+  ApiReadsCompactConfiguration: !And [!Condition HasOnboardingConfiguration, !Not [!Condition HasApprovedConfigurationPin]]
+  HasGatewayPolicyEngine: !Not [!Equals [!Ref GatewayPolicyEngineArn, ""]]
+  HasProvisioningFlow: !Not [!Equals [!Ref ProvisioningStateMachineArn, ""]]
+  HasModelRouteTasks: !And  # both, so the grant never names an empty value
+    - !Condition HasProvisioningFlow
+    - !Not [!Equals [!Ref ProvisioningTaskFunctionArn, ""]]
+    - !Not [!Equals [!Ref HookupTaskFunctionArn, ""]]
+  HasHookupFlow: !And  # all three, so the grant never names an empty value (PairedHookupFlow pairs them)
+    - !Not [!Equals [!Ref HookupStateMachineArn, ""]]
+    - !Not [!Equals [!Ref HookupApprovalTableName, ""]]
+    - !Not [!Equals [!Ref HookupTableKeyArn, ""]]
+  HasBuildSourceBucket: !And [!Condition HasHookupFlow, !Not [!Equals [!Ref BuildSourceBucketName, ""]]]
+  HasGatewayOverrides: !Not [!Equals [!Ref GatewayOverridesProfileId, ""]]
+  HasConversationLogPrefixes: !Not [!Equals [!Ref ConversationLogPrefixes, ""]]
+  HasHookupBindingRefresh: !And [!Condition HasHookupFlow, !Condition HasGatewayHead]
+  HasTemporalConfiguration: !Not [!Equals [!Ref TemporalConfigurationKey, ""]]
+  HasTemporalCredentials: !Not [!Equals [!Join [",", !Ref TemporalCredentialArns], ""]]
+  HasRuntimeObservations: !Not [!Equals [!Join [",", !Ref RuntimeObservationLambdaArns], ""]]
+  HasCognitoDirectory:
+    !And
+      - !Equals [!Ref EnableIdentityDirectory, "true"]
+      - !Or
+        - !Condition UsesBuiltInCognito
+        - !And
+          - !Equals [!Ref IdentityProviderKind, "cognito"]
+          - !Not [!Equals [!Ref ExternalUserPoolId, ""]]
+  HasAdminIdentity: !And [!Equals [!Ref EnableAdminIdentity, "true"], !Condition HasCognitoDirectory]
+  HasSpokeGroups:
+    !And
+      - !Equals [!Ref EnableSpokeGroups, "true"]
+      - !Equals [!Ref IdentityProviderKind, "cognito"]
+      - !Not [!Equals [!Ref ExternalUserPoolId, ""]]
+  HasCurrentOnboardingIdentity:
+    !And
+      - !Condition HasOnboardingFactory
+      - !Or
+        - !Condition UsesBuiltInCognito
+        - !And
+          - !Equals [!Ref IdentityProviderKind, "cognito"]
+          - !Not [!Equals [!Ref ExternalUserPoolId, ""]]
+
+Resources:
+  ConsoleOnboardingCursorSecret:
+    Type: AWS::SecretsManager::Secret
+    DeletionPolicy: Retain
+    UpdateReplacePolicy: Retain
+    Properties:
+      Description: Scoped onboarding pagination authentication key.
+      KmsKeyId: !GetAtt ConsoleKey.Arn
+      GenerateSecretString:
+        SecretStringTemplate: "{}"
+        GenerateStringKey: cursor_key
+        PasswordLength: 64
+        ExcludePunctuation: true
+
+  ConsoleKey:
+    Type: AWS::KMS::Key
+    DeletionPolicy: Retain
+    UpdateReplacePolicy: Retain
+    Properties:
+      Description: !Sub "${AWS::StackName} console state encryption"
+      EnableKeyRotation: true
+      KeyPolicy:
+        Version: "2012-10-17"
+        Statement:
+          - Sid: RootAdministration
+            Effect: Allow
+            Principal:
+              AWS: !Sub "arn:${AWS::Partition}:iam::${AWS::AccountId}:root"
+            Action: "kms:*"
+            Resource: "*"
+          - Sid: CloudWatchLogsEncryption
+            Effect: Allow
+            Principal:
+              Service: !Sub "logs.${AWS::Region}.amazonaws.com"
+            Action:
+              - kms:Encrypt
+              - kms:Decrypt
+              - kms:ReEncrypt*
+              - kms:GenerateDataKey*
+              - kms:DescribeKey
+            Resource: "*"
+            Condition:
+              ArnLike:
+                kms:EncryptionContext:aws:logs:arn: !Sub >-
+                  arn:${AWS::Partition}:logs:${AWS::Region}:${AWS::AccountId}:*
+          - Sid: EventBridgeQueueEncryption
+            Effect: Allow
+            Principal:
+              Service: events.amazonaws.com
+            Action:
+              - kms:Decrypt
+              - kms:GenerateDataKey
+            Resource: "*"
+            Condition:
+              StringEquals:
+                aws:SourceAccount: !Ref AWS::AccountId
+
+  ConsoleStateTable:
+    Type: AWS::DynamoDB::Table
+    DeletionPolicy: !Ref DataDeletionPolicy
+    UpdateReplacePolicy: !Ref DataDeletionPolicy
+    Properties:
+      BillingMode: PAY_PER_REQUEST
+      AttributeDefinitions:
+        - AttributeName: pk
+          AttributeType: S
+        - AttributeName: sk
+          AttributeType: S
+      KeySchema:
+        - AttributeName: pk
+          KeyType: HASH
+        - AttributeName: sk
+          KeyType: RANGE
+      PointInTimeRecoverySpecification:
+        PointInTimeRecoveryEnabled: !Ref PointInTimeRecovery
+      SSESpecification:
+        SSEEnabled: true
+        SSEType: KMS
+        KMSMasterKeyId: !GetAtt ConsoleKey.Arn
+      # The control-bundle head item Streams record is the outbox (CTL-1, T3).
+      StreamSpecification:
+        StreamViewType: NEW_IMAGE
+      Tags:
+        - Key: aigp:capability
+          Value: console
+        - Key: aigp:stage
+          Value: !Ref StageName
+        - Key: aigp:hardening-mode
+          Value: !Ref HardeningMode
+
+  ConsoleManifestBucket:
+    Type: AWS::S3::Bucket
+    DeletionPolicy: !Ref DataDeletionPolicy
+    UpdateReplacePolicy: !Ref DataDeletionPolicy
+    Properties:
+      BucketEncryption:
+        ServerSideEncryptionConfiguration:
+          - BucketKeyEnabled: true
+            ServerSideEncryptionByDefault:
+              SSEAlgorithm: aws:kms
+              KMSMasterKeyID: !GetAtt ConsoleKey.Arn
+      PublicAccessBlockConfiguration:
+        BlockPublicAcls: true
+        BlockPublicPolicy: true
+        IgnorePublicAcls: true
+        RestrictPublicBuckets: true
+      # Enabled in every profile: host.py pins each deploy artifact by S3 VersionId.
+      VersioningConfiguration:
+        Status: Enabled
+      LifecycleConfiguration:
+        Rules:
+          - Id: AbortIncompleteMultipartUploads
+            Status: Enabled
+            AbortIncompleteMultipartUpload:
+              DaysAfterInitiation: 7
+
+  ConsoleWebBucket:
+    Type: AWS::S3::Bucket
+    DeletionPolicy: !Ref DataDeletionPolicy
+    UpdateReplacePolicy: !Ref DataDeletionPolicy
+    Properties:
+      BucketEncryption:
+        ServerSideEncryptionConfiguration:
+          - ServerSideEncryptionByDefault:
+              SSEAlgorithm: AES256
+      PublicAccessBlockConfiguration:
+        BlockPublicAcls: true
+        BlockPublicPolicy: true
+        IgnorePublicAcls: true
+        RestrictPublicBuckets: true
+      VersioningConfiguration:
+        Status: !Ref BucketVersioning
+
+  ConsoleDeadLetterQueue:
+    Type: AWS::SQS::Queue
+    Properties:
+      KmsMasterKeyId: !GetAtt ConsoleKey.Arn
+      MessageRetentionPeriod: 1209600
+
+  # DR25: the outbox's own dead letters (stream, EventBridge triggers, async invokes). SQS metrics have only the
+  # QueueName dimension, so a shared queue cannot alarm on outbox records alone; this one names a stuck Gateway head.
+  ControlBundleOutboxDeadLetterQueue:
+    Type: AWS::SQS::Queue
+    Properties:
+      KmsMasterKeyId: !GetAtt ConsoleKey.Arn
+      MessageRetentionPeriod: 1209600
+
+  ConsoleWorkRequestQueue:
+    Type: AWS::SQS::Queue
+    Properties:
+      KmsMasterKeyId: !GetAtt ConsoleKey.Arn
+      MessageRetentionPeriod: 1209600
+      VisibilityTimeout: 5400
+      RedrivePolicy:
+        deadLetterTargetArn: !GetAtt ConsoleDeadLetterQueue.Arn
+        maxReceiveCount: 5
+
+  ConsoleEventBus:
+    Type: AWS::Events::EventBus
+    Properties:
+      Name: !Sub "${AWS::StackName}-events"
+
+  ConsoleWorkRequestRule:
+    Type: AWS::Events::Rule
+    Properties:
+      EventBusName: !Ref ConsoleEventBus
+      EventPattern:
+        source:
+          - aigp.console
+        detail-type:
+          - aigp.console.ci.requested
+          - aigp.console.promotion.requested
+          - aigp.console.review.requested
+          - aigp.console.execution.requested
+          - aigp.console.onboarding.requested
+      State: ENABLED
+      Targets:
+        - Arn: !GetAtt ConsoleWorkRequestQueue.Arn
+          DeadLetterConfig:
+            Arn: !GetAtt ConsoleDeadLetterQueue.Arn
+          Id: console-work-requests
+
+  ConsoleWorkRequestQueuePolicy:
+    Type: AWS::SQS::QueuePolicy
+    Properties:
+      Queues:
+        - !Ref ConsoleWorkRequestQueue
+        - !Ref ConsoleDeadLetterQueue
+        - !Ref ControlBundleOutboxDeadLetterQueue
+      PolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Sid: EventBridgeWorkRequests
+            Effect: Allow
+            Principal:
+              Service: events.amazonaws.com
+            Action: sqs:SendMessage
+            Resource:
+              - !GetAtt ConsoleWorkRequestQueue.Arn
+              - !GetAtt ConsoleDeadLetterQueue.Arn
+            Condition:
+              ArnEquals:
+                AWS:SourceArn: !GetAtt ConsoleWorkRequestRule.Arn
+          - !If
+            - HasHookupBindingRefresh
+            - Sid: HookupBindingRefreshDeadLetters
+              Effect: Allow
+              Principal:
+                Service: events.amazonaws.com
+              Action: sqs:SendMessage
+              Resource: !GetAtt ControlBundleOutboxDeadLetterQueue.Arn
+              Condition:
+                ArnEquals:
+                  AWS:SourceArn: !GetAtt HookupBindingRefreshRule.Arn
+            - !Ref AWS::NoValue
+          - !If
+            - HasGatewayHead
+            - Sid: GatewayHeadRebuildDeadLetters
+              Effect: Allow
+              Principal:
+                Service: events.amazonaws.com
+              Action: sqs:SendMessage
+              Resource: !GetAtt ControlBundleOutboxDeadLetterQueue.Arn
+              Condition:
+                ArnEquals:
+                  AWS:SourceArn: !GetAtt GatewayHeadRebuildRule.Arn
+            - !Ref AWS::NoValue
+
+  ConsoleApiLogGroup:
+    Type: AWS::Logs::LogGroup
+    DeletionPolicy: !Ref NamedDataDeletionPolicy
+    UpdateReplacePolicy: !Ref DataDeletionPolicy
+    Properties:
+      LogGroupName: !Sub "/aws/lambda/${AWS::StackName}-api"
+      RetentionInDays: !Ref LogRetentionDays
+      KmsKeyId: !GetAtt ConsoleKey.Arn
+
+  ConsoleApiRole:
+    Type: AWS::IAM::Role
+    Metadata:
+      com.aws.cloudformation.Context:
+        why: Authenticated commands and approved native reads share the Console API role.
+        must:
+          - Preserve exact retained state and shared identity resources.
+          - Temporal secret reads require explicitly selected secret ARNs.
+          - Cognito current-authority reads must remain scoped to the assigned pool.
+          - Native metric queries use only pinned version-specific provider bindings.
+    Properties:
+      PermissionsBoundary: !If [HasPermissionsBoundary, !Ref PermissionsBoundaryArn, !Ref "AWS::NoValue"]
+      Tags:
+        - Key: aigp:permission-requirements
+          Value: harness.console.state harness.console.dispatch
+      AssumeRolePolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Effect: Allow
+            Principal:
+              Service: lambda.amazonaws.com
+            Action: sts:AssumeRole
+      # Every policy container of this role (these and the policy resources that name it) gets its PolicyDocument
+      # when host.py plans the stack: tools/iam_render.py from iam-catalog/grants/console.ConsoleApiRole.yaml.
+      Policies:
+        - PolicyName: ConsoleState
+        - !If
+          - HasAvpPolicyStore
+          - PolicyName: ConsoleAuthorization
+          - !Ref AWS::NoValue
+        # EXE-1 hook-up routes: exactly the calls hookup_routes.py and durable_routes.py make on the one flow,
+        # owned through apps/console/infra/iam-catalog/aigp-iam.yaml (the harness.execution.* requirements).
+        - !If
+          - HasHookupFlow
+          - PolicyName: HookupFlowConsole
+          - !Ref AWS::NoValue
+
+  # X-6b, X-12, CTL-4, CTL-5, CTL-9, OBS-1, CON-1, BLD-4, EXE-1: settings the API reads once at start (the Lambda environment is at its 4 KB limit).
+  AigpAgentsSettings:
+    Type: AWS::SSM::Parameter
+    Properties:
+      Name: !Sub "/aigp/console/${AWS::StackName}/agents"
+      Type: String
+      Description: AIGP agents and Agent Registry settings for the Console API (no secrets).
+      Value: !Sub
+        - >-
+          {"AIGP_AGENTS_GATEWAY_URL":"${AigpAgentsGatewayUrl}",
+          "AIGP_AGENTS_GUARDRAIL_ID":"${AigpAgentsGuardrailId}",
+          "AIGP_AGENTS_GUARDRAIL_VERSION":"${AigpAgentsGuardrailVersion}",
+          "AIGP_SECURITY_AGENT_SPACE_ID":"${AigpSecurityAgentSpaceId}",
+          "AIGP_DEVOPS_AGENT_SPACE_ID":"${AigpDevOpsAgentSpaceId}",
+          "AIGP_DEVOPS_AGENT_REGION":"${AigpDevOpsAgentRegion}",
+          "AIGP_AGENT_REGISTRY_ARNS":"${StageRegistryArnsText}",
+          "AIGP_POLICY_ENGINE":"${PolicyEngineMode} ${GatewayPolicyEngineArn}",
+          "AIGP_GUARDRAILS":"${ControlHubScopeRef}",
+          "AIGP_GATEWAY_OVERRIDES_SCHEMA":"${GatewayOverridesSchema}",
+          "AIGP_OBSERVER_DASHBOARDS":"cloudwatch",
+          "AIGP_CONSOLE_REVIEWER_POOLS":${ReviewerPoolsJson},
+          "AIGP_CONSOLE_DEMO_USE_CASE":"${DemoUseCase}",
+          "AIGP_TRY_AGENT_GATEWAY_URL":"${TryAgentGatewayUrl}",
+          "AIGP_TRY_AGENT_TARGETS":${TryAgentTargetsJson},
+          "AIGP_OBSERVER_CONVERSATION_LOG_PREFIXES":"${ConversationLogPrefixes}",
+          "AIGP_OBSERVER_CONSOLE_URL_TEMPLATE":"${ObserverConsoleUrlTemplate}",
+          "AIGP_OBSERVER_AGENTCORE_SESSION_FRAGMENT":"${ObserverAgentCoreSessionFragment}",
+          "AIGP_OBSERVER_RUNTIME_ENDPOINT":"${ObserverRuntimeEndpoint}",
+          "AIGP_HOOKUP_STATE_MACHINE_ARN":"${HookupStateMachineArn}",
+          "AIGP_HOOKUP_APPROVAL_TABLE":"${HookupApprovalTableName}",
+          "AIGP_HOOKUP_KIT_KEY_ARN":"${HookupKitKeyArn}",
+          "AIGP_HOOKUP_KEYS_BY_ARTIFACT_TYPE":${HookupKeysByArtifactType},
+          "AIGP_BUILD_SOURCE_BUCKET":"${BuildSourceBucketName}",
+          "AIGP_PROVISIONING_STATE_MACHINE_ARN":"${ProvisioningStateMachineArn}",
+          "AIGP_PROVISIONING_TASK_FUNCTION":"${ProvisioningTaskFunctionArn}",
+          "AIGP_HOOKUP_TASK_FUNCTION":"${HookupTaskFunctionArn}",
+          "AIGP_GATEWAY_OPERATOR_STATE_MACHINE_ARN":"${GatewayOperatorStateMachineArn}",
+          "AIGP_CONSOLE_CATALOG_KEY_ARNS":"${CatalogKeyArns}",
+          "AIGP_CONSOLE_ONBOARDING_CONFIGURATION_APPLICATION":"${PinApplication}",
+          "AIGP_CONSOLE_ONBOARDING_CONFIGURATION_ENVIRONMENT":"${PinEnvironment}",
+          "AIGP_CONSOLE_ONBOARDING_CONFIGURATION_PROFILE":"${PinProfile}"}
+        # EXE-1: the kit key is this stack's release-candidate key, as aigp-np-hookup's KitKeyArn; each artifact
+        # type keeps its own key (kit_verifier). Unset without the flow, so the routes stay unconfigured (503).
+        - HookupKitKeyArn: !If [HasHookupFlow, !GetAtt ConsoleCandidateKey.Arn, ""]
+          StageRegistryArnsText: !Join [",", !Ref StageRegistryArns]
+          # KMS-4: the platform key; each use case's key comes from its registry record (T8.5b, catalog_key_arns).
+          CatalogKeyArns: !Ref GatewayPolicyEngineKeyArn
+          HookupKeysByArtifactType: !If
+            - HasHookupFlow
+            - !Sub '{"hookup-kit":"${ConsoleCandidateKey.Arn}","control-bundle":"${ControlBundleSigningKey.Arn}"}'
+            - "{}"
+          # DR24 A1: the pin profile, as the outbox's; empty without it (hosted_settings skips empty values).
+          PinApplication: !If [HasApprovedConfigurationPin, !Ref GatewayAppConfigApplicationId, ""]
+          PinEnvironment: !If [HasApprovedConfigurationPin, !Ref GatewayApprovedConfigurationEnvironmentId, ""]
+          PinProfile: !If [HasApprovedConfigurationPin, !Ref GatewayApprovedConfigurationProfileId, ""]
+
+  # Read-only grants for the AIGP agent runner (X-6b) and the catalog lookups (CTL-4). No write action.
+  AigpAgentsReadOnlyPolicy:
+    Type: AWS::IAM::Policy
+    Properties:
+      PolicyName: AigpAgentsReadOnly
+      Roles: [!Ref ConsoleApiRole]
+
+  # T8.13: start the provisioning flow on an approved record and resume its parked review with the digest. Managed:
+  # inline, the Console API role's policies would be 10,535 bytes, over IAM's 10,240 (np 2026-12-08).
+  ProvisioningFlowConsoleManagedPolicy:
+    Type: AWS::IAM::ManagedPolicy
+    Condition: HasProvisioningFlow
+    Properties:
+      Description: "AIGP Console API provisioning flow: start, resume the binding review, read its executions"
+      Roles: [!Ref ConsoleApiRole]
+
+  # The conversation view's Logs Insights reads and the T-obs-2 masking route. Managed: inline, the Console API
+  # role's policies would be 10,796 bytes, over IAM's 10,240 (np 2026-12-09).
+  ConsoleObserveManagedPolicy:
+    Type: AWS::IAM::ManagedPolicy
+    Properties:
+      Description: "AIGP Console API observe reads (conversation view) and prompt-log masking"
+      Roles: [!Ref ConsoleApiRole]
+
+  # ConsoleState's AppConfig, secret, manifest, event, dashboard, key, log and dead-letter grants. Managed: inline, the
+  # Console API role's policies were about 10,200 of IAM's 10,240 bytes with np's parameters (2026-12-09).
+  ConsoleStateDeliveryManagedPolicy:
+    Type: AWS::IAM::ManagedPolicy
+    Properties:
+      Description: "AIGP Console API delivery grants moved out of ConsoleState (AppConfig, manifests, events, key, logs)"
+      Roles: [!Ref ConsoleApiRole]
+
+  # The catalog lookups of AigpAgentsReadOnly, managed: the Console API role's inline policies reached IAM's
+  # 10,240-byte limit (np 15 Nov). Removals are blocked on the Console stack, so the inline policy stays and shrinks.
+  AigpAgentsCatalogLookupsManagedPolicy:
+    Type: AWS::IAM::ManagedPolicy
+    Properties:
+      Description: "AIGP Console API catalog lookups (catalog_lookups.py), read-only"
+      Roles: [!Ref ConsoleApiRole]
+
+  # Agent model calls through the AgentCore Gateway (SigV4); the Gateway id and Region come from its URL.
+  AigpAgentsGatewayPolicy:
+    Type: AWS::IAM::Policy
+    Condition: HasAigpAgentsGateway
+    Properties:
+      PolicyName: AigpAgentsGateway
+      Roles: [!Ref ConsoleApiRole]
+
+  # CTL-4 registry approval (qualification.py AgentRegistryReleases): the Control approver reads and approves records
+  # in the stage registries, and reads their aigp:stage tags. No create, submit or update: Build (use_case_kit.py
+  # hookup-request, aigp promote) is the submitter, so the Console role can never approve its own submission. No delete.
+  AgentRegistryRecordsManagedPolicy:
+    Type: AWS::IAM::ManagedPolicy
+    Condition: HasAgentRegistry
+    Properties:
+      Description: "AIGP Console API AgentRegistryRecords; managed because the role inline policies reached the 10,240-byte limit (np 15 Nov)"
+      Roles: [!Ref ConsoleApiRole]
+
+  ConsoleHttpApi:
+    Type: AWS::Serverless::HttpApi
+    Properties:
+      StageName: !Ref StageName
+      AccessLogSettings:
+        DestinationArn: !GetAtt ConsoleAccessLogGroup.Arn
+        Format: >-
+          {"requestId":"$context.requestId","routeKey":"$context.routeKey",
+          "status":"$context.status","responseLength":"$context.responseLength",
+          "integrationError":"$context.integrationErrorMessage"}
+      Auth:
+        DefaultAuthorizer: ConsoleJwtAuthorizer
+        Authorizers:
+          ConsoleJwtAuthorizer:
+            IdentitySource: "$request.header.Authorization"
+            JwtConfiguration:
+              issuer: !If
+                - UsesBuiltInCognito
+                - !Sub "https://cognito-idp.${AWS::Region}.${AWS::URLSuffix}/${ConsoleUserPool}"
+                - !Ref JwtIssuer
+              audience: !If [UsesBuiltInCognito, [!Ref ConsoleUserPoolClient], !Ref JwtAudience]
+
+  ConsoleAccessLogGroup:
+    Type: AWS::Logs::LogGroup
+    DeletionPolicy: !Ref DataDeletionPolicy
+    UpdateReplacePolicy: !Ref DataDeletionPolicy
+    Properties:
+      RetentionInDays: !Ref LogRetentionDays
+      KmsKeyId: !GetAtt ConsoleKey.Arn
+
+  ConsoleApiFunction:
+    Type: AWS::Serverless::Function
+    Metadata:
+      com.aws.cloudformation.Context:
+        why: Exact deployment-approved adapter artifacts connect portable Console contracts to native services.
+        must:
+          - Requests cannot select configuration artifacts or provider imports.
+          - Configuration content and S3 object version must both be pinned.
+          - Registered inventory cannot imply observed workload health.
+    DependsOn: ConsoleApiLogGroup
+    Properties:
+      FunctionName: !Sub "${AWS::StackName}-api"
+      # S25: every caller (events, rules, permissions) names the `live` alias; host.py roll-artifact moves it.
+      AutoPublishAlias: live
+      AutoPublishCodeSha256: !Ref LambdaReleaseDigest
+      # hosted_settings reads AigpAgentsSettings once per container: a schema switch must change the function
+      # configuration so CloudFormation recycles warm containers (else they keep writing the old schema).
+      Description: !Sub "AIGP Console API (head ${GatewayHeadSchema}, overrides ${GatewayOverridesSchema}, policy ${PolicyEngineMode})"
+      Runtime: python3.12
+      Architectures: [arm64]
+      Handler: aigp_console_api.main.handler
+      # T-obs-6: JSON keeps a log line's extra fields (the try-agent answer's session.id and trace_id) for the DR16 view.
+      LoggingConfig:
+        LogFormat: JSON
+      CodeUri:
+        Bucket: !Ref LambdaArtifactBucket
+        Key: !Ref LambdaArtifactKey
+        Version: !Ref LambdaArtifactVersion
+      MemorySize: 1024
+      Timeout: 29
+      ReservedConcurrentExecutions: 50
+      Role: !GetAtt ConsoleApiRole.Arn
+      DeadLetterQueue:
+        Type: SQS
+        TargetArn: !GetAtt ConsoleDeadLetterQueue.Arn
+      Layers: !If
+        - HasAdoptionLayer
+        - [!Ref AdoptionLayerArn]
+        - !Ref AWS::NoValue
+      Environment:
+        Variables:
+          AIGP_CONSOLE_STATE_TABLE: !Ref ConsoleStateTable
+          AIGP_CONSOLE_MANIFEST_BUCKET: !Ref ConsoleManifestBucket
+          AIGP_CONSOLE_EVENT_BUS: !Ref ConsoleEventBus
+          AIGP_CONSOLE_ONBOARDING_CURSOR_SECRET: !Ref ConsoleOnboardingCursorSecret
+          AIGP_CONSOLE_ONBOARDING_ARTIFACT_BUCKET: !Ref ConsoleManifestBucket
+          AIGP_CONSOLE_ONBOARDING_POLICIES_JSON: !Ref OnboardingPoliciesJson
+          AIGP_CONSOLE_ONBOARDING_FACTORY: !Ref OnboardingFactory
+          AIGP_CONSOLE_COORDINATION_NATIVE_READ_MODE: delegate
+          AIGP_CONTROL_BUNDLE_BUCKET: !Ref ControlBundleBucket
+          AIGP_CONSOLE_NATIVE_READ_VERIFIER_ARN: !Ref NativeReadVerifierFunctionArn
+          AIGP_CONSOLE_NATIVE_READ_INVENTORY_DIGEST: !Ref NativeReadInventoryDigest
+          AIGP_CONSOLE_TEMPORAL_FACTORY: !Ref TemporalFactory
+          AIGP_CONSOLE_FINOPS_FACTORY: !Ref FinOpsFactory
+          AIGP_CONSOLE_TELEMETRY_FACTORY: !Ref TelemetryFactory
+          AIGP_CONSOLE_ONBOARDING_CONFIGURATION: !If [ApiReadsCompactConfiguration, !Join ["\n", [!Ref OnboardingConfigurationBucket, !Ref OnboardingConfigurationKey, !Ref OnboardingConfigurationVersion, !Ref OnboardingConfigurationSha256]], !Ref AWS::NoValue]
+          AIGP_CONSOLE_TEMPORAL_CONFIGURATION: !If [HasTemporalConfiguration, !Join ["\n", [!Ref TemporalConfigurationBucket, !Ref TemporalConfigurationKey, !Ref TemporalConfigurationVersion, !Ref TemporalConfigurationSha256]], !Ref AWS::NoValue]
+          AIGP_CONSOLE_SOURCE_REVISION: !Ref SourceRevision
+          AIGP_CONSOLE_ASSISTANT_REGION: !Ref AssistantModelRegion
+          AIGP_CONSOLE_API_BASE_PATH: !Sub "/${StageName}"
+          AIGP_CONSOLE_AUTH_MODE: oidc
+          AIGP_CONSOLE_JWT_ISSUER: !If
+            - UsesBuiltInCognito
+            - !Sub "https://cognito-idp.${AWS::Region}.${AWS::URLSuffix}/${ConsoleUserPool}"
+            - !Ref JwtIssuer
+          AIGP_CONSOLE_JWT_AUDIENCE: !If [UsesBuiltInCognito, !Ref ConsoleUserPoolClient, !Join [",", !Ref JwtAudience]]
+          AIGP_CONSOLE_REQUIRED_OAUTH_SCOPE: !Ref RequiredOAuthScope
+          AIGP_CONSOLE_ISSUER_TENANT_ID: !Ref IssuerTenantId
+          AIGP_CONSOLE_GROUP_SCOPES: !If [HasAuthorizationArtifact, "{}", !Ref GroupScopeMappingsJson]
+          AIGP_CONSOLE_AUTHORIZATION_BUCKET: !Ref AuthorizationArtifactBucket
+          AIGP_CONSOLE_AUTHORIZATION_KEY: !Ref AuthorizationArtifactKey
+          AIGP_CONSOLE_AUTHORIZATION_VERSION: !Ref AuthorizationArtifactVersion
+          AIGP_CONSOLE_AUTHORIZATION_SHA256: !Ref AuthorizationArtifactSha256
+          AIGP_CONSOLE_IDENTITY_PROVIDER: !If [UsesBuiltInCognito, cognito, !Ref IdentityProviderKind]
+          AIGP_CONSOLE_IDENTITY_DIRECTORY_ENABLED: !If [HasCognitoDirectory, "true", "false"]
+          AIGP_CONSOLE_ADMIN_IDENTITY_ENABLED: !If [HasAdminIdentity, "true", !Ref AWS::NoValue]
+          AIGP_CONSOLE_SETTINGS_PARAMETER: !If [HasAdminIdentity, !Sub "/aigp/${AWS::StackName}/console/settings", !Ref AWS::NoValue]
+          AIGP_CONSOLE_SPOKE_GROUPS_ENABLED: !If [HasSpokeGroups, "true", "false"]
+          AIGP_CONSOLE_PROVIDER_TENANT_MAPPINGS: !If
+            - UsesBuiltInCognito
+            - !Sub '{"cognito:${TenantId}":"${SecurityDomain}"}'
+            - !Ref ProviderTenantMappingsJson
+          # The persona table: role_actions in config/roles.json, filled by host.py environment_identity.
+          AIGP_CONSOLE_ROLE_ACTIONS: !If [HasAuthorizationArtifact, "{}", !Ref RoleActionMappingsJson]
+          AIGP_CONSOLE_ACCOUNT_ID: !Ref AWS::AccountId
+          AIGP_CONSOLE_SECURITY_DOMAIN: !Ref SecurityDomain
+          AIGP_HARDENING_MODE: !Ref HardeningMode
+          AIGP_CONSOLE_APPROVAL_ISSUER: !Ref ApprovalIssuer
+          AIGP_CONSOLE_APPROVAL_KEY: !GetAtt ConsoleApprovalKey.Arn
+          AIGP_CONSOLE_SCOPE_CLAIM: !Ref ScopeClaim
+          AIGP_CONSOLE_AVP_POLICY_STORE_ID: !If
+            - HasAvpPolicyStore
+            - !Ref AvpPolicyStoreId
+            - !Ref AWS::NoValue
+          AIGP_CONSOLE_ADOPTION_FACTORY: !If
+            - HasAdoptionFactory
+            - !Ref AdoptionFactory
+            - !Ref AWS::NoValue
+          # CON-5: the Executor's Pause deploys the EXE-2 GatewayOverrides document; all four or none.
+          AIGP_GATEWAY_APPCONFIG_APPLICATION: !If [HasGatewayOverrides, !Ref GatewayAppConfigApplicationId, !Ref AWS::NoValue]
+          AIGP_GATEWAY_OVERRIDES_ENVIRONMENT: !If [HasGatewayOverrides, !Ref GatewayOverridesEnvironmentId, !Ref AWS::NoValue]
+          AIGP_GATEWAY_OVERRIDES_PROFILE: !If [HasGatewayOverrides, !Ref GatewayOverridesProfileId, !Ref AWS::NoValue]
+          AIGP_GATEWAY_OVERRIDES_STRATEGY: !If [HasGatewayOverrides, !Ref ControlBundlePointerStrategy, !Ref AWS::NoValue]
+      Events:
+        Root:
+          Type: HttpApi
+          Properties:
+            ApiId: !Ref ConsoleHttpApi
+            Path: /
+            Method: ANY
+            Auth:
+              AuthorizationScopes: [!Ref RequiredOAuthScope]
+        Proxy:
+          Type: HttpApi
+          Properties:
+            ApiId: !Ref ConsoleHttpApi
+            Path: /{proxy+}
+            Method: ANY
+            Auth:
+              AuthorizationScopes: [!Ref RequiredOAuthScope]
+
+  ConsoleApiErrorAlarm:
+    Type: AWS::CloudWatch::Alarm
+    Properties:
+      AlarmDescription: Console API errors exceeded the deployment threshold.
+      Namespace: AWS/Lambda
+      MetricName: Errors
+      Dimensions:
+        - Name: FunctionName
+          Value: !Ref ConsoleApiFunction
+      Statistic: Sum
+      Period: 300
+      EvaluationPeriods: 1
+      DatapointsToAlarm: 1
+      Threshold: 1
+      ComparisonOperator: GreaterThanOrEqualToThreshold
+      TreatMissingData: notBreaching
+
+  ConsoleOriginAccessControl:
+    Type: AWS::CloudFront::OriginAccessControl
+    Properties:
+      OriginAccessControlConfig:
+        Name: !Sub "${AWS::StackName}-web"
+        OriginAccessControlOriginType: s3
+        SigningBehavior: always
+        SigningProtocol: sigv4
+
+  ConsoleNoCachePolicy:
+    Type: AWS::CloudFront::CachePolicy
+    Properties:
+      CachePolicyConfig:
+        Name: !Sub "${AWS::StackName}-api-no-cache"
+        DefaultTTL: 0
+        MaxTTL: 0
+        MinTTL: 0
+        ParametersInCacheKeyAndForwardedToOrigin:
+          EnableAcceptEncodingBrotli: false
+          EnableAcceptEncodingGzip: false
+          HeadersConfig:
+            HeaderBehavior: none
+          CookiesConfig:
+            CookieBehavior: none
+          QueryStringsConfig:
+            QueryStringBehavior: none
+
+  ConsoleSecurityHeaders:
+    Type: AWS::CloudFront::ResponseHeadersPolicy
+    Properties:
+      ResponseHeadersPolicyConfig:
+        Name: !Sub "${AWS::StackName}-security"
+        SecurityHeadersConfig:
+          ContentSecurityPolicy:
+            ContentSecurityPolicy: !If
+              - UsesBuiltInCognito
+              - !Sub >-
+                default-src 'self'; connect-src 'self' https://cognito-idp.${AWS::Region}.${AWS::URLSuffix}
+                https://${ConsoleUserPoolDomain}.auth.${AWS::Region}.amazoncognito.com;
+                img-src 'self' data:; style-src 'self' 'unsafe-inline'; font-src 'self' data:;
+                script-src 'self'; frame-ancestors 'none'; object-src 'none'; base-uri 'self'
+              - !Sub >-
+                default-src 'self'; connect-src 'self' ${OidcConnectSources};
+                img-src 'self' data:; style-src 'self' 'unsafe-inline'; font-src 'self' data:;
+                script-src 'self'; frame-ancestors 'none'; object-src 'none'; base-uri 'self'
+            Override: true
+          ContentTypeOptions:
+            Override: true
+          FrameOptions:
+            FrameOption: DENY
+            Override: true
+          ReferrerPolicy:
+            ReferrerPolicy: no-referrer
+            Override: true
+          StrictTransportSecurity:
+            AccessControlMaxAgeSec: 63072000
+            IncludeSubdomains: true
+            Preload: true
+            Override: true
+
+  ConsoleDistribution:
+    Type: AWS::CloudFront::Distribution
+    Properties:
+      DistributionConfig:
+        Enabled: true
+        HttpVersion: http2and3
+        IPV6Enabled: true
+        DefaultRootObject: index.html
+        PriceClass: PriceClass_100
+        WebACLId: !If [HasWebAcl, !Ref WebAclArn, !Ref AWS::NoValue]
+        Origins:
+          - Id: WebOrigin
+            DomainName: !GetAtt ConsoleWebBucket.RegionalDomainName
+            OriginAccessControlId: !GetAtt ConsoleOriginAccessControl.Id
+            S3OriginConfig: {}
+          - Id: ApiOrigin
+            DomainName: !Sub "${ConsoleHttpApi}.execute-api.${AWS::Region}.${AWS::URLSuffix}"
+            OriginPath: !Sub "/${StageName}"
+            CustomOriginConfig:
+              OriginProtocolPolicy: https-only
+        DefaultCacheBehavior:
+          TargetOriginId: WebOrigin
+          ViewerProtocolPolicy: redirect-to-https
+          AllowedMethods: [GET, HEAD, OPTIONS]
+          CachedMethods: [GET, HEAD, OPTIONS]
+          Compress: true
+          ResponseHeadersPolicyId: !Ref ConsoleSecurityHeaders
+          CachePolicyId: !Ref ConsoleNoCachePolicy
+          FunctionAssociations:
+            - EventType: viewer-request
+              FunctionARN: !GetAtt ConsoleRouteFunction.FunctionARN
+        CacheBehaviors:
+          - PathPattern: "assets/*"
+            TargetOriginId: WebOrigin
+            ViewerProtocolPolicy: redirect-to-https
+            AllowedMethods: [GET, HEAD, OPTIONS]
+            CachedMethods: [GET, HEAD, OPTIONS]
+            Compress: true
+            CachePolicyId: 658327ea-f89d-4fab-a63d-7e88639e58f6
+            ResponseHeadersPolicyId: !Ref ConsoleSecurityHeaders
+          - PathPattern: "v1/*"
+            TargetOriginId: ApiOrigin
+            ViewerProtocolPolicy: https-only
+            AllowedMethods: [GET, HEAD, OPTIONS, PUT, PATCH, POST, DELETE]
+            CachedMethods: [GET, HEAD, OPTIONS]
+            Compress: true
+            CachePolicyId: !Ref ConsoleNoCachePolicy
+            OriginRequestPolicyId: b689b0a8-53d0-40ab-baf2-68738e2966ac
+            ResponseHeadersPolicyId: !Ref ConsoleSecurityHeaders
+
+  ConsoleWebBucketPolicy:
+    Type: AWS::S3::BucketPolicy
+    Properties:
+      Bucket: !Ref ConsoleWebBucket
+      PolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Sid: AllowCloudFrontRead
+            Effect: Allow
+            Principal:
+              Service: cloudfront.amazonaws.com
+            Action: s3:GetObject
+            Resource: !Sub "${ConsoleWebBucket.Arn}/*"
+            Condition:
+              StringEquals:
+                AWS:SourceArn: !Sub >-
+                  arn:${AWS::Partition}:cloudfront::${AWS::AccountId}:distribution/${ConsoleDistribution}
+
+
+  ConsoleRouteFunction:
+    Type: AWS::CloudFront::Function
+    Properties:
+      Name: !Sub "${AWS::StackName}-routes"
+      AutoPublish: true
+      FunctionConfig:
+        Comment: Rewrite extensionless frontend paths to the app shell; preserve API errors.
+        Runtime: cloudfront-js-2.0
+      FunctionCode: |
+        function handler(event) {
+          var request = event.request;
+          // Any path whose last segment has no '.' is a frontend route (files such as /assets/a.js and
+          // /runtime-config.json pass through), so new screens ship without a stack update. API paths
+          // use their own behaviour; the /v1/ guard keeps API errors intact even if that ever changes.
+          var segment = request.uri.substring(request.uri.lastIndexOf('/') + 1);
+          if (request.uri.indexOf('/v1/') !== 0 && segment.indexOf('.') === -1) request.uri = '/index.html';
+          return request;
+        }
+
+  ConsoleCandidateKey:
+    Type: AWS::KMS::Key
+    DeletionPolicy: Retain
+    UpdateReplacePolicy: Retain
+    Properties:
+      KeySpec: ECC_NIST_P256
+      KeyUsage: SIGN_VERIFY
+      KeyPolicy:
+        Version: "2012-10-17"
+        Statement:
+          - Effect: Allow
+            Principal:
+              AWS: !Sub "arn:${AWS::Partition}:iam::${AWS::AccountId}:root"
+            Action: "kms:*"
+            Resource: "*"
+
+  ConsoleApprovalKey:
+    Type: AWS::KMS::Key
+    DeletionPolicy: Retain
+    UpdateReplacePolicy: Retain
+    Properties:
+      KeySpec: ECC_NIST_P256
+      KeyUsage: SIGN_VERIFY
+      KeyPolicy:
+        Version: "2012-10-17"
+        Statement:
+          - Effect: Allow
+            Principal:
+              AWS: !Sub "arn:${AWS::Partition}:iam::${AWS::AccountId}:root"
+            Action: "kms:*"
+            Resource: "*"
+
+  ConsoleApprovalIssuerPolicy:
+    Type: AWS::IAM::Policy
+    Properties:
+      PolicyName: ConsoleApprovalIssuer
+      Roles: [!Ref ConsoleApiRole]
+
+  ControlBundleSigningKey:
+    Type: AWS::KMS::Key
+    DeletionPolicy: Retain
+    UpdateReplacePolicy: Retain
+    Properties:
+      Description: !Sub "${AWS::StackName} control bundle signing (Control only, T5 part 1)"
+      # Asymmetric keys cannot rotate: rotation is a new key plus an alias move; readers trust a key set.
+      KeySpec: ECC_NIST_P256
+      KeyUsage: SIGN_VERIFY
+      KeyPolicy:
+        Version: "2012-10-17"
+        Statement:
+          - Sid: RootAdministration
+            Effect: Allow
+            Principal:
+              AWS: !Sub "arn:${AWS::Partition}:iam::${AWS::AccountId}:root"
+            Action: "kms:*"
+            Resource: "*"
+          - Sid: SignControlRoleOnly
+            Effect: Deny
+            Principal: "*"
+            Action: kms:Sign
+            Resource: "*"
+            Condition:
+              ArnNotEquals:
+                aws:PrincipalArn: !GetAtt ConsoleApiRole.Arn
+
+  ControlBundleSigningKeyAlias:
+    Type: AWS::KMS::Alias
+    Properties:
+      AliasName: alias/aigp-control-bundle-signing
+      TargetKeyId: !Ref ControlBundleSigningKey
+
+  ControlBundleBucket:
+    Type: AWS::S3::Bucket
+    DeletionPolicy: !Ref DataDeletionPolicy
+    UpdateReplacePolicy: !Ref DataDeletionPolicy
+    Properties:
+      # SSE-S3 so Build and Execution readers need no ConsoleKey grant; integrity comes from the signature.
+      BucketEncryption:
+        ServerSideEncryptionConfiguration:
+          - ServerSideEncryptionByDefault:
+              SSEAlgorithm: AES256
+      PublicAccessBlockConfiguration:
+        BlockPublicAcls: true
+        BlockPublicPolicy: true
+        IgnorePublicAcls: true
+        RestrictPublicBuckets: true
+      # Always on: readers pin each bundle object by S3 VersionId and SHA-256.
+      VersioningConfiguration:
+        Status: Enabled
+      LifecycleConfiguration:
+        Rules:
+          - Id: AbortIncompleteMultipartUploads
+            Status: Enabled
+            AbortIncompleteMultipartUpload:
+              DaysAfterInitiation: 7
+
+  ControlBundlePublisherPolicy:
+    Type: AWS::IAM::Policy
+    Properties:
+      PolicyName: ControlBundlePublisher
+      Roles: [!Ref ConsoleApiRole]
+
+  # GatewayPolicyPublisher's engine-write and scope statements, managed: the Console API role's inline policies reached
+  # IAM's 10,240-byte limit (np 15 Nov); removals are blocked on the Console stack, so the inline policy stays and shrinks.
+  GatewayPolicyPublisherManagedPolicy:
+    Type: AWS::IAM::ManagedPolicy
+    Condition: HasGatewayPolicyEngine
+    Metadata:
+      cfn-lint:
+        config:
+          ignore_checks: [W1030, W1031]  # the ARNs are empty only when this condition removes the policy
+    Properties:
+      Description: "AIGP Console API Gateway policy publishing (engine writes, exact-Gateway scope)"
+      Roles: [!Ref ConsoleApiRole]
+
+  GatewayPolicyPublisherPolicy:
+    Type: AWS::IAM::Policy
+    Condition: HasGatewayPolicyEngine
+    Metadata:
+      cfn-lint:
+        config:
+          ignore_checks: [W1030, W1031]  # the ARNs are empty only when this condition removes the policy
+    Properties:
+      PolicyName: GatewayPolicyPublisher
+      Roles: [!Ref ConsoleApiRole]
+
+  ControlBundlePointerApplication:
+    Type: AWS::AppConfig::Application
+    Properties:
+      Name: !Sub "${AWS::StackName}-control-bundle"
+
+  ControlBundlePointerEnvironment:
+    Type: AWS::AppConfig::Environment
+    Properties:
+      ApplicationId: !Ref ControlBundlePointerApplication
+      Name: control-bundle-head
+
+  ControlBundlePointerProfile:
+    Type: AWS::AppConfig::ConfigurationProfile
+    Properties:
+      ApplicationId: !Ref ControlBundlePointerApplication
+      Name: control-bundle-head
+      LocationUri: hosted
+      Type: AWS.Freeform
+      Validators:
+        # Generated by control_bundles.appconfig_pointer_schema(); a test keeps it equal.
+        - Type: JSON_SCHEMA
+          Content: '{"$schema":"http://json-schema.org/draft-04/schema#","additionalProperties":false,"definitions":{"BreachAction":{"enum":["warn","throttle","refuse"],"title":"BreachAction","type":"string"},"BudgetLevel":{"enum":["account","lob","use_case","agent","session"],"title":"BudgetLevel","type":"string"},"BudgetRule":{"additionalProperties":false,"properties":{"breach_action":{"$ref":"#/definitions/BreachAction","default":"refuse"},"level":{"$ref":"#/definitions/BudgetLevel"},"limit_usd":{"anyOf":[{"exclusiveMinimum":true,"minimum":0.0,"type":"number"},{"pattern":"^(?!^[-+.]*$)[+-]?0*(?:\\d{0,12}|(?=[\\d.]{1,19}0*$)\\d{0,12}\\.\\d{0,6}0*$)","type":"string"}],"title":"Limit Usd"},"requests_per_minute":{"anyOf":[{"maximum":10000000,"minimum":1,"type":"integer"},{"type":"null"}],"default":null,"title":"Requests Per Minute"},"scope_ref":{"maxLength":512,"minLength":1,"title":"Scope Ref","type":"string"},"tokens_per_minute":{"anyOf":[{"maximum":10000000,"minimum":1,"type":"integer"},{"type":"null"}],"default":null,"title":"Tokens Per Minute"}},"required":["level","scope_ref","limit_usd"],"title":"BudgetRule","type":"object"},"CompiledBindingSubject":{"additionalProperties":false,"properties":{"adopter_ref":{"maxLength":512,"minLength":1,"title":"Adopter Ref","type":"string"},"application_ref":{"maxLength":512,"pattern":"^application:[A-Za-z0-9_.:-]+$","title":"Application Ref","type":"string"},"compilation_ref":{"maxLength":512,"minLength":1,"title":"Compilation Ref","type":"string"},"compiler_revision":{"maxLength":128,"minLength":1,"title":"Compiler Revision","type":"string"},"environment":{"maxLength":512,"pattern":"^environment:[A-Za-z0-9_.:-]+$","title":"Environment","type":"string"},"scope_ref":{"maxLength":512,"minLength":1,"title":"Scope Ref","type":"string"},"sdk_release_ref":{"maxLength":512,"minLength":1,"title":"Sdk Release Ref","type":"string"},"source_subject_ref":{"maxLength":512,"minLength":1,"title":"Source Subject Ref","type":"string"},"target_binding_ref":{"maxLength":512,"minLength":1,"title":"Target Binding Ref","type":"string"}},"required":["application_ref","environment","scope_ref","target_binding_ref","source_subject_ref","sdk_release_ref","adopter_ref","compiler_revision","compilation_ref"],"title":"CompiledBindingSubject","type":"object"},"CompiledBundleExpectation":{"additionalProperties":false,"description":"Trusted, out-of-band approved binding coordinates, never bundle-derived.","properties":{"bundle_digest":{"pattern":"^sha256:[0-9a-f]{64}$","title":"Bundle Digest","type":"string"},"generator_version":{"maxLength":128,"minLength":1,"title":"Generator Version","type":"string"},"subject":{"$ref":"#/definitions/CompiledBindingSubject"},"wiring_template_ref":{"maxLength":512,"minLength":1,"title":"Wiring Template Ref","type":"string"}},"required":["bundle_digest","subject","generator_version","wiring_template_ref"],"title":"CompiledBundleExpectation","type":"object"},"GatewayBudget":{"additionalProperties":false,"description":"The Gateway budget caps. Control owns them (owner decision 2026-11-11); the Gateway\ninterceptors read them from the enforced hub bundle and admit no call without them.","properties":{"limits":{"items":{"$ref":"#/definitions/GatewayBudgetLimit"},"maxItems":4,"minItems":2,"title":"Limits","type":"array"},"single_request_limit_usd":{"anyOf":[{"exclusiveMinimum":true,"minimum":0.0,"type":"number"},{"pattern":"^(?!^[-+.]*$)[+-]?0*(?:\\d{0,12}|(?=[\\d.]{1,19}0*$)\\d{0,12}\\.\\d{0,6}0*$)","type":"string"}],"title":"Single Request Limit Usd"}},"required":["single_request_limit_usd","limits"],"title":"GatewayBudget","type":"object"},"GatewayBudgetLimit":{"additionalProperties":false,"description":"One per-window cap the Gateway interceptors hold every call against, named by a hub budget level.","properties":{"amount_usd":{"anyOf":[{"exclusiveMinimum":true,"minimum":0.0,"type":"number"},{"pattern":"^(?!^[-+.]*$)[+-]?0*(?:\\d{0,12}|(?=[\\d.]{1,19}0*$)\\d{0,12}\\.\\d{0,6}0*$)","type":"string"}],"title":"Amount Usd"},"level":{"enum":["use_case","agent"],"title":"Level","type":"string"},"window":{"enum":["day","month"],"title":"Window","type":"string"}},"required":["level","window","amount_usd"],"title":"GatewayBudgetLimit","type":"object"},"GuardrailRef":{"additionalProperties":false,"properties":{"guardrail_identifier":{"maxLength":512,"minLength":1,"title":"Guardrail Identifier","type":"string"},"version":{"pattern":"^[1-9][0-9]{0,7}$","title":"Version","type":"string"}},"required":["guardrail_identifier","version"],"title":"GuardrailRef","type":"object"},"GuardrailSettings":{"additionalProperties":false,"description":"The Guardrails of one scope: definitions at the hub, additions at a spoke.","properties":{"enabled":{"anyOf":[{"type":"boolean"},{"type":"null"}],"default":null,"title":"Enabled"},"guardrails":{"default":[],"items":{"$ref":"#/definitions/GuardrailRef"},"maxItems":2,"title":"Guardrails","type":"array"}},"title":"GuardrailSettings","type":"object"},"ModelRequestLimits":{"additionalProperties":false,"description":"The model request an agent may send on a Gateway model route. Control owns these maxima next to the budgets\n(owner decision 2026-11-11): the approved configuration derives each model route''s request schema and price\nceiling from them, the interceptor enforces that schema, and the agent reads them so it never sends more.","properties":{"document_chars":{"maximum":100000,"minimum":1,"title":"Document Chars","type":"integer"},"documents":{"maximum":10,"minimum":1,"title":"Documents","type":"integer"},"history_turn_chars":{"maximum":100000,"minimum":1,"title":"History Turn Chars","type":"integer"},"history_turns":{"maximum":20,"minimum":0,"title":"History Turns","type":"integer"},"max_tokens":{"maximum":100000,"minimum":1,"title":"Max Tokens","type":"integer"},"request_turn_chars":{"maximum":100000,"minimum":1,"title":"Request Turn Chars","type":"integer"},"system_chars":{"maximum":100000,"minimum":1,"title":"System Chars","type":"integer"},"temperature_max":{"maximum":1,"minimum":0,"title":"Temperature Max","type":"number"}},"required":["system_chars","history_turns","history_turn_chars","documents","document_chars","request_turn_chars","max_tokens","temperature_max"],"title":"ModelRequestLimits","type":"object"},"ObjectPin":{"additionalProperties":false,"properties":{"key":{"pattern":"^control-bundles/[0-9a-f]{64}\\.json$","title":"Key","type":"string"},"sha256":{"pattern":"^[0-9a-f]{64}$","title":"Sha256","type":"string"},"version_id":{"maxLength":1024,"minLength":1,"title":"Version Id","type":"string"}},"required":["key","version_id","sha256"],"title":"ObjectPin","type":"object"}},"description":"The authoritative pointer to the current signed bundle of one scope.","properties":{"activation_version":{"minimum":0,"title":"Activation Version","type":"integer"},"budgets":{"default":[],"items":{"$ref":"#/definitions/BudgetRule"},"title":"Budgets","type":"array"},"bundle_digest":{"pattern":"^sha256:[0-9a-f]{64}$","title":"Bundle Digest","type":"string"},"bundle_ref":{"maxLength":512,"minLength":1,"title":"Bundle Ref","type":"string"},"catalog":{"anyOf":[{"$ref":"#/definitions/ObjectPin"},{"type":"null"}],"default":null},"configuration":{"$ref":"#/definitions/ObjectPin"},"envelope":{"$ref":"#/definitions/ObjectPin"},"expectation":{"$ref":"#/definitions/CompiledBundleExpectation"},"gateway_budget":{"anyOf":[{"$ref":"#/definitions/GatewayBudget"},{"type":"null"}],"default":null},"guardrails":{"$ref":"#/definitions/GuardrailSettings","default":{"enabled":null,"guardrails":[]}},"model_request":{"anyOf":[{"$ref":"#/definitions/ModelRequestLimits"},{"type":"null"}],"default":null},"policies":{"anyOf":[{"$ref":"#/definitions/ObjectPin"},{"type":"null"}],"default":null},"profile_ref":{"maxLength":512,"minLength":1,"title":"Profile Ref","type":"string"},"published_at":{"format":"date-time","title":"Published At","type":"string"},"scope_ref":{"maxLength":512,"minLength":1,"title":"Scope Ref","type":"string"},"signing_key_arn":{"maxLength":2048,"minLength":1,"title":"Signing Key Arn","type":"string"},"version":{"minimum":1,"title":"Version","type":"integer"}},"required":["scope_ref","version","bundle_ref","bundle_digest","profile_ref","activation_version","signing_key_arn","envelope","configuration","expectation","published_at"],"title":"ControlBundleHead","type":"object"}'
+
+  ControlBundlePointerStrategy:
+    Type: AWS::AppConfig::DeploymentStrategy
+    Properties:
+      Name: !Sub "${AWS::StackName}-control-bundle-zero-bake"
+      DeploymentDurationInMinutes: 0
+      FinalBakeTimeInMinutes: 0
+      GrowthFactor: 100
+      GrowthType: LINEAR
+      ReplicateTo: NONE
+
+  ControlBundleOutboxLogGroup:
+    Type: AWS::Logs::LogGroup
+    DeletionPolicy: !Ref NamedDataDeletionPolicy
+    UpdateReplacePolicy: !Ref DataDeletionPolicy
+    Properties:
+      LogGroupName: !Sub "/aws/lambda/${AWS::StackName}-control-bundle-outbox"
+      RetentionInDays: !Ref LogRetentionDays
+      KmsKeyId: !GetAtt ConsoleKey.Arn
+
+  ControlBundleOutboxRole:
+    Type: AWS::IAM::Role
+    Properties:
+      PermissionsBoundary: !If [HasPermissionsBoundary, !Ref PermissionsBoundaryArn, !Ref "AWS::NoValue"]
+      AssumeRolePolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Effect: Allow
+            Principal: {Service: lambda.amazonaws.com}
+            Action: sts:AssumeRole
+      Policies:
+        - PolicyName: ControlBundleOutbox
+          PolicyDocument:
+            Version: "2012-10-17"
+            Statement:
+              - Effect: Allow
+                Action: [dynamodb:DescribeStream, dynamodb:GetRecords, dynamodb:GetShardIterator, dynamodb:ListStreams]
+                Resource: !GetAtt ConsoleStateTable.StreamArn
+              - Sid: CommittedHead  # DR25 host.py rebuild-head and T10.5: committed head items (hub and spokes), nothing else
+                Effect: Allow
+                Action: dynamodb:GetItem
+                Resource: !GetAtt ConsoleStateTable.Arn
+                Condition:
+                  ForAllValues:StringEquals:
+                    dynamodb:LeadingKeys: [control-bundle-head]
+                  "Null":
+                    dynamodb:LeadingKeys: "false"
+              - Effect: Allow
+                # GenerateDataKey: the HeadStream and async failure records go to the ConsoleKey-encrypted queue
+                Action: [kms:Decrypt, kms:GenerateDataKey]
+                Resource: !GetAtt ConsoleKey.Arn
+              - Sid: DeadLetterDelivery
+                Effect: Allow
+                # Lambda sends both failure records (HeadStream on-failure, the function's DeadLetterQueue) as this role
+                Action: sqs:SendMessage
+                Resource: !GetAtt ControlBundleOutboxDeadLetterQueue.Arn
+              - Effect: Allow
+                Action: appconfig:CreateHostedConfigurationVersion
+                # AWS authorizes this action on the application AND the profile (service reference)
+                Resource:
+                  - !Sub "arn:${AWS::Partition}:appconfig:${AWS::Region}:${AWS::AccountId}:application/${ControlBundlePointerApplication}"
+                  - !Sub "arn:${AWS::Partition}:appconfig:${AWS::Region}:${AWS::AccountId}:application/${ControlBundlePointerApplication}/configurationprofile/${ControlBundlePointerProfile}"
+              - Effect: Allow
+                Action: appconfig:StartDeployment
+                Resource:
+                  - !Sub "arn:${AWS::Partition}:appconfig:${AWS::Region}:${AWS::AccountId}:application/${ControlBundlePointerApplication}"
+                  - !Sub "arn:${AWS::Partition}:appconfig:${AWS::Region}:${AWS::AccountId}:application/${ControlBundlePointerApplication}/environment/${ControlBundlePointerEnvironment}"
+                  - !Sub "arn:${AWS::Partition}:appconfig:${AWS::Region}:${AWS::AccountId}:application/${ControlBundlePointerApplication}/configurationprofile/${ControlBundlePointerProfile}"
+                  - !Sub "arn:${AWS::Partition}:appconfig:${AWS::Region}:${AWS::AccountId}:deploymentstrategy/${ControlBundlePointerStrategy}"
+              - Effect: Allow
+                Action: events:PutEvents
+                Resource: !GetAtt ConsoleEventBus.Arn
+              - Effect: Allow
+                Action: [logs:CreateLogStream, logs:PutLogEvents]
+                Resource: !Sub "${ControlBundleOutboxLogGroup.Arn}:*"
+              - !If
+                - HasGatewayHead
+                - Sid: AdvanceGatewayHead
+                  Effect: Allow
+                  # ListDeployments: the outbox compares with the DEPLOYED head, not the newest hosted version
+                  Action: [appconfig:ListDeployments, appconfig:GetHostedConfigurationVersion, appconfig:CreateHostedConfigurationVersion, appconfig:StartDeployment]
+                  Resource:
+                    - !Sub "arn:${AWS::Partition}:appconfig:${AWS::Region}:${AWS::AccountId}:application/${GatewayAppConfigApplicationId}"
+                    - !Sub "arn:${AWS::Partition}:appconfig:${AWS::Region}:${AWS::AccountId}:application/${GatewayAppConfigApplicationId}/configurationprofile/${GatewayHeadProfileId}"
+                    - !Sub "arn:${AWS::Partition}:appconfig:${AWS::Region}:${AWS::AccountId}:application/${GatewayAppConfigApplicationId}/configurationprofile/${GatewayHeadProfileId}/hostedconfigurationversion/*"
+                    - !Sub "arn:${AWS::Partition}:appconfig:${AWS::Region}:${AWS::AccountId}:application/${GatewayAppConfigApplicationId}/environment/${GatewayHeadEnvironmentId}"
+                    - !Sub "arn:${AWS::Partition}:appconfig:${AWS::Region}:${AWS::AccountId}:deploymentstrategy/${ControlBundlePointerStrategy}"
+                - !Ref AWS::NoValue
+              - !If
+                - HasApprovedConfigurationPin
+                - Sid: ApprovedConfigurationPin
+                  Effect: Allow
+                  Action: [appconfig:StartConfigurationSession, appconfig:GetLatestConfiguration]
+                  Resource: !Sub "arn:${AWS::Partition}:appconfig:${AWS::Region}:${AWS::AccountId}:application/${GatewayAppConfigApplicationId}/environment/${GatewayApprovedConfigurationEnvironmentId}/configuration/${GatewayApprovedConfigurationProfileId}"
+                - !Ref AWS::NoValue
+              - !If
+                - HasGatewayHead
+                - Sid: ApprovedGatewayConfiguration
+                  Effect: Allow
+                  Action: s3:GetObjectVersion
+                  Resource: !Sub "${ConsoleManifestBucket.Arn}/approved-platform/onboarding/*"
+                - !Ref AWS::NoValue
+              - !If
+                - HasGatewayHead
+                - Sid: ControlBundlePairs  # T10.5: each client's hub and spoke bundle and catalog, by their head pins
+                  Effect: Allow
+                  Action: s3:GetObject
+                  Resource: !Sub "${ControlBundleBucket.Arn}/control-bundles/*"
+                - !Ref AWS::NoValue
+              # The hook-up read-back owns each Gateway binding (D6): the outbox reads only the binding documents.
+              - !If
+                - HasHookupFlow
+                - Sid: HookupBindings
+                  Effect: Allow
+                  Action: dynamodb:Query
+                  Resource: !Sub "arn:${AWS::Partition}:dynamodb:${AWS::Region}:${AWS::AccountId}:table/${HookupApprovalTableName}"
+                  Condition:
+                    ForAllValues:StringEquals:
+                      dynamodb:LeadingKeys: [worker-documents]
+                    "Null":
+                      dynamodb:LeadingKeys: "false"
+                - !Ref AWS::NoValue
+              - !If
+                - HasHookupFlow
+                - Sid: HookupBindingsKey  # kms-access-matrix np-gateway-key.GatewayKey.yaml
+                  Effect: Allow
+                  Action: kms:Decrypt
+                  Resource: !Ref HookupTableKeyArn
+                  Condition:
+                    StringEquals:
+                      kms:ViaService: !Sub "dynamodb.${AWS::Region}.${AWS::URLSuffix}"
+                - !Ref AWS::NoValue
+
+  ControlBundleOutboxFunction:
+    Type: AWS::Serverless::Function
+    Metadata:
+      com.aws.cloudformation.Context:
+        why: The head item Streams record is the outbox; the head CAS is the only commit point (T3).
+        must:
+          - Failures raise so the same record is retried in order (bounded, then the dead-letter queue); the head never moves back.
+          - AppConfig holds only the hub head pointer, a cache of the DynamoDB head.
+    Properties:
+      FunctionName: !Sub "${AWS::StackName}-control-bundle-outbox"
+      # S25: every caller (events, rules, permissions) names the `live` alias; host.py roll-artifact moves it.
+      AutoPublishAlias: live
+      AutoPublishCodeSha256: !Ref LambdaReleaseDigest
+      Runtime: python3.12
+      Architectures: [arm64]
+      Handler: aigp_console_api.providers.aws.control_bundle_outbox.handler
+      CodeUri: {Bucket: !Ref LambdaArtifactBucket, Key: !Ref LambdaArtifactKey, Version: !Ref LambdaArtifactVersion}
+      Role: !GetAtt ControlBundleOutboxRole.Arn
+      # DR25: an EventBridge trigger or `host.py approved-configuration` invokes the outbox asynchronously. The rule
+      # DLQs catch only failed deliveries; a function error after Lambda's async retries lands here (role DeadLetterDelivery).
+      DeadLetterQueue:
+        Type: SQS
+        TargetArn: !GetAtt ControlBundleOutboxDeadLetterQueue.Arn
+      MemorySize: 256
+      Timeout: 60
+      ReservedConcurrentExecutions: 1
+      LoggingConfig:
+        LogGroup: !Ref ControlBundleOutboxLogGroup
+        LogFormat: JSON
+      Environment:
+        Variables:
+          AIGP_CONSOLE_AUTH_MODE: oidc  # S4: every function packaging aigp_console_api (check_cfn A1)
+          AIGP_CONTROL_HUB_SCOPE_REF: !Ref ControlHubScopeRef
+          AIGP_CONTROL_POINTER_APPLICATION: !Ref ControlBundlePointerApplication
+          AIGP_CONTROL_POINTER_ENVIRONMENT: !Ref ControlBundlePointerEnvironment
+          AIGP_CONTROL_POINTER_PROFILE: !Ref ControlBundlePointerProfile
+          AIGP_CONTROL_POINTER_STRATEGY: !Ref ControlBundlePointerStrategy
+          AIGP_CONSOLE_EVENT_BUS: !Ref ConsoleEventBus
+          AIGP_CONSOLE_STATE_TABLE: !Ref ConsoleStateTable
+          AIGP_GATEWAY_HEAD_SCHEMA: !If [HasGatewayHeadV2, "v2", "v1"]
+          AIGP_GATEWAY_APPCONFIG_APPLICATION: !If [HasGatewayHead, !Ref GatewayAppConfigApplicationId, !Ref AWS::NoValue]
+          AIGP_GATEWAY_HEAD_ENVIRONMENT: !If [HasGatewayHead, !Ref GatewayHeadEnvironmentId, !Ref AWS::NoValue]
+          AIGP_GATEWAY_HEAD_PROFILE: !If [HasGatewayHead, !Ref GatewayHeadProfileId, !Ref AWS::NoValue]
+          AIGP_CONSOLE_MANIFEST_BUCKET: !If [HasGatewayHead, !Ref ConsoleManifestBucket, !Ref AWS::NoValue]
+          AIGP_CONTROL_BUNDLE_BUCKET: !If [HasGatewayHead, !Ref ControlBundleBucket, !Ref AWS::NoValue]
+          AIGP_HOOKUP_STATE_TABLE: !If [HasHookupFlow, !Ref HookupApprovalTableName, !Ref AWS::NoValue]
+          AIGP_CONSOLE_ONBOARDING_CONFIGURATION_APPLICATION: !If [HasApprovedConfigurationPin, !Ref GatewayAppConfigApplicationId, !Ref AWS::NoValue]
+          AIGP_CONSOLE_ONBOARDING_CONFIGURATION_ENVIRONMENT: !If [HasApprovedConfigurationPin, !Ref GatewayApprovedConfigurationEnvironmentId, !Ref AWS::NoValue]
+          AIGP_CONSOLE_ONBOARDING_CONFIGURATION_PROFILE: !If [HasApprovedConfigurationPin, !Ref GatewayApprovedConfigurationProfileId, !Ref AWS::NoValue]
+      Events:
+        HeadStream:
+          Type: DynamoDB
+          Properties:
+            Stream: !GetAtt ConsoleStateTable.StreamArn
+            StartingPosition: TRIM_HORIZON
+            # One batch is one Gateway head version (DR24 A3); 10 is the PutEvents entry limit.
+            BatchSize: 10
+            # A poison record must not hold the shard forever: bounded retries, then its stream pointer goes to the
+            # outbox dead-letter queue (ControlBundleOutboxDeadLetterAlarm). The next head record carries the whole head
+            # again; `host.py rebuild-head` re-derives it at once (runbook "Rebuild the Gateway head").
+            MaximumRetryAttempts: 10
+            BisectBatchOnFunctionError: true
+            FunctionResponseTypes: [ReportBatchItemFailures]
+            DestinationConfig:
+              OnFailure:
+                Destination: !GetAtt ControlBundleOutboxDeadLetterQueue.Arn
+            FilterCriteria:
+              Filters:
+                - Pattern: '{"dynamodb":{"NewImage":{"pk":{"S":["control-bundle-head"]}}}}'
+
+  # A finished hook-up run has just verified its binding (read-back) or moved it back to quarantined (a failed
+  # read-back) while no Control head changed: the outbox re-derives the bindings of the current Gateway head.
+  HookupBindingRefreshRule:
+    Type: AWS::Events::Rule
+    Condition: HasHookupBindingRefresh
+    Properties:
+      EventPattern:
+        source: [aws.states]
+        detail-type: [Step Functions Execution Status Change]
+        detail:
+          status: [SUCCEEDED, FAILED, TIMED_OUT, ABORTED]
+          stateMachineArn: [!Ref HookupStateMachineArn]
+      State: ENABLED
+      Targets:
+        - Arn: !Ref ControlBundleOutboxFunction.Alias
+          Id: hookup-binding-refresh
+          RetryPolicy:
+            MaximumRetryAttempts: 8
+            MaximumEventAgeInSeconds: 3600
+          DeadLetterConfig:
+            Arn: !GetAtt ControlBundleOutboxDeadLetterQueue.Arn
+
+  HookupBindingRefreshPermission:
+    Type: AWS::Lambda::Permission
+    Condition: HasHookupBindingRefresh
+    Properties:
+      Action: lambda:InvokeFunction
+      FunctionName: !Ref ControlBundleOutboxFunction.Alias
+      Principal: events.amazonaws.com
+      SourceAccount: !Ref AWS::AccountId
+      SourceArn: !GetAtt HookupBindingRefreshRule.Arn
+
+  # This stack's update may move the outbox's code (the approved configuration pin moves with `host.py
+  # approved-configuration`, which starts its own rebuild): the outbox rebuilds the whole Gateway head from its
+  # sources and deploys it only when it changed (np 2026-11-12: a head
+  # computed under the previous approved configuration refused every call with client_version_mismatch).
+  GatewayHeadRebuildRule:
+    Type: AWS::Events::Rule
+    Condition: HasGatewayHead
+    Properties:
+      EventPattern:
+        source: [aws.cloudformation]
+        detail-type: [CloudFormation Stack Status Change]
+        detail:
+          stack-id: [!Ref AWS::StackId]
+          status-details:
+            status: [CREATE_COMPLETE, UPDATE_COMPLETE]
+      State: ENABLED
+      Targets:
+        - Arn: !Ref ControlBundleOutboxFunction.Alias
+          Id: gateway-head-rebuild
+          RetryPolicy:
+            MaximumRetryAttempts: 8
+            MaximumEventAgeInSeconds: 3600
+          DeadLetterConfig:
+            Arn: !GetAtt ControlBundleOutboxDeadLetterQueue.Arn
+
+  GatewayHeadRebuildPermission:
+    Type: AWS::Lambda::Permission
+    Condition: HasGatewayHead
+    Properties:
+      Action: lambda:InvokeFunction
+      FunctionName: !Ref ControlBundleOutboxFunction.Alias
+      Principal: events.amazonaws.com
+      SourceAccount: !Ref AWS::AccountId
+      SourceArn: !GetAtt GatewayHeadRebuildRule.Arn
+
+  ControlBundleOutboxErrorAlarm:
+    Type: AWS::CloudWatch::Alarm
+    Properties:
+      AlarmDescription: The control bundle outbox is retrying; the AppConfig pointer may lag the head.
+      Namespace: AWS/Lambda
+      MetricName: Errors
+      Dimensions: [{Name: FunctionName, Value: !Ref ControlBundleOutboxFunction}]
+      Statistic: Sum
+      Period: 300
+      EvaluationPeriods: 1
+      Threshold: 1
+      ComparisonOperator: GreaterThanOrEqualToThreshold
+      TreatMissingData: notBreaching
+
+  ControlBundleOutboxDeadLetterAlarm:
+    Type: AWS::CloudWatch::Alarm
+    Properties:
+      AlarmDescription: >-
+        A control bundle outbox record was dead-lettered; the Gateway head may be stale. Runbook np-live-batch-1.md
+        "Rebuild the Gateway head".
+      Namespace: AWS/SQS
+      MetricName: ApproximateNumberOfMessagesVisible
+      Dimensions: [{Name: QueueName, Value: !GetAtt ControlBundleOutboxDeadLetterQueue.QueueName}]
+      Statistic: Maximum
+      Period: 300
+      EvaluationPeriods: 1
+      Threshold: 0
+      ComparisonOperator: GreaterThanThreshold
+      TreatMissingData: notBreaching
+
+  ConsoleReferenceRole:
+    Type: AWS::IAM::Role
+    Properties:
+      PermissionsBoundary: !If [HasPermissionsBoundary, !Ref PermissionsBoundaryArn, !Ref "AWS::NoValue"]
+      AssumeRolePolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Effect: Allow
+            Principal: {Service: cloudformation.amazonaws.com}
+            Action: sts:AssumeRole
+      Policies:
+        - PolicyName: ReferenceOnly
+          PolicyDocument:
+            Version: "2012-10-17"
+            Statement:
+              - Effect: Allow
+                Action: [ssm:PutParameter, ssm:GetParameter, ssm:GetParameters, ssm:DeleteParameter, ssm:AddTagsToResource, ssm:RemoveTagsFromResource, ssm:ListTagsForResource]
+                Resource: !Sub "arn:${AWS::Partition}:ssm:${AWS::Region}:${AWS::AccountId}:parameter/aigp/console/${ReferenceStackName}/release"
+              - Effect: Allow
+                Action: [sqs:CreateQueue, sqs:DeleteQueue, sqs:GetQueueAttributes, sqs:SetQueueAttributes, sqs:GetQueueUrl, sqs:TagQueue, sqs:UntagQueue, sqs:ListQueueTags]
+                Resource: !Sub "arn:${AWS::Partition}:sqs:${AWS::Region}:${AWS::AccountId}:${ReferenceStackName}-data"
+
+  ConsoleWorkerLogGroup:
+    Type: AWS::Logs::LogGroup
+    DeletionPolicy: !Ref NamedDataDeletionPolicy
+    UpdateReplacePolicy: !Ref DataDeletionPolicy
+    Properties:
+      LogGroupName: !Sub "/aws/lambda/${AWS::StackName}-worker"
+      RetentionInDays: !Ref LogRetentionDays
+      KmsKeyId: !GetAtt ConsoleKey.Arn
+
+  ConsoleWorkerRole:
+    Type: AWS::IAM::Role
+    Metadata:
+      com.aws.cloudformation.Context:
+        why: Queued catalogue effects recheck current authority and independently read persisted results.
+        must:
+          - Shared services are never application-owned infrastructure.
+          - Worker configuration reads are restricted to approved immutable artifacts.
+          - Identity rechecks use the same assigned pool and policies as the API.
+    Properties:
+      PermissionsBoundary: !If [HasPermissionsBoundary, !Ref PermissionsBoundaryArn, !Ref "AWS::NoValue"]
+      AssumeRolePolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Effect: Allow
+            Principal: {Service: lambda.amazonaws.com}
+            Action: sts:AssumeRole
+      Policies:
+        - PolicyName: ReferenceWorker
+          PolicyDocument:
+            Version: "2012-10-17"
+            Statement:
+              - Effect: Allow
+                Action: [dynamodb:GetItem, dynamodb:Query]
+                Resource: !GetAtt ConsoleStateTable.Arn
+              - Effect: Allow
+                Action: [dynamodb:PutItem, dynamodb:DeleteItem]
+                Resource: !GetAtt ConsoleStateTable.Arn
+                Condition:
+                  ForAllValues:StringEquals:
+                    dynamodb:LeadingKeys: [candidates, candidate-snapshots, runtime-observations, jobs, job-events, idempotency, deployment-reviews, evidence, worker-documents, health]
+              - Sid: ScopedOnboardingWrites
+                Effect: Allow
+                Action: dynamodb:PutItem
+                Resource: !GetAtt ConsoleStateTable.Arn
+                Condition:
+                  ForAllValues:StringLike:
+                    dynamodb:LeadingKeys: ["ONBOARDING#*", "TEMPORAL#*"]
+              - Sid: ScopedOnboardingChecks
+                Effect: Allow
+                Action: dynamodb:ConditionCheckItem
+                Resource: !GetAtt ConsoleStateTable.Arn
+                Condition:
+                  ForAllValues:StringLike:
+                    dynamodb:LeadingKeys: ["ONBOARDING#*"]
+                  "Null":
+                    dynamodb:LeadingKeys: "false"
+              - Sid: OnboardingCursorKey
+                Effect: Allow
+                Action: secretsmanager:GetSecretValue
+                Resource: !Ref ConsoleOnboardingCursorSecret
+              - Sid: OnboardingDispatch
+                Effect: Allow
+                Action: events:PutEvents
+                Resource: !GetAtt ConsoleEventBus.Arn
+              - !If
+                - HasCurrentOnboardingIdentity
+                - Sid: CurrentOnboardingIdentity
+                  Effect: Allow
+                  Action: [cognito-idp:AdminGetUser, cognito-idp:AdminListGroupsForUser]
+                  Resource: !If
+                    - UsesBuiltInCognito
+                    - !GetAtt ConsoleUserPool.Arn
+                    - !Sub "arn:${AWS::Partition}:cognito-idp:${ExternalIdentityRegion}:${AWS::AccountId}:userpool/${ExternalUserPoolId}"
+                - !Ref AWS::NoValue
+              - !If
+                - HasAvpPolicyStore
+                - Sid: CurrentOnboardingPolicy
+                  Effect: Allow
+                  Action: verifiedpermissions:IsAuthorized
+                  Resource: !Sub "arn:${AWS::Partition}:verifiedpermissions::${AWS::AccountId}:policy-store/${AvpPolicyStoreId}"
+                - !Ref AWS::NoValue
+              - Effect: Allow
+                Action: [s3:GetObject, s3:GetObjectVersion, s3:PutObject]
+                Resource:
+                  - !Sub "${ConsoleManifestBucket.Arn}/candidates/*"
+                  - !Sub "${ConsoleManifestBucket.Arn}/onboarding/*"
+              - Sid: ApprovedPlatformConfiguration
+                Effect: Allow
+                Action: [s3:GetObjectVersion]
+                Resource:
+                  - !Sub "${ConsoleManifestBucket.Arn}/approved-platform/onboarding/*"
+                  - !Sub "${ConsoleManifestBucket.Arn}/authorization-config/*"
+              - Effect: Allow
+                Action: [kms:Decrypt, kms:Encrypt, kms:GenerateDataKey]
+                Resource: !GetAtt ConsoleKey.Arn
+              - Effect: Allow
+                Action: [kms:Sign, kms:Verify]
+                Resource: !GetAtt ConsoleCandidateKey.Arn
+              - Effect: Allow
+                Action: kms:Verify
+                Resource: !GetAtt ConsoleApprovalKey.Arn
+              - Effect: Allow
+                Action: [sqs:ReceiveMessage, sqs:DeleteMessage, sqs:GetQueueAttributes]
+                Resource: !GetAtt ConsoleWorkRequestQueue.Arn
+              - Effect: Allow
+                Action: [cloudformation:DescribeStacks, cloudformation:GetTemplate, cloudformation:CreateChangeSet, cloudformation:DescribeChangeSet, cloudformation:ExecuteChangeSet, cloudformation:DeleteChangeSet]
+                Resource:
+                  - !Sub "arn:${AWS::Partition}:cloudformation:${AWS::Region}:${AWS::AccountId}:stack/${ReferenceStackName}/*"
+                  - !Sub "arn:${AWS::Partition}:cloudformation:${AWS::Region}:${AWS::AccountId}:changeSet/aigp-review-*/*"
+              - Effect: Allow
+                Action: cloudformation:ValidateTemplate
+                Resource: "*"
+              - Effect: Allow
+                Action: iam:PassRole
+                Resource: !GetAtt ConsoleReferenceRole.Arn
+                Condition:
+                  StringEquals: {iam:PassedToService: cloudformation.amazonaws.com}
+              - Effect: Allow
+                Action: ssm:GetParameter
+                Resource: !Sub "arn:${AWS::Partition}:ssm:${AWS::Region}:${AWS::AccountId}:parameter/aigp/console/${ReferenceStackName}/release"
+              - Effect: Allow
+                Action: [sqs:SendMessage, sqs:ReceiveMessage, sqs:DeleteMessage, sqs:GetQueueAttributes]
+                Resource: !Sub "arn:${AWS::Partition}:sqs:${AWS::Region}:${AWS::AccountId}:${ReferenceStackName}-data"
+              - Effect: Allow
+                Action: [logs:CreateLogStream, logs:PutLogEvents]
+                Resource: !Sub "${ConsoleWorkerLogGroup.Arn}:*"
+
+  ConsoleWorkerFunction:
+    Type: AWS::Serverless::Function
+    Metadata:
+      com.aws.cloudformation.Context:
+        why: Durable onboarding execution retains original operation handles and checks current actor authority.
+        must:
+          - No default application deployment or ordinary-traffic certification.
+          - Preserve queued effect journals and retained cursor keys.
+          - Configuration and current identity policy must match the API deployment.
+    DependsOn: ConsoleWorkerLogGroup
+    Properties:
+      FunctionName: !Sub "${AWS::StackName}-worker"
+      # S25: every caller (events, rules, permissions) names the `live` alias; host.py roll-artifact moves it.
+      AutoPublishAlias: live
+      AutoPublishCodeSha256: !Ref LambdaReleaseDigest
+      Runtime: python3.12
+      Architectures: [arm64]
+      Handler: aigp_console_api.providers.aws.reference.handler
+      CodeUri: {Bucket: !Ref LambdaArtifactBucket, Key: !Ref LambdaArtifactKey, Version: !Ref LambdaArtifactVersion}
+      Role: !GetAtt ConsoleWorkerRole.Arn
+      MemorySize: 1024
+      Timeout: 900
+      ReservedConcurrentExecutions: 1
+      Layers: !If
+        - HasAdoptionLayer
+        - [!Ref AdoptionLayerArn]
+        - !Ref AWS::NoValue
+      Environment:
+        Variables:
+          AIGP_CONSOLE_AUTH_MODE: oidc  # S4: every function packaging aigp_console_api (check_cfn A1)
+          AIGP_HARDENING_MODE: !Ref HardeningMode  # demo_mode.hardening_profile (the #821 separation_of_duties switch)
+          AIGP_CONSOLE_STATE_TABLE: !Ref ConsoleStateTable
+          AIGP_CONSOLE_MANIFEST_BUCKET: !Ref ConsoleManifestBucket
+          AIGP_CONSOLE_EVENT_BUS: !Ref ConsoleEventBus
+          AIGP_CONSOLE_ONBOARDING_CURSOR_SECRET: !Ref ConsoleOnboardingCursorSecret
+          AIGP_CONSOLE_ONBOARDING_ARTIFACT_BUCKET: !Ref ConsoleManifestBucket
+          AIGP_CONSOLE_ONBOARDING_POLICIES_JSON: !Ref OnboardingPoliciesJson
+          AIGP_CONSOLE_ONBOARDING_FACTORY: !Ref OnboardingFactory
+          AIGP_CONSOLE_COORDINATION_NATIVE_READ_MODE: direct-native
+          AIGP_CONSOLE_ONBOARDING_CONFIGURATION: !If [HasOnboardingConfiguration, !Join ["\n", [!Ref OnboardingConfigurationBucket, !Ref OnboardingConfigurationKey, !Ref OnboardingConfigurationVersion, !Ref OnboardingConfigurationSha256]], !Ref AWS::NoValue]
+          AIGP_CONSOLE_JWT_ISSUER: !If
+            - HasOnboardingFactory
+            - !If
+              - UsesBuiltInCognito
+              - !Sub "https://cognito-idp.${AWS::Region}.${AWS::URLSuffix}/${ConsoleUserPool}"
+              - !Ref JwtIssuer
+            - !Ref AWS::NoValue
+          AIGP_CONSOLE_JWT_AUDIENCE: !If [HasOnboardingFactory, !If [UsesBuiltInCognito, !Ref ConsoleUserPoolClient, !Join [",", !Ref JwtAudience]], !Ref AWS::NoValue]
+          AIGP_CONSOLE_ISSUER_TENANT_ID: !If [HasOnboardingFactory, !Ref IssuerTenantId, !Ref AWS::NoValue]
+          AIGP_CONSOLE_PROVIDER_TENANT_MAPPINGS: !If
+            - HasOnboardingFactory
+            - !If
+              - UsesBuiltInCognito
+              - !Sub '{"cognito:${TenantId}":"${SecurityDomain}"}'
+              - !Ref ProviderTenantMappingsJson
+            - !Ref AWS::NoValue
+          AIGP_CONSOLE_AUTHORIZATION_BUCKET: !If [HasOnboardingFactory, !Ref AuthorizationArtifactBucket, !Ref AWS::NoValue]
+          AIGP_CONSOLE_AUTHORIZATION_KEY: !If [HasOnboardingFactory, !Ref AuthorizationArtifactKey, !Ref AWS::NoValue]
+          AIGP_CONSOLE_AUTHORIZATION_VERSION: !If [HasOnboardingFactory, !Ref AuthorizationArtifactVersion, !Ref AWS::NoValue]
+          AIGP_CONSOLE_AUTHORIZATION_SHA256: !If [HasOnboardingFactory, !Ref AuthorizationArtifactSha256, !Ref AWS::NoValue]
+          AIGP_CONSOLE_ROLE_ACTIONS: !If [HasOnboardingFactory, !If [HasAuthorizationArtifact, "{}", !Ref RoleActionMappingsJson], !Ref AWS::NoValue]
+          AIGP_CONSOLE_GROUP_SCOPES: !If [HasOnboardingFactory, !If [HasAuthorizationArtifact, "{}", !Ref GroupScopeMappingsJson], !Ref AWS::NoValue]
+          AIGP_CONSOLE_AVP_POLICY_STORE_ID: !If [HasOnboardingFactory, !If [HasAvpPolicyStore, !Ref AvpPolicyStoreId, !Ref AWS::NoValue], !Ref AWS::NoValue]
+          AIGP_CONSOLE_ADOPTION_FACTORY: !If
+            - HasAdoptionFactory
+            - !Ref AdoptionFactory
+            - !Ref AWS::NoValue
+          AIGP_CONSOLE_WORKER_FACTORY: !Ref WorkerFactory
+          AIGP_CONSOLE_ACCOUNT_ID: !Ref AWS::AccountId
+          AIGP_CONSOLE_SECURITY_DOMAIN: !Ref SecurityDomain
+          AIGP_CONSOLE_REFERENCE_STACK: !Ref ReferenceStackName
+          AIGP_CONSOLE_ENVIRONMENT: !Ref AigpEnvironment
+          AIGP_CONSOLE_REFERENCE_ROLE: !GetAtt ConsoleReferenceRole.Arn
+          AIGP_CONSOLE_CANDIDATE_KEY: !GetAtt ConsoleCandidateKey.Arn
+          AIGP_CONSOLE_APPROVAL_KEY: !GetAtt ConsoleApprovalKey.Arn
+          AIGP_CONSOLE_APPROVAL_ISSUER_ROLE: !GetAtt ConsoleApiRole.Arn
+          AIGP_CONSOLE_SOURCE_REVISION: !Ref SourceRevision
+      Events:
+        WorkRequests:
+          Type: SQS
+          Properties:
+            Queue: !GetAtt ConsoleWorkRequestQueue.Arn
+            BatchSize: 1
+            FunctionResponseTypes: [ReportBatchItemFailures]
+
+  ConsoleWorkerErrorAlarm:
+    Type: AWS::CloudWatch::Alarm
+    Properties:
+      Namespace: AWS/Lambda
+      MetricName: Errors
+      Dimensions: [{Name: FunctionName, Value: !Ref ConsoleWorkerFunction}]
+      Statistic: Sum
+      Period: 300
+      EvaluationPeriods: 1
+      Threshold: 1
+      ComparisonOperator: GreaterThanOrEqualToThreshold
+      TreatMissingData: notBreaching
+
+  ConsoleWorkerBacklogAlarm:
+    Type: AWS::CloudWatch::Alarm
+    Properties:
+      Namespace: AWS/SQS
+      MetricName: ApproximateAgeOfOldestMessage
+      Dimensions: [{Name: QueueName, Value: !GetAtt ConsoleWorkRequestQueue.QueueName}]
+      Statistic: Maximum
+      Period: 300
+      EvaluationPeriods: 2
+      Threshold: 1200
+      ComparisonOperator: GreaterThanThreshold
+      TreatMissingData: notBreaching
+
+  ConsoleWorkerDeadLetterAlarm:
+    Type: AWS::CloudWatch::Alarm
+    Properties:
+      Namespace: AWS/SQS
+      MetricName: ApproximateNumberOfMessagesVisible
+      Dimensions: [{Name: QueueName, Value: !GetAtt ConsoleDeadLetterQueue.QueueName}]
+      Statistic: Maximum
+      Period: 300
+      EvaluationPeriods: 1
+      Threshold: 0
+      ComparisonOperator: GreaterThanThreshold
+      TreatMissingData: notBreaching
+
+  ConsoleClaimsLogGroup:
+    Type: AWS::Logs::LogGroup
+    Condition: HasBuiltInCognito
+    DeletionPolicy: !Ref NamedDataDeletionPolicy
+    UpdateReplacePolicy: !Ref DataDeletionPolicy
+    Properties:
+      # Preserve the pre-existing automatically created claims log group.
+      LogGroupName: !Sub "/aws/lambda/${AWS::StackName}-identity-claims"
+      RetentionInDays: !Ref LogRetentionDays
+      KmsKeyId: !GetAtt ConsoleKey.Arn
+      Tags:
+        - {Key: "aigp:project", Value: AIGP}
+        - {Key: "aigp:owner", Value: AIGP}
+        - {Key: "aigp:layer", Value: platform}
+        - {Key: "aigp:capability", Value: identity}
+        - {Key: "aigp:purpose", Value: operational}
+        - {Key: "aigp:managed-by", Value: cloudformation}
+        - {Key: "aigp:source-stack", Value: !Ref AWS::StackId}
+        - {Key: "aigp:hardening-mode", Value: !Ref HardeningMode}
+
+  ConsoleAuthRole:
+    Type: AWS::IAM::Role
+    Condition: HasBuiltInCognito
+    Properties:
+      PermissionsBoundary: !If [HasPermissionsBoundary, !Ref PermissionsBoundaryArn, !Ref "AWS::NoValue"]
+      AssumeRolePolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Effect: Allow
+            Principal: {Service: lambda.amazonaws.com}
+            Action: sts:AssumeRole
+      Policies:
+        - PolicyName: AuthTriggerLogs
+          PolicyDocument:
+            Version: "2012-10-17"
+            Statement:
+              - Effect: Allow
+                Action: [logs:CreateLogStream, logs:PutLogEvents]
+                Resource: !GetAtt ConsoleClaimsLogGroup.Arn
+
+  ConsoleClaimsFunction:
+    Type: AWS::Serverless::Function
+    Condition: HasBuiltInCognito
+    Properties:
+      FunctionName: !Sub "${AWS::StackName}-claims"
+      Runtime: python3.12
+      Architectures: [arm64]
+      Handler: aigp_console_api.providers.aws.cognito.handler
+      CodeUri: {Bucket: !Ref LambdaArtifactBucket, Key: !Ref LambdaArtifactKey, Version: !Ref LambdaArtifactVersion}
+      Role: !GetAtt ConsoleAuthRole.Arn
+      Timeout: 5
+      LoggingConfig:
+        LogGroup: !Ref ConsoleClaimsLogGroup
+        LogFormat: JSON
+      Environment:
+        Variables:
+          AIGP_CONSOLE_AUTH_MODE: oidc  # S4: every function packaging aigp_console_api (check_cfn A1)
+          AIGP_CONSOLE_TENANT_ID: !Ref TenantId
+
+  ConsoleUserPool:
+    Type: AWS::Cognito::UserPool
+    Condition: HasBuiltInCognito
+    DeletionPolicy: Retain
+    UpdateReplacePolicy: Retain
+    Properties:
+      UserPoolName: !Sub "${AWS::StackName}-users"
+      UserPoolTier: ESSENTIALS
+      AdminCreateUserConfig: {AllowAdminCreateUserOnly: true}
+      AutoVerifiedAttributes: [email]
+      MfaConfiguration: OPTIONAL
+      EnabledMfas: [SOFTWARE_TOKEN_MFA]
+      AccountRecoverySetting:
+        RecoveryMechanisms: [{Name: verified_email, Priority: 1}]
+      Policies:
+        PasswordPolicy: {MinimumLength: 14, RequireUppercase: true, RequireLowercase: true, RequireNumbers: true, RequireSymbols: true, TemporaryPasswordValidityDays: 2}
+      Schema:
+        - {Name: provider_tenant_id, AttributeDataType: String, Mutable: false}
+        - {Name: scope_refs, AttributeDataType: String, Mutable: true}
+      LambdaConfig:
+        PreTokenGenerationConfig:
+          LambdaArn: !GetAtt ConsoleClaimsFunction.Arn
+          LambdaVersion: V2_0
+
+  ConsoleClaimsPermission:
+    Type: AWS::Lambda::Permission
+    Condition: HasBuiltInCognito
+    Properties:
+      Action: lambda:InvokeFunction
+      FunctionName: !Ref ConsoleClaimsFunction
+      Principal: cognito-idp.amazonaws.com
+      SourceAccount: !Ref AWS::AccountId
+      SourceArn: !GetAtt ConsoleUserPool.Arn
+
+  ConsoleUserPoolDomain:
+    Type: AWS::Cognito::UserPoolDomain
+    Condition: HasBuiltInCognito
+    Properties:
+      Domain: !Sub "${AWS::StackName}-${AWS::AccountId}"
+      UserPoolId: !Ref ConsoleUserPool
+      ManagedLoginVersion: 1
+
+  ConsoleResourceServer:
+    Type: AWS::Cognito::UserPoolResourceServer
+    Condition: HasBuiltInCognito
+    Properties:
+      UserPoolId: !Ref ConsoleUserPool
+      Identifier: {"Aigp::ScopeServer": console}
+      Name: AIGP Console API
+      Scopes: [{"Aigp::ScopeEntry": console}]
+
+  ConsoleUserPoolClient:
+    Type: AWS::Cognito::UserPoolClient
+    Condition: HasBuiltInCognito
+    DependsOn: ConsoleResourceServer
+    Properties:
+      UserPoolId: !Ref ConsoleUserPool
+      GenerateSecret: false
+      AllowedOAuthFlowsUserPoolClient: true
+      AllowedOAuthFlows: [code]
+      AllowedOAuthScopes: [openid, email, profile, {"Aigp::Scope": console}]
+      SupportedIdentityProviders: [COGNITO]
+      CallbackURLs: [!Sub "${CallbackOrigin}/authenticate/"]
+      LogoutURLs: [!Sub "${CallbackOrigin}/"]
+      AccessTokenValidity: 20
+      IdTokenValidity: 20
+      RefreshTokenValidity: 1
+      TokenValidityUnits: {AccessToken: minutes, IdToken: minutes, RefreshToken: days}
+      EnableTokenRevocation: true
+      RefreshTokenRotation: {Feature: ENABLED, RetryGracePeriodSeconds: 10}
+      PreventUserExistenceErrors: ENABLED
+      ExplicitAuthFlows: [ALLOW_USER_SRP_AUTH]
+      ReadAttributes: [email, name]
+      WriteAttributes: [email, name]
+
+  ConsoleAdminGroup:
+    Type: AWS::Cognito::UserPoolGroup
+    Condition: HasBuiltInCognito
+    Properties: {UserPoolId: !Ref ConsoleUserPool, GroupName: console-admin}
+  ConsoleBuilderGroup:
+    Type: AWS::Cognito::UserPoolGroup
+    Condition: HasBuiltInCognito
+    Properties: {UserPoolId: !Ref ConsoleUserPool, GroupName: console-builder}
+  ConsoleOperatorGroup:
+    Type: AWS::Cognito::UserPoolGroup
+    Condition: HasBuiltInCognito
+    Properties: {UserPoolId: !Ref ConsoleUserPool, GroupName: console-operator}
+  # The Owner (platform) persona (CON-3): users, personas, spokes and Console settings. console-admin is the Controller.
+  ConsoleIdentityAdminGroup:
+    Type: AWS::Cognito::UserPoolGroup
+    Condition: HasBuiltInCognito
+    Properties: {UserPoolId: !Ref ConsoleUserPool, GroupName: console-identity-admin}
+  # The super user (owner decision 12 Dec): every read action plus the Owner's actions, by group membership.
+  ConsoleSuperuserGroup:
+    Type: AWS::Cognito::UserPoolGroup
+    Condition: HasBuiltInCognito
+    Properties: {UserPoolId: !Ref ConsoleUserPool, GroupName: console-superuser}
+
+Outputs:
+  ConsoleUrl:
+    Description: CloudFront URL for the AIGP Console.
+    Value: !Sub "https://${ConsoleDistribution.DomainName}"
+  ConsoleApiId:
+    Description: API Gateway HTTP API identifier.
+    Value: !Ref ConsoleHttpApi
+  ConsoleStateTableName:
+    Description: DynamoDB table used for durable Console projections.
+    Value: !Ref ConsoleStateTable
+  ConsoleKeyArn:
+    Description: The Console state table's key (the hook-up flow reads the use-case records, T8.5; the interceptors' approved configuration and client tables, T8.11).
+    Value: !GetAtt ConsoleKey.Arn
+  ConsoleManifestBucketName:
+    Description: KMS-encrypted bucket for immutable Console manifests.
+    Value: !Ref ConsoleManifestBucket
+  ConsoleWebBucketName:
+    Description: Private origin bucket for versioned Console web assets.
+    Value: !Ref ConsoleWebBucket
+  ControlBundleBucketName:
+    Description: Versioned bucket of create-only, content-addressed signed control bundles.
+    Value: !Ref ControlBundleBucket
+  ControlBundleSigningKeyArn:
+    Value: !GetAtt ControlBundleSigningKey.Arn
+  # The np hook-up kit key (KitKeyArn, runbook step 12): the existing release-candidate signing key, never
+  # the Control bundle key (T5); and the role the AIGP agents run as (the budget backstop's target, step 13).
+  ConsoleCandidateKeyArn:
+    Value: !GetAtt ConsoleCandidateKey.Arn
+  ConsoleApiRoleName:
+    Value: !Ref ConsoleApiRole
+  ControlBundlePointerApplicationId:
+    Value: !Ref ControlBundlePointerApplication
+  ConsoleEventBusName:
+    Description: EventBridge bus for Console command and projection events.
+    Value: !Ref ConsoleEventBus
+  ConsoleWorkRequestQueueArn:
+    Description: Queue consumed by adopter-owned CI/CD dispatch integration.
+    Value: !GetAtt ConsoleWorkRequestQueue.Arn
+  ConsoleDistributionId:
+    Value: !Ref ConsoleDistribution
+  ConsoleReferenceRoleArn:
+    Value: !GetAtt ConsoleReferenceRole.Arn
+  ConsoleUserPoolId:
+    Value: !If [UsesBuiltInCognito, !Ref ConsoleUserPool, !Ref ExternalUserPoolId]
+  ConsoleClientId:
+    Value: !If [UsesBuiltInCognito, !Ref ConsoleUserPoolClient, !Select [0, !Ref JwtAudience]]
+  ConsoleAuthority:
+    Value: !If
+      - UsesBuiltInCognito
+      - !Sub "https://cognito-idp.${AWS::Region}.${AWS::URLSuffix}/${ConsoleUserPool}"
+      - !Ref JwtIssuer
+  ConsoleLoginOrigin:
+    Value: !If
+      - UsesBuiltInCognito
+      - !Sub "https://${ConsoleUserPoolDomain}.auth.${AWS::Region}.amazoncognito.com"
+      - !Ref ExternalLoginOrigin
+  ConsoleIdentityRegion:
+    Value: !If [UsesBuiltInCognito, !Ref AWS::Region, !Ref ExternalIdentityRegion]
+  ConsoleProvisioningMode:
+    Value: !If [UsesBuiltInCognito, attributes, verified_groups]
+  ConsoleGroupPrefix:
+    Value: !If [UsesBuiltInCognito, "console-", !Ref ExternalGroupPrefix]
+  ConsoleGroupScopeMappingsJson:
+    Value: !Ref GroupScopeMappingsJson
+  ConsoleAuthorizationArtifactBucket:
+    Condition: HasAuthorizationArtifact
+    Value: !Ref AuthorizationArtifactBucket
+  ConsoleAuthorizationArtifactKey:
+    Condition: HasAuthorizationArtifact
+    Value: !Ref AuthorizationArtifactKey
+  ConsoleAuthorizationArtifactVersion:
+    Condition: HasAuthorizationArtifact
+    Value: !Ref AuthorizationArtifactVersion
+  ConsoleAuthorizationArtifactSha256:
+    Condition: HasAuthorizationArtifact
+    Value: !Ref AuthorizationArtifactSha256

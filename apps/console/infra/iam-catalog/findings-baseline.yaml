@@ -1,0 +1,43 @@
+# Known IAM/KMS gaps found by tests/unit/test_aigp_iam_catalog.py (phase 1 inventory, 2026-11-10).
+# Ratchet: a new finding fails the gate; a closed finding fails until its line is removed here.
+# Phase 1 changes no template: each group is closed in phase 2 by a catalog or matrix row plus the template.
+findings:
+- id: KMS-2
+  severity: high
+  what: 'Roles use the platform key (PlatformEncryptionKeyArn) with no external matrix row: VerifierRole (the hook-up
+    TaskRole row closed with T3.5, the interceptor Decrypt with T8.11)'
+  matches:
+  - kms-no-matrix-row:coordination-read-verifier#VerifierRole:external:PlatformEncryptionKey:kms:Decrypt
+- id: KMS-3
+  severity: medium
+  what: 'Use of a passed-in key that has no matrix file: Temporal material key, KB source-bucket key, guard-hook rules key'
+  matches:
+  - kms-key-without-matrix:guard-hook#HookRole:no-matrix:RulesKeyArn:kms:Decrypt
+  - kms-key-without-matrix:temporal-production#NamespaceRole:no-matrix:MaterialKmsKeyArn:kms:Decrypt
+  - kms-key-without-matrix:temporal-production#SchemaRole:no-matrix:MaterialKmsKeyArn:kms:Decrypt
+  - kms-key-without-matrix:temporal-production#ServerRole:no-matrix:MaterialKmsKeyArn:kms:Decrypt
+  - kms-key-without-matrix:use-case-dedicated-services#KnowledgeBaseRole:no-matrix:SourceBucketKeyArn:kms:Decrypt,kms:GenerateDataKey
+- id: KMS-5
+  severity: medium
+  what: 'Other key uses without a role row: Temporal SchemaRole Decrypt on DataKey (hook-up TaskRole Verify closed with T3.5)
+    (the live-check row on the np Gateway key closed with IAM-2)'
+  matches:
+  - kms-no-matrix-row:temporal-production#SchemaRole:temporal-production.DataKey:kms:Decrypt
+- id: IAM-1
+  severity: medium
+  what: The five aigp-np-persona-* roles have no identity policy; persona permissions are not modelled in IAM (only the boundary
+    and Console groups)
+  matches:
+  - role-without-permissions:np-live-check-role#BuildPersonaRole
+  - role-without-permissions:np-live-check-role#ControlPersonaRole
+  - role-without-permissions:np-live-check-role#ControllerFlowPersonaRole
+  - role-without-permissions:np-live-check-role#ExecutorOnePersonaRole
+  - role-without-permissions:np-live-check-role#ExecutorTwoPersonaRole
+- id: IAM-3
+  severity: medium
+  what: 'Deploy-time synthesis: host.py adds adapter-supplied native_permissions actions to ConsoleWorkerRole without a catalog
+    requirement, and kms:DescribeKey/Verify on consumer signer keys without matrix rows'
+  matches:
+  - synthesized-gap:native-application-ports:ConsoleWorkerRole receives adapter native_permissions actions from the pinned
+    configuration, not from a catalog requirement
+  - synthesized-gap:native-application-ports:kms:DescribeKey and kms:Verify on consumer signer keys have no KMS matrix row

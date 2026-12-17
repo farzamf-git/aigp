@@ -1,0 +1,16 @@
+# AWS::Lambda::Version: resource requirements, non-IAM facts only (tools/resource_requirements.py, README.md).
+type: AWS::Lambda::Version
+# A change to any replacement property publishes a new version, which Lambda refuses unless the function changed too.
+# So every input of those properties must also feed the function outside its Tags (a tag change is not a function
+# change). CodeSha256 is left out: Lambda itself checks it against the function's code. FunctionName is the reference.
+replacement_coupling:
+- reference: FunctionName
+  properties: [Description, ProvisionedConcurrencyConfig, RuntimePolicy]
+  except_properties: [Tags]
+  evidence: 'https://docs.aws.amazon.com/AWSCloudFormation/latest/TemplateReference/aws-resource-lambda-version.html
+    (Description, ProvisionedConcurrencyConfig, RuntimePolicy: "Update requires: Replacement"; the type has no Tags
+    property); https://docs.aws.amazon.com/lambda/latest/api/API_PublishVersion.html "AWS Lambda doesn''t publish a
+    version if the function''s configuration and code haven''t changed since the last version." np aigp-np-test-call
+    (2026-11-11): a new SourceRevision changed only the version Description and the function''s aigp:source-revision tag;
+    TestCallVersion UPDATE_FAILED "A version for this Lambda function exists ( 2 ). Modify the function to create a new
+    version." (AlreadyExists).'

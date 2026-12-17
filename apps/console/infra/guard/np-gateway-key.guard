@@ -1,0 +1,7 @@
+# np Gateway key (plan X-2): one retained key that delegates administration to IAM in this account.
+rule gateway_key_is_retained_and_delegates_to_iam {
+    Resources.GatewayKey.Type == 'AWS::KMS::Key'
+    Resources.GatewayKey.DeletionPolicy == 'Retain'
+    Resources.GatewayKey.UpdateReplacePolicy == 'Retain'
+    some Resources.GatewayKey.Properties.KeyPolicy.Statement[*].Sid == 'AccountAdministersThroughIam'
+}

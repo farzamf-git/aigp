@@ -1,0 +1,264 @@
+# Change-impact map for `tools/local_ci.py --changed-since <ref>` (see docs/local-validation.md).
+#
+# Rules, in order, for each changed path (fnmatch: `*` also matches `/`):
+#   1. `full_gate`   shared inputs: any match runs the full gate.
+#   2. `docs.paths`  documentation: docs-only changes run secret-scan and the
+#                    tests that read documentation (derived from the tests' strings).
+#   3. `modules`     the module whose longest `paths`/`tests` pattern matches.
+#   A path that matches no rule runs the full gate.
+#
+# Regenerated baselines and snapshots (public API baseline, OpenAPI, wire contracts,
+# generated validators) and test fixtures belong to the module that owns them: a
+# change runs that module's tests, the tests that read the file and the always-run
+# consistency checks, not the full gate.
+#
+# Module dependencies are not listed here. tools/ci_impact.py derives them from
+# the real imports and repository path strings of each module's Python files,
+# so a change to module M runs the tests of every module that imports M,
+# directly or through other modules. tests/unit/test_ci_impact.py keeps this
+# file consistent with the capability catalog, the uv workspace and git.
+schema_version = "1"
+
+full_gate = [
+  "uv.lock",
+  "pyproject.toml",
+  "*pyproject.toml",
+  "*conftest.py",
+  "*LICENSE",
+  "*NOTICE",
+  "tests/fake_parity.py",
+  "tests/onboarding_agent_kit.py",
+  "tools/local_ci.py",
+  "tools/ci_impact.py",
+  "tools/cloud_identity.py",
+  "tools/ci_trace.py",
+  "tools/ci-impact.toml",
+  "tools/check_cfn.py",
+  "tools/release.py",
+  "scripts/*",
+  "production/*",
+  # blueprints/release/ except the regenerated public API baseline (module release).
+  "blueprints/release/*.md",
+  "blueprints/release/*.toml",
+  "blueprints/release/attestations/*",
+  "blueprints/release/releases/*",
+  "sdk/*/hatch_build.py",
+  "apps/console/web/package.json",
+  "apps/console/web/package-lock.json",
+  ".python-version",
+  ".pre-commit-config.yaml",
+  ".gitleaks.toml",
+  ".gitignore",
+  ".dockerignore",
+  ".github/dependabot.yml",
+]
+
+[docs]
+paths = ["*.md", "*.drawio", "*.png", "*.svg", "docs/*", "apps/console/docs/*", ".impeccable/*"]
+steps = ["secret-scan"]
+
+[code]
+# Every non-documentation change runs these steps and these modules' tests.
+steps = ["lock", "secret-scan", "lint"]
+always = ["repo-checks"]
+
+[modules.repo-checks]
+# Repository-wide policy tests: they scan many files, so they always run.
+# The public exporter and its allowlist: tests/unit/test_export_public.py is one of these tests.
+paths = [
+  ".github/*",
+  "tools/ci-test-durations.json",
+  "tools/land.sh",
+  "tools/land-cross-lane-tests.txt",
+  "tools/export_public.py",
+  "tools/public-export.toml",
+]
+tests = ["tests/unit/test_*.py", "tests/architecture"]
+
+[modules.shared-fixtures]
+# Fixtures that several modules' tests read; the readers are derived from their path strings.
+paths = ["tests/fixtures/*", "tests/unit/fixtures/*"]
+
+[modules.core]
+imports = ["agentic_harness"]
+paths = ["sdk/runtime/*"]
+tests = ["tests/unit/agentic_harness"]
+
+[modules.shared-root]
+# The `agentic_harness.shared` package itself; its capabilities are their own modules.
+imports = ["agentic_harness.shared"]
+paths = ["sdk/runtime/src/agentic_harness/shared/*"]
+
+[modules.delivery-tools]
+imports = ["agentic_harness_delivery"]
+paths = ["sdk/delivery/*"]
+tests = ["tests/unit/agentic_onboarding"]
+
+[modules.testing]
+imports = ["agentic_harness_testing"]
+paths = ["sdk/testing/*", "blueprints/testing/*"]
+tests = ["blueprints/testing/tests"]
+
+[modules.release]
+# The generator's consistency checks: tests/packaging and tests/unit/test_public_api_baseline.py.
+paths = ["blueprints/release/public-api-v1.json"]
+tests = ["tests/packaging"]
+
+[modules.console-api]
+imports = ["aigp_console_api"]
+paths = ["apps/console/api/*"]
+tests = ["apps/console/api/tests"]
+steps = ["browser-desktop-and-narrow"]
+
+[modules.console-web]
+paths = ["apps/console/web/*"]
+steps = ["web-dependencies", "web-build", "web-units", "browser-desktop-and-narrow"]
+
+[modules.console-infra]
+paths = ["apps/console/infra/*", "infra/*"]
+steps = ["check-cfn"]
+
+[modules.signature-verifier]
+paths = ["blueprints/delivery/cd/tools/detached-signature-verifier/*"]
+steps = ["detached-signature-verifier"]
+
+[modules.platform-planes]
+paths = ["tools/platform_planes/*"]
+
+[modules.blueprint-docs]
+paths = ["blueprints/README.md", "blueprints/docs/*", "blueprints/console/*"]
+
+[modules.contracts]
+imports = ["agentic_harness.shared.contracts"]
+paths = ["sdk/runtime/src/agentic_harness/shared/contracts/*", "blueprints/shared/contracts/*"]
+tests = ["tests/unit/agentic_contracts"]
+
+[modules.config]
+imports = ["agentic_harness.shared.config"]
+paths = ["sdk/runtime/src/agentic_harness/shared/config/*", "blueprints/shared/config/*"]
+tests = ["tests/unit/agentic_config"]
+
+[modules.aws]
+imports = ["agentic_harness.shared.aws"]
+paths = ["sdk/runtime/src/agentic_harness/shared/aws/*", "blueprints/shared/aws/*"]
+tests = ["tests/unit/agentic_aws"]
+
+[modules.identity]
+imports = ["agentic_harness.shared.identity"]
+paths = ["sdk/runtime/src/agentic_harness/shared/identity/*", "blueprints/shared/identity/*"]
+tests = ["tests/unit/agentic_identity"]
+
+[modules.observability]
+imports = ["agentic_harness.shared.observability"]
+paths = ["sdk/runtime/src/agentic_harness/shared/observability/*", "blueprints/shared/observability/*"]
+tests = ["tests/unit/agentic_observability"]
+
+[modules.context]
+imports = ["agentic_harness.shared.context"]
+paths = ["sdk/runtime/src/agentic_harness/shared/context/*", "blueprints/shared/context/*"]
+tests = ["tests/unit/agentic_context"]
+
+[modules.prompts]
+imports = ["agentic_harness.shared.prompts"]
+paths = ["sdk/runtime/src/agentic_harness/shared/prompts/*", "blueprints/shared/prompts/*"]
+tests = ["tests/unit/agentic_prompts"]
+
+[modules.policies]
+imports = ["agentic_harness.governance.policies"]
+paths = ["sdk/runtime/src/agentic_harness/governance/policies/*", "blueprints/governance/policies/*"]
+tests = ["tests/unit/agentic_policies"]
+
+[modules.guardrails]
+imports = ["agentic_harness.governance.guardrails"]
+paths = ["sdk/runtime/src/agentic_harness/governance/guardrails/*", "blueprints/governance/guardrails/*"]
+tests = ["tests/unit/agentic_guardrails"]
+
+[modules.hitl]
+imports = ["agentic_harness.governance.hitl"]
+paths = ["sdk/runtime/src/agentic_harness/governance/hitl/*", "blueprints/governance/hitl/*"]
+tests = ["tests/unit/agentic_hitl"]
+
+[modules.evaluation]
+imports = ["agentic_harness.governance.evaluation"]
+paths = ["sdk/runtime/src/agentic_harness/governance/evaluation/*", "blueprints/governance/evaluation/*"]
+tests = ["tests/unit/agentic_evaluation"]
+
+[modules.health]
+imports = ["agentic_harness.governance.health"]
+paths = ["sdk/runtime/src/agentic_harness/governance/health/*", "blueprints/governance/health/*"]
+tests = ["tests/unit/agentic_health"]
+
+[modules.finops]
+imports = ["agentic_harness.governance.finops"]
+paths = ["sdk/runtime/src/agentic_harness/governance/finops/*", "blueprints/governance/finops/*"]
+tests = ["tests/unit/agentic_finops"]
+
+[modules.agentcore_runtime]
+imports = ["agentic_harness.execution.runtime"]
+paths = ["sdk/runtime/src/agentic_harness/execution/runtime/*", "blueprints/execution/agentcore_runtime/*"]
+tests = ["tests/unit/agentic_runtime"]
+
+[modules.inference]
+imports = ["agentic_harness.execution.inference"]
+paths = ["sdk/runtime/src/agentic_harness/execution/inference/*", "blueprints/execution/inference/*"]
+tests = ["tests/unit/agentic_inference"]
+
+[modules.orchestration]
+imports = ["agentic_harness.execution.orchestration"]
+paths = ["sdk/runtime/src/agentic_harness/execution/orchestration/*", "blueprints/execution/orchestration/*"]
+tests = ["tests/unit/agentic_orchestration"]
+
+[modules.durable]
+imports = ["agentic_harness.execution.durable"]
+paths = ["sdk/runtime/src/agentic_harness/execution/durable/*", "blueprints/execution/durable/*"]
+tests = ["tests/unit/agentic_durable"]
+
+[modules.memory]
+imports = ["agentic_harness.execution.memory"]
+paths = ["sdk/runtime/src/agentic_harness/execution/memory/*", "blueprints/execution/memory/*"]
+tests = ["tests/unit/agentic_memory"]
+
+[modules.cache]
+imports = ["agentic_harness.execution.cache"]
+paths = ["sdk/runtime/src/agentic_harness/execution/cache/*", "blueprints/execution/cache/*"]
+tests = ["tests/unit/agentic_caching"]
+
+[modules.rag]
+imports = ["agentic_harness.execution.rag"]
+paths = ["sdk/runtime/src/agentic_harness/execution/rag/*", "blueprints/execution/rag/*"]
+tests = ["tests/unit/agentic_rag"]
+
+[modules.gateway]
+imports = ["agentic_harness.control_plane.gateway"]
+paths = ["sdk/runtime/src/agentic_harness/control_plane/gateway/*", "blueprints/control_plane/gateway/*"]
+tests = ["tests/unit/agentic_gateway"]
+
+[modules.registry]
+imports = ["agentic_harness.control_plane.registry"]
+paths = ["sdk/runtime/src/agentic_harness/control_plane/registry/*", "blueprints/control_plane/registry/*"]
+tests = ["tests/unit/agentic_registry"]
+
+[modules.routing]
+imports = ["agentic_harness.control_plane.routing"]
+paths = ["sdk/runtime/src/agentic_harness/control_plane/routing/*", "blueprints/control_plane/routing/*"]
+tests = ["tests/unit/agentic_routing"]
+
+[modules.deployment]
+imports = ["agentic_harness_delivery.deployment"]
+paths = ["sdk/delivery/src/agentic_harness_delivery/deployment/*", "blueprints/delivery/deployment/*"]
+tests = ["tests/unit/agentic_deployment"]
+
+[modules.iam]
+imports = ["agentic_harness_delivery.iam"]
+paths = ["sdk/delivery/src/agentic_harness_delivery/iam/*", "blueprints/delivery/iam/*"]
+tests = ["tests/unit/agentic_iam"]
+
+[modules.ci]
+imports = ["agentic_harness_delivery.ci"]
+paths = ["sdk/delivery/src/agentic_harness_delivery/ci/*", "blueprints/delivery/ci/*"]
+tests = ["tests/unit/agentic_ci"]
+
+[modules.cd]
+imports = ["agentic_harness_delivery.cd"]
+paths = ["sdk/delivery/src/agentic_harness_delivery/cd/*", "blueprints/delivery/cd/*"]
+tests = ["tests/unit/agentic_cd"]

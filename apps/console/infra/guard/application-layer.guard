@@ -1,0 +1,12 @@
+let layers = Resources.*[ Type == 'AWS::Lambda::LayerVersion' ]
+let permissions = Resources.*[ Type == 'AWS::Lambda::LayerVersionPermission' ]
+
+rule private_pinned_application_layer {
+    %layers !empty
+    %permissions empty
+    %layers.Properties.Content.S3ObjectVersion.Ref == 'ContentObjectVersion'
+    %layers.Properties.CompatibleRuntimes == ['python3.12']
+    %layers.Properties.CompatibleArchitectures == ['arm64']
+    %layers.DeletionPolicy == 'Retain'
+    %layers.UpdateReplacePolicy == 'Retain'
+}

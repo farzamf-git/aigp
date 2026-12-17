@@ -1,0 +1,130 @@
+# ProvisioningServiceRole grants (provisioning-flow.yaml), rendered by tools/iam_render.py when host.py plans the stack.
+# The CloudFormation service role of the aigp-np-uc-* binding stacks (T8.13). Actions are the registry handlers of
+# the binding's resource types (IAM module deploy-time files, catalog deploys_types) minus the reasoned
+# deploy_exclusions; each Resource is a binding name pattern (aigp-np-uc-<id>-*, aigp-np-stage-<id>-<stage>) or,
+# where the ARN carries no name, the binding's own tags. Roles only with the np boundary; key creation only with the
+# use-case key tags (KMS matrix rows); the np boundary still denies pool client updates and deletes.
+role: provisioning-flow.ProvisioningServiceRole
+policies:
+  BindingApply:
+    - Sid: RolesOnlyWithTheBoundary
+      Requirement: aigp.control.provisioning-service-role.binding-apply
+      Action: [iam:CreateRole, iam:PutRolePolicy, iam:AttachRolePolicy]
+      Resource:
+        - !Sub "arn:${AWS::Partition}:iam::${AWS::AccountId}:role/aigp-np-stage-*"
+        - !Sub "arn:${AWS::Partition}:iam::${AWS::AccountId}:role/aigp-np-uc-*"
+      Condition:
+        StringEquals:
+          iam:PermissionsBoundary: !Ref PermissionsBoundaryArn
+    # Rollback deletes carry no boundary condition (stage-service-role grants: a cancelled create has no boundary).
+    - Sid: RoleLifecycle
+      Requirement: aigp.control.provisioning-service-role.binding-apply
+      Action: [iam:GetRole, iam:GetRolePolicy, iam:ListAttachedRolePolicies, iam:ListRolePolicies, iam:TagRole,
+               iam:UntagRole, iam:UpdateRole, iam:UpdateRoleDescription, iam:UpdateAssumeRolePolicy,
+               iam:DeleteRolePolicy, iam:DetachRolePolicy, iam:DeleteRole]
+      Resource:
+        - !Sub "arn:${AWS::Partition}:iam::${AWS::AccountId}:role/aigp-np-stage-*"
+        - !Sub "arn:${AWS::Partition}:iam::${AWS::AccountId}:role/aigp-np-uc-*"
+    - Sid: BudgetDenyPolicy  # the binding's budget deny policy (generated name aigp-np-uc-<id>-BudgetInvokeDenyPolicy-*)
+      Requirement: aigp.control.provisioning-service-role.binding-apply
+      Action: [iam:CreatePolicy, iam:CreatePolicyVersion, iam:DeletePolicy, iam:DeletePolicyVersion, iam:GetPolicy,
+               iam:GetPolicyVersion, iam:ListEntitiesForPolicy, iam:ListPolicyVersions, iam:DetachRolePolicy]
+      Resource: !Sub "arn:${AWS::Partition}:iam::${AWS::AccountId}:policy/aigp-np-uc-*"
+    - Sid: PassOnlyTheBudgetActionRole
+      Requirement: harness.iam.inspect-and-pass
+      Action: iam:PassRole
+      Resource: !Sub "arn:${AWS::Partition}:iam::${AWS::AccountId}:role/aigp-np-uc-*-BudgetBudgetsActionRole-*"
+      Condition:
+        StringEquals:
+          iam:PassedToService: budgets.amazonaws.com
+    - Sid: UseCaseKeyCreation
+      Requirement: aigp.control.provisioning-service-role.binding-apply
+      KeyRow: use-case-key.UseCaseKey
+      Resource: "*"
+    - Sid: UseCaseKeyAdministration
+      Requirement: aigp.control.provisioning-service-role.binding-apply
+      KeyRow: use-case-key.UseCaseKey
+      Resource: !Sub "arn:${AWS::Partition}:kms:${AWS::Region}:${AWS::AccountId}:key/*"
+    - Sid: ClientStateTables
+      Requirement: aigp.control.provisioning-service-role.binding-apply
+      Action: [dynamodb:CreateTable, dynamodb:DescribeTable, dynamodb:UpdateTable, dynamodb:DescribeContinuousBackups,
+               dynamodb:UpdateContinuousBackups, dynamodb:DescribeContributorInsights, dynamodb:DescribeTimeToLive,
+               dynamodb:UpdateTimeToLive, dynamodb:DescribeKinesisStreamingDestination, dynamodb:GetResourcePolicy,
+               dynamodb:ListTagsOfResource, dynamodb:TagResource, dynamodb:UntagResource,
+               dynamodb:DeleteTable]  # rollback only; the tables are DeletionPolicy Retain
+      Resource: !Sub "arn:${AWS::Partition}:dynamodb:${AWS::Region}:${AWS::AccountId}:table/aigp-np-uc-*"
+    - Sid: ClientStateTableKey
+      Requirement: aigp.control.provisioning-service-role.binding-apply
+      KeyRow: console.ConsoleKey
+      Resource: !Ref ConsoleKeyArn
+    - Sid: RuntimeImageRepositoryCreation
+      Requirement: aigp.control.provisioning-service-role.binding-apply
+      Action: [ecr:CreateRepository, ecr:TagResource]
+      Resource: !Sub "arn:${AWS::Partition}:ecr:${AWS::Region}:${AWS::AccountId}:repository/aigp-np-*"
+      Condition:
+        StringEquals:
+          aws:RequestTag/aigp:component: runtime-image
+    - Sid: RuntimeImageRepository
+      Requirement: aigp.control.provisioning-service-role.binding-apply
+      Action: [ecr:DescribeRepositories, ecr:GetLifecyclePolicy, ecr:GetRepositoryPolicy, ecr:ListTagsForResource,
+               ecr:PutImageScanningConfiguration, ecr:PutImageTagMutability, ecr:UntagResource, ecr:DeleteRepository]
+      Resource: !Sub "arn:${AWS::Partition}:ecr:${AWS::Region}:${AWS::AccountId}:repository/aigp-np-*"
+      Condition:
+        StringEquals:
+          aws:ResourceTag/aigp:component: runtime-image
+    # The application profile ARN carries a generated ID, not the name: create by the model-route tag (the np boundary
+    # lets only the provisioning roles write it), the rest by the same tag on the profile.
+    - Sid: ModelRouteProfileCreation
+      Requirement: aigp.control.provisioning-service-role.binding-apply
+      Action: [bedrock:CreateInferenceProfile, bedrock:TagResource]
+      Resource: !Sub "arn:${AWS::Partition}:bedrock:${AWS::Region}:${AWS::AccountId}:application-inference-profile/*"
+      Condition:
+        StringEquals:
+          aws:RequestTag/aigp:component: model-route
+    - Sid: ModelRouteProfileSources  # CreateInferenceProfile also authorizes the copied system profile and its models
+      Requirement: aigp.control.provisioning-service-role.binding-apply
+      Action: bedrock:CreateInferenceProfile
+      Resource:
+        - !Sub "arn:${AWS::Partition}:bedrock:${AWS::Region}:${AWS::AccountId}:inference-profile/${PrimaryModelId}"
+        - !Sub "arn:${AWS::Partition}:bedrock:${AWS::Region}:${AWS::AccountId}:inference-profile/${FallbackModelId}"
+        - !Sub "arn:${AWS::Partition}:bedrock:*::foundation-model/*"
+    - Sid: ModelRouteProfiles
+      Requirement: aigp.control.provisioning-service-role.binding-apply
+      Action: [bedrock:GetInferenceProfile, bedrock:ListTagsForResource, bedrock:UntagResource, bedrock:DeleteInferenceProfile]
+      Resource: !Sub "arn:${AWS::Partition}:bedrock:${AWS::Region}:${AWS::AccountId}:application-inference-profile/*"
+      Condition:
+        StringEquals:
+          aws:ResourceTag/aigp:component: model-route
+    # Add-only: the np boundary denies UpdateUserPoolClient and DeleteUserPoolClient on the shared pool, so the delete
+    # granted here for the rollback gate stays denied; a failed first create leaves its client for the owner to remove.
+    - Sid: AgentMachineClient
+      Requirement: aigp.control.provisioning-service-role.binding-apply
+      Action: [cognito-idp:CreateUserPoolClient, cognito-idp:DescribeUserPoolClient, cognito-idp:ListUserPoolClientSecrets,
+               cognito-idp:DeleteUserPoolClient]
+      Resource: !Sub "arn:${AWS::Partition}:cognito-idp:${AWS::Region}:${AWS::AccountId}:userpool/${UserPoolId}"
+    - Sid: AgentGatewayCredentialProvider
+      Requirement: aigp.control.provisioning-service-role.binding-apply
+      Action: [bedrock-agentcore:CreateOauth2CredentialProvider, bedrock-agentcore:CreateTokenVault,
+               bedrock-agentcore:GetOauth2CredentialProvider, bedrock-agentcore:UpdateOauth2CredentialProvider,
+               bedrock-agentcore:DeleteOauth2CredentialProvider, bedrock-agentcore:TagResource,
+               bedrock-agentcore:UntagResource, bedrock-agentcore:ListTagsForResource]
+      Resource:
+        - !Sub "arn:${AWS::Partition}:bedrock-agentcore:${AWS::Region}:${AWS::AccountId}:token-vault/default"
+        - !Sub "arn:${AWS::Partition}:bedrock-agentcore:${AWS::Region}:${AWS::AccountId}:token-vault/default/oauth2credentialprovider/aigp-np-uc-*"
+    - Sid: AgentGatewayCredentialSecret
+      Requirement: aigp.control.provisioning-service-role.binding-apply
+      Action: [secretsmanager:CreateSecret, secretsmanager:DescribeSecret, secretsmanager:GetSecretValue,
+               secretsmanager:PutSecretValue, secretsmanager:DeleteSecret]
+      Resource: !Sub "arn:${AWS::Partition}:secretsmanager:${AWS::Region}:${AWS::AccountId}:secret:bedrock-agentcore-identity!default/oauth2/aigp-np-uc-*"
+    - Sid: UseCaseBudget  # the binding's budget aigp-np-<id> and its action
+      Requirement: aigp.control.provisioning-service-role.binding-apply
+      Action: [budgets:ModifyBudget, budgets:ViewBudget, budgets:ListTagsForResource, budgets:TagResource,
+               budgets:UntagResource, budgets:CreateBudgetAction, budgets:DescribeBudgetAction,
+               budgets:UpdateBudgetAction, budgets:DeleteBudgetAction]
+      Resource:
+        - !Sub "arn:${AWS::Partition}:budgets::${AWS::AccountId}:budget/aigp-np-*"
+        - !Sub "arn:${AWS::Partition}:budgets::${AWS::AccountId}:budget/aigp-np-*/action/*"
+    - Sid: BillingView  # the Budget handlers read the billing view data (no name-level ARN for the default view)
+      Requirement: aigp.control.provisioning-service-role.binding-apply
+      Action: billing:GetBillingViewData
+      Resource: !Sub "arn:${AWS::Partition}:billing::${AWS::AccountId}:billingview/*"

@@ -1,0 +1,16 @@
+{
+  "answer": {
+    "answer": "{\"answer\": \"Python 3.12 or newer.\", \"citations\": [\"installation\"], \"fact\": \"3.12\", \"request_id\": \"req-1\", \"prompt_version\": \"onboarding-answer-v1\"}",
+    "request_id": "req-1",
+    "session_id": "3871d4d9-2a09-4392-94be-430f2686977e",
+    "status_code": 200,
+    "use_case_ref": "use-case:probe"
+  },
+  "refusal": {
+    "answer": "{\"refusal\": \"gateway inference failed (HTTP 403; code=ADMISSION_DENIED)\", \"error_type\": \"InferenceError\", \"request_id\": \"req-1\"}",
+    "request_id": "req-1",
+    "session_id": "f5c0cfb5-d7a3-4534-b343-f82cab576f04",
+    "status_code": 200,
+    "use_case_ref": "use-case:probe"
+  }
+}

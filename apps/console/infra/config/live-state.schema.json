@@ -1,0 +1,1992 @@
+{
+  "$defs": {
+    "AppConfigDeploymentRecord": {
+      "additionalProperties": false,
+      "description": "The newest COMPLETE AppConfig deployment of one Gateway control profile: the document the interceptors are\nserved (refresh reads it; the Console outbox and the Executor stay its writers).",
+      "properties": {
+        "application_id": {
+          "title": "Application Id",
+          "type": "string"
+        },
+        "configuration_version": {
+          "title": "Configuration Version",
+          "type": "string"
+        },
+        "deployment_number": {
+          "title": "Deployment Number",
+          "type": "integer"
+        },
+        "enforced_bundle_digest": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Enforced Bundle Digest"
+        },
+        "environment_id": {
+          "title": "Environment Id",
+          "type": "string"
+        },
+        "observed_at": {
+          "format": "date-time",
+          "title": "Observed At",
+          "type": "string"
+        },
+        "profile_id": {
+          "title": "Profile Id",
+          "type": "string"
+        }
+      },
+      "required": [
+        "observed_at",
+        "application_id",
+        "environment_id",
+        "profile_id",
+        "deployment_number",
+        "configuration_version"
+      ],
+      "title": "AppConfigDeploymentRecord",
+      "type": "object"
+    },
+    "ApprovedDigestsRecord": {
+      "additionalProperties": false,
+      "description": "A live wave's owner-approved change-set digests (build/live/<wave>/approved-digests.json), when present.",
+      "properties": {
+        "digests": {
+          "additionalProperties": {
+            "type": "string"
+          },
+          "default": {},
+          "title": "Digests",
+          "type": "object"
+        },
+        "observed_at": {
+          "format": "date-time",
+          "title": "Observed At",
+          "type": "string"
+        },
+        "path": {
+          "title": "Path",
+          "type": "string"
+        },
+        "sha256": {
+          "pattern": "^[a-f0-9]{64}$",
+          "title": "Sha256",
+          "type": "string"
+        }
+      },
+      "required": [
+        "observed_at",
+        "path",
+        "sha256"
+      ],
+      "title": "ApprovedDigestsRecord",
+      "type": "object"
+    },
+    "ArtifactRecord": {
+      "additionalProperties": false,
+      "description": "A code artifact a stack pins: the Console Lambda zip (recorded at deploy, confirmed by refresh) or, DR24 A6, a\ncomponent zip (gateway-interceptors, hookup-task; recorded at deploy, kept by refresh).",
+      "properties": {
+        "bucket": {
+          "title": "Bucket",
+          "type": "string"
+        },
+        "key": {
+          "title": "Key",
+          "type": "string"
+        },
+        "observed_at": {
+          "format": "date-time",
+          "title": "Observed At",
+          "type": "string"
+        },
+        "sha256": {
+          "pattern": "^[a-f0-9]{64}$",
+          "title": "Sha256",
+          "type": "string"
+        },
+        "source_revision": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Source Revision"
+        },
+        "version_id": {
+          "title": "Version Id",
+          "type": "string"
+        }
+      },
+      "required": [
+        "observed_at",
+        "bucket",
+        "key",
+        "version_id",
+        "sha256"
+      ],
+      "title": "ArtifactRecord",
+      "type": "object"
+    },
+    "BundleHeadRecord": {
+      "additionalProperties": false,
+      "properties": {
+        "bundle_digest": {
+          "title": "Bundle Digest",
+          "type": "string"
+        },
+        "bundle_ref": {
+          "title": "Bundle Ref",
+          "type": "string"
+        },
+        "catalog_digest": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Catalog Digest"
+        },
+        "model_request": {
+          "anyOf": [
+            {
+              "additionalProperties": {
+                "type": "number"
+              },
+              "type": "object"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Model Request"
+        },
+        "observed_at": {
+          "format": "date-time",
+          "title": "Observed At",
+          "type": "string"
+        },
+        "rules_catalog_digest": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Rules Catalog Digest"
+        },
+        "rules_digest": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Rules Digest"
+        },
+        "scope_ref": {
+          "title": "Scope Ref",
+          "type": "string"
+        },
+        "version": {
+          "minimum": 1,
+          "title": "Version",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "observed_at",
+        "scope_ref",
+        "version",
+        "bundle_ref",
+        "bundle_digest"
+      ],
+      "title": "BundleHeadRecord",
+      "type": "object"
+    },
+    "CognitoRecord": {
+      "additionalProperties": false,
+      "properties": {
+        "kind": {
+          "enum": [
+            "client",
+            "group",
+            "resource-server"
+          ],
+          "title": "Kind",
+          "type": "string"
+        },
+        "logical_id": {
+          "title": "Logical Id",
+          "type": "string"
+        },
+        "observed_at": {
+          "format": "date-time",
+          "title": "Observed At",
+          "type": "string"
+        },
+        "physical_id": {
+          "title": "Physical Id",
+          "type": "string"
+        },
+        "stack": {
+          "title": "Stack",
+          "type": "string"
+        }
+      },
+      "required": [
+        "observed_at",
+        "kind",
+        "physical_id",
+        "stack",
+        "logical_id"
+      ],
+      "title": "CognitoRecord",
+      "type": "object"
+    },
+    "DocumentPin": {
+      "additionalProperties": false,
+      "properties": {
+        "sha256": {
+          "pattern": "^[a-f0-9]{64}$",
+          "title": "Sha256",
+          "type": "string"
+        },
+        "version_id": {
+          "title": "Version Id",
+          "type": "string"
+        }
+      },
+      "required": [
+        "version_id",
+        "sha256"
+      ],
+      "title": "DocumentPin",
+      "type": "object"
+    },
+    "GatewayRulePriorityRecord": {
+      "additionalProperties": false,
+      "description": "A Gateway rule priority the kit's model fallback rules take (unique per Gateway); derived once, then reused.",
+      "properties": {
+        "kind": {
+          "enum": [
+            "model-fallback",
+            "fallback-drill"
+          ],
+          "title": "Kind",
+          "type": "string"
+        },
+        "priority": {
+          "maximum": 1000000,
+          "minimum": 1,
+          "title": "Priority",
+          "type": "integer"
+        },
+        "recorded_at": {
+          "format": "date-time",
+          "title": "Recorded At",
+          "type": "string"
+        },
+        "stage": {
+          "title": "Stage",
+          "type": "string"
+        },
+        "use_case_ref": {
+          "title": "Use Case Ref",
+          "type": "string"
+        }
+      },
+      "required": [
+        "use_case_ref",
+        "stage",
+        "kind",
+        "priority",
+        "recorded_at"
+      ],
+      "title": "GatewayRulePriorityRecord",
+      "type": "object"
+    },
+    "HookupAttemptRecord": {
+      "additionalProperties": false,
+      "properties": {
+        "attempt_seq": {
+          "minimum": 1,
+          "title": "Attempt Seq",
+          "type": "integer"
+        },
+        "execution_arn": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Execution Arn"
+        },
+        "hookup_ref": {
+          "title": "Hookup Ref",
+          "type": "string"
+        },
+        "kit_digest": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Kit Digest"
+        },
+        "observed_at": {
+          "format": "date-time",
+          "title": "Observed At",
+          "type": "string"
+        },
+        "receipt": {
+          "anyOf": [
+            {
+              "additionalProperties": true,
+              "type": "object"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Receipt"
+        },
+        "request": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Request"
+        },
+        "stage": {
+          "title": "Stage",
+          "type": "string"
+        },
+        "status": {
+          "title": "Status",
+          "type": "string"
+        },
+        "use_case_ref": {
+          "title": "Use Case Ref",
+          "type": "string"
+        }
+      },
+      "required": [
+        "observed_at",
+        "hookup_ref",
+        "use_case_ref",
+        "stage",
+        "attempt_seq",
+        "status"
+      ],
+      "title": "HookupAttemptRecord",
+      "type": "object"
+    },
+    "ImageRecord": {
+      "additionalProperties": false,
+      "properties": {
+        "digest": {
+          "pattern": "^sha256:[a-f0-9]{64}$",
+          "title": "Digest",
+          "type": "string"
+        },
+        "observed_at": {
+          "format": "date-time",
+          "title": "Observed At",
+          "type": "string"
+        },
+        "pushed_at": {
+          "format": "date-time",
+          "title": "Pushed At",
+          "type": "string"
+        },
+        "repository": {
+          "title": "Repository",
+          "type": "string"
+        },
+        "repository_arn": {
+          "title": "Repository Arn",
+          "type": "string"
+        },
+        "repository_uri": {
+          "title": "Repository Uri",
+          "type": "string"
+        },
+        "tag": {
+          "title": "Tag",
+          "type": "string"
+        }
+      },
+      "required": [
+        "observed_at",
+        "repository",
+        "repository_arn",
+        "repository_uri",
+        "tag",
+        "digest",
+        "pushed_at"
+      ],
+      "title": "ImageRecord",
+      "type": "object"
+    },
+    "KitPinRecord": {
+      "additionalProperties": false,
+      "description": "A use case's kit pin (its approved record's kit.commit) and the hub version its manifest names (local files).",
+      "properties": {
+        "checkout": {
+          "title": "Checkout",
+          "type": "string"
+        },
+        "commit": {
+          "title": "Commit",
+          "type": "string"
+        },
+        "control_bundle_ref": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Control Bundle Ref"
+        },
+        "manifest_sha256": {
+          "anyOf": [
+            {
+              "pattern": "^[a-f0-9]{64}$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Manifest Sha256"
+        },
+        "observed_at": {
+          "format": "date-time",
+          "title": "Observed At",
+          "type": "string"
+        },
+        "record_version": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Record Version"
+        },
+        "repository": {
+          "title": "Repository",
+          "type": "string"
+        },
+        "use_case_ref": {
+          "title": "Use Case Ref",
+          "type": "string"
+        }
+      },
+      "required": [
+        "observed_at",
+        "use_case_ref",
+        "repository",
+        "commit",
+        "checkout"
+      ],
+      "title": "KitPinRecord",
+      "type": "object"
+    },
+    "KmsKeyRecord": {
+      "additionalProperties": false,
+      "properties": {
+        "aliases": {
+          "default": [],
+          "items": {
+            "type": "string"
+          },
+          "title": "Aliases",
+          "type": "array"
+        },
+        "arn": {
+          "title": "Arn",
+          "type": "string"
+        },
+        "created_by": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Created By"
+        },
+        "creation_event": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Creation Event"
+        },
+        "key_state": {
+          "default": "unknown",
+          "title": "Key State",
+          "type": "string"
+        },
+        "logical_id": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Logical Id"
+        },
+        "matrix_row": {
+          "default": "unmapped",
+          "title": "Matrix Row",
+          "type": "string"
+        },
+        "observed_at": {
+          "format": "date-time",
+          "title": "Observed At",
+          "type": "string"
+        },
+        "owner": {
+          "default": "unknown-owner",
+          "enum": [
+            "aigp",
+            "foreign",
+            "unknown-owner"
+          ],
+          "title": "Owner",
+          "type": "string"
+        },
+        "policy_sha256": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Policy Sha256"
+        },
+        "purpose": {
+          "title": "Purpose",
+          "type": "string"
+        },
+        "stack": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Stack"
+        },
+        "state_source": {
+          "default": "none",
+          "enum": [
+            "describe-key",
+            "cloudtrail",
+            "none"
+          ],
+          "title": "State Source",
+          "type": "string"
+        },
+        "tags": {
+          "additionalProperties": {
+            "type": "string"
+          },
+          "default": {},
+          "title": "Tags",
+          "type": "object"
+        }
+      },
+      "required": [
+        "observed_at",
+        "arn",
+        "purpose"
+      ],
+      "title": "KmsKeyRecord",
+      "type": "object"
+    },
+    "LambdaRecord": {
+      "additionalProperties": false,
+      "properties": {
+        "artifact": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Artifact"
+        },
+        "code_sha256": {
+          "title": "Code Sha256",
+          "type": "string"
+        },
+        "function_arn": {
+          "title": "Function Arn",
+          "type": "string"
+        },
+        "logical_id": {
+          "title": "Logical Id",
+          "type": "string"
+        },
+        "observed_at": {
+          "format": "date-time",
+          "title": "Observed At",
+          "type": "string"
+        },
+        "stack": {
+          "title": "Stack",
+          "type": "string"
+        }
+      },
+      "required": [
+        "observed_at",
+        "function_arn",
+        "stack",
+        "logical_id",
+        "code_sha256"
+      ],
+      "title": "LambdaRecord",
+      "type": "object"
+    },
+    "ObjectPin": {
+      "additionalProperties": false,
+      "properties": {
+        "bucket": {
+          "title": "Bucket",
+          "type": "string"
+        },
+        "key": {
+          "title": "Key",
+          "type": "string"
+        },
+        "sha256": {
+          "pattern": "^[a-f0-9]{64}$",
+          "title": "Sha256",
+          "type": "string"
+        },
+        "version_id": {
+          "title": "Version Id",
+          "type": "string"
+        }
+      },
+      "required": [
+        "bucket",
+        "key",
+        "version_id",
+        "sha256"
+      ],
+      "title": "ObjectPin",
+      "type": "object"
+    },
+    "ObservabilitySourceRecord": {
+      "additionalProperties": false,
+      "description": "T-obs-1: one source the conversation view and the e2e trace read. ``unknown`` (a read failed, its AWS error the\ncause) is never ``off``: only a successful read can say a source is off.",
+      "properties": {
+        "cause": {
+          "default": "",
+          "title": "Cause",
+          "type": "string"
+        },
+        "facts": {
+          "additionalProperties": true,
+          "default": {},
+          "title": "Facts",
+          "type": "object"
+        },
+        "observed_at": {
+          "format": "date-time",
+          "title": "Observed At",
+          "type": "string"
+        },
+        "state": {
+          "enum": [
+            "on",
+            "off",
+            "unknown"
+          ],
+          "title": "State",
+          "type": "string"
+        }
+      },
+      "required": [
+        "observed_at",
+        "state"
+      ],
+      "title": "ObservabilitySourceRecord",
+      "type": "object"
+    },
+    "OutsideStackRecord": {
+      "additionalProperties": false,
+      "description": "One AIGP-owned thing no stack holds (tag policy outside_stacks), with how teardown handles it.",
+      "properties": {
+        "created_by": {
+          "title": "Created By",
+          "type": "string"
+        },
+        "detail": {
+          "additionalProperties": true,
+          "default": {},
+          "title": "Detail",
+          "type": "object"
+        },
+        "how": {
+          "title": "How",
+          "type": "string"
+        },
+        "item_class": {
+          "title": "Item Class",
+          "type": "string"
+        },
+        "observed_at": {
+          "format": "date-time",
+          "title": "Observed At",
+          "type": "string"
+        },
+        "owner": {
+          "title": "Owner",
+          "type": "string"
+        },
+        "ref": {
+          "title": "Ref",
+          "type": "string"
+        },
+        "teardown": {
+          "enum": [
+            "remove",
+            "retain",
+            "expires",
+            "with-parent"
+          ],
+          "title": "Teardown",
+          "type": "string"
+        }
+      },
+      "required": [
+        "observed_at",
+        "item_class",
+        "ref",
+        "owner",
+        "created_by",
+        "teardown",
+        "how"
+      ],
+      "title": "OutsideStackRecord",
+      "type": "object"
+    },
+    "PolicyEngineRecord": {
+      "additionalProperties": false,
+      "description": "The Gateway's policy engine as GetGateway names it, and every policy ListPolicies returns, by policy name.",
+      "properties": {
+        "engine_arn": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Engine Arn"
+        },
+        "gateway_id": {
+          "title": "Gateway Id",
+          "type": "string"
+        },
+        "mode": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Mode"
+        },
+        "observed_at": {
+          "format": "date-time",
+          "title": "Observed At",
+          "type": "string"
+        },
+        "owners_detail": {
+          "default": "",
+          "title": "Owners Detail",
+          "type": "string"
+        },
+        "owners_status": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Owners Status"
+        },
+        "policies": {
+          "additionalProperties": {
+            "$ref": "#/$defs/PolicyRecord"
+          },
+          "default": {},
+          "title": "Policies",
+          "type": "object"
+        }
+      },
+      "required": [
+        "observed_at",
+        "gateway_id"
+      ],
+      "title": "PolicyEngineRecord",
+      "type": "object"
+    },
+    "PolicyRecord": {
+      "additionalProperties": false,
+      "properties": {
+        "created_at": {
+          "anyOf": [
+            {
+              "format": "date-time",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Created At"
+        },
+        "enforcement_mode": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Enforcement Mode"
+        },
+        "language": {
+          "anyOf": [
+            {
+              "enum": [
+                "cedar",
+                "dogwood"
+              ],
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Language"
+        },
+        "owner": {
+          "default": "UNKNOWN",
+          "title": "Owner",
+          "type": "string"
+        },
+        "owner_source": {
+          "default": "unknown",
+          "enum": [
+            "console",
+            "unknown"
+          ],
+          "title": "Owner Source",
+          "type": "string"
+        },
+        "policy_id": {
+          "title": "Policy Id",
+          "type": "string"
+        },
+        "status": {
+          "title": "Status",
+          "type": "string"
+        },
+        "status_reasons": {
+          "default": [],
+          "items": {
+            "type": "string"
+          },
+          "title": "Status Reasons",
+          "type": "array"
+        },
+        "updated_at": {
+          "anyOf": [
+            {
+              "format": "date-time",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Updated At"
+        }
+      },
+      "required": [
+        "policy_id",
+        "status"
+      ],
+      "title": "PolicyRecord",
+      "type": "object"
+    },
+    "RegistryRecord": {
+      "additionalProperties": false,
+      "description": "One stage's AWS Agent Registry (agent-registry.yaml) as GetRegistry returns it (Track A, one per CD stage).",
+      "properties": {
+        "logical_id": {
+          "title": "Logical Id",
+          "type": "string"
+        },
+        "name": {
+          "title": "Name",
+          "type": "string"
+        },
+        "observed_at": {
+          "format": "date-time",
+          "title": "Observed At",
+          "type": "string"
+        },
+        "registry_arn": {
+          "title": "Registry Arn",
+          "type": "string"
+        },
+        "registry_id": {
+          "title": "Registry Id",
+          "type": "string"
+        },
+        "schema_sha256": {
+          "anyOf": [
+            {
+              "pattern": "^[a-f0-9]{64}$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Schema Sha256"
+        },
+        "stack": {
+          "title": "Stack",
+          "type": "string"
+        },
+        "stage": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Stage"
+        },
+        "status": {
+          "title": "Status",
+          "type": "string"
+        }
+      },
+      "required": [
+        "observed_at",
+        "registry_id",
+        "registry_arn",
+        "name",
+        "status",
+        "stack",
+        "logical_id"
+      ],
+      "title": "RegistryRecord",
+      "type": "object"
+    },
+    "SdkCandidateRecord": {
+      "additionalProperties": false,
+      "description": "The SDK release candidate build/packaging/harness holds (its release manifest), when present.",
+      "properties": {
+        "manifest_sha256": {
+          "pattern": "^[a-f0-9]{64}$",
+          "title": "Manifest Sha256",
+          "type": "string"
+        },
+        "observed_at": {
+          "format": "date-time",
+          "title": "Observed At",
+          "type": "string"
+        },
+        "path": {
+          "title": "Path",
+          "type": "string"
+        },
+        "release_version": {
+          "title": "Release Version",
+          "type": "string"
+        }
+      },
+      "required": [
+        "observed_at",
+        "path",
+        "release_version",
+        "manifest_sha256"
+      ],
+      "title": "SdkCandidateRecord",
+      "type": "object"
+    },
+    "SharedPoolRecord": {
+      "additionalProperties": false,
+      "description": "The shared Cognito pool AIGP signs in through but never creates (X-11): found by its hosted UI domain, never\nby a typed ID, and checked against the committed X-11 snapshot. Every tool reads the pool ID here.",
+      "properties": {
+        "do_not_delete": {
+          "default": [],
+          "items": {
+            "additionalProperties": true,
+            "type": "object"
+          },
+          "title": "Do Not Delete",
+          "type": "array"
+        },
+        "do_not_delete_sha256": {
+          "pattern": "^[a-f0-9]{64}$",
+          "title": "Do Not Delete Sha256",
+          "type": "string"
+        },
+        "observed_at": {
+          "format": "date-time",
+          "title": "Observed At",
+          "type": "string"
+        },
+        "pool_arn": {
+          "title": "Pool Arn",
+          "type": "string"
+        },
+        "pool_id": {
+          "title": "Pool Id",
+          "type": "string"
+        },
+        "pool_name": {
+          "title": "Pool Name",
+          "type": "string"
+        },
+        "selector": {
+          "title": "Selector",
+          "type": "string"
+        },
+        "snapshot_sha256": {
+          "pattern": "^[a-f0-9]{64}$",
+          "title": "Snapshot Sha256",
+          "type": "string"
+        }
+      },
+      "required": [
+        "observed_at",
+        "selector",
+        "pool_id",
+        "pool_arn",
+        "pool_name",
+        "snapshot_sha256",
+        "do_not_delete_sha256"
+      ],
+      "title": "SharedPoolRecord",
+      "type": "object"
+    },
+    "SignedArtifactRecord": {
+      "additionalProperties": false,
+      "description": "A signed artifact, keyed by its content digest: never stale, reused instead of signed again.",
+      "properties": {
+        "bundle_digest": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Bundle Digest"
+        },
+        "candidate_manifest": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Candidate Manifest"
+        },
+        "control_bundle_digest": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Control Bundle Digest"
+        },
+        "control_bundle_ref": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Control Bundle Ref"
+        },
+        "control_catalog_digest": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Control Catalog Digest"
+        },
+        "control_rules_catalog_digest": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Control Rules Catalog Digest"
+        },
+        "control_rules_digest": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Control Rules Digest"
+        },
+        "digest": {
+          "title": "Digest",
+          "type": "string"
+        },
+        "envelope": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/ObjectPin"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "key_id": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Key Id"
+        },
+        "kind": {
+          "enum": [
+            "hookup-kit",
+            "use-case-bundle"
+          ],
+          "title": "Kind",
+          "type": "string"
+        },
+        "model_request": {
+          "anyOf": [
+            {
+              "additionalProperties": {
+                "type": "number"
+              },
+              "type": "object"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Model Request"
+        },
+        "package_digest": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Package Digest"
+        },
+        "recorded_at": {
+          "format": "date-time",
+          "title": "Recorded At",
+          "type": "string"
+        },
+        "signatures": {
+          "additionalProperties": {
+            "type": "string"
+          },
+          "default": {},
+          "title": "Signatures",
+          "type": "object"
+        }
+      },
+      "required": [
+        "kind",
+        "digest",
+        "recorded_at"
+      ],
+      "title": "SignedArtifactRecord",
+      "type": "object"
+    },
+    "SourceDocumentsRecord": {
+      "additionalProperties": false,
+      "description": "A use case's Knowledge Base documents as its Build tool published them (onboarding-agent tools/publish_docs.py).\n\nThe manifest is stored content-addressed (``manifest_key`` names its sha256) beside the documents' prefix, which\nis the one the stage data sources read (use-case-dedicated-services.yaml InclusionPrefixes); every document is\npinned by S3 version and sha256. Refresh keeps these records (it does not list buckets).",
+      "properties": {
+        "bucket": {
+          "title": "Bucket",
+          "type": "string"
+        },
+        "documents": {
+          "additionalProperties": {
+            "$ref": "#/$defs/DocumentPin"
+          },
+          "title": "Documents",
+          "type": "object"
+        },
+        "manifest_key": {
+          "title": "Manifest Key",
+          "type": "string"
+        },
+        "manifest_sha256": {
+          "pattern": "^[a-f0-9]{64}$",
+          "title": "Manifest Sha256",
+          "type": "string"
+        },
+        "manifest_version_id": {
+          "title": "Manifest Version Id",
+          "type": "string"
+        },
+        "observed_at": {
+          "format": "date-time",
+          "title": "Observed At",
+          "type": "string"
+        },
+        "prefix": {
+          "pattern": "^[a-z0-9][a-z0-9-]*/$",
+          "title": "Prefix",
+          "type": "string"
+        }
+      },
+      "required": [
+        "observed_at",
+        "bucket",
+        "prefix",
+        "manifest_key",
+        "manifest_version_id",
+        "manifest_sha256",
+        "documents"
+      ],
+      "title": "SourceDocumentsRecord",
+      "type": "object"
+    },
+    "StackRecord": {
+      "additionalProperties": false,
+      "properties": {
+        "change_set_digest": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Change Set Digest"
+        },
+        "last_updated": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Last Updated"
+        },
+        "name": {
+          "title": "Name",
+          "type": "string"
+        },
+        "observed_at": {
+          "format": "date-time",
+          "title": "Observed At",
+          "type": "string"
+        },
+        "outputs": {
+          "additionalProperties": {
+            "type": "string"
+          },
+          "default": {},
+          "title": "Outputs",
+          "type": "object"
+        },
+        "parameters": {
+          "additionalProperties": {
+            "type": "string"
+          },
+          "default": {},
+          "title": "Parameters",
+          "type": "object"
+        },
+        "parameters_digest": {
+          "title": "Parameters Digest",
+          "type": "string"
+        },
+        "source_revision": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Source Revision"
+        },
+        "stack_id": {
+          "title": "Stack Id",
+          "type": "string"
+        },
+        "status": {
+          "title": "Status",
+          "type": "string"
+        },
+        "template_sha256": {
+          "pattern": "^[a-f0-9]{64}$",
+          "title": "Template Sha256",
+          "type": "string"
+        }
+      },
+      "required": [
+        "observed_at",
+        "name",
+        "stack_id",
+        "status",
+        "template_sha256",
+        "parameters_digest"
+      ],
+      "title": "StackRecord",
+      "type": "object"
+    },
+    "TagRecord": {
+      "additionalProperties": false,
+      "description": "One AIGP-owned live resource and its tags (refresh, tag_inventory). Its gaps against the tag policy are read\nfrom the policy when the register is read (tag_gaps), never stored: a new rule refuses with no refresh (T2.1).",
+      "properties": {
+        "arn": {
+          "title": "Arn",
+          "type": "string"
+        },
+        "changed_at": {
+          "anyOf": [
+            {
+              "format": "date-time",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Changed At"
+        },
+        "not_taggable": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Not Taggable"
+        },
+        "observed_at": {
+          "format": "date-time",
+          "title": "Observed At",
+          "type": "string"
+        },
+        "owner_evidence": {
+          "title": "Owner Evidence",
+          "type": "string"
+        },
+        "report_only": {
+          "default": false,
+          "title": "Report Only",
+          "type": "boolean"
+        },
+        "source": {
+          "enum": [
+            "tagging-api",
+            "cloudformation",
+            "iam",
+            "cloudtrail"
+          ],
+          "title": "Source",
+          "type": "string"
+        },
+        "stack": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Stack"
+        },
+        "tags": {
+          "additionalProperties": {
+            "type": "string"
+          },
+          "default": {},
+          "title": "Tags",
+          "type": "object"
+        }
+      },
+      "required": [
+        "observed_at",
+        "arn",
+        "source",
+        "owner_evidence"
+      ],
+      "title": "TagRecord",
+      "type": "object"
+    },
+    "UseCaseSnapshotRecord": {
+      "additionalProperties": false,
+      "description": "An approved use-case record as the Console's registry holds it (T8.5c): its version and its kit pin.",
+      "properties": {
+        "application_ref": {
+          "title": "Application Ref",
+          "type": "string"
+        },
+        "environment_grants": {
+          "default": [],
+          "items": {
+            "type": "string"
+          },
+          "title": "Environment Grants",
+          "type": "array"
+        },
+        "kit_commit": {
+          "pattern": "^[0-9a-f]{40}$",
+          "title": "Kit Commit",
+          "type": "string"
+        },
+        "kit_repository": {
+          "title": "Kit Repository",
+          "type": "string"
+        },
+        "observed_at": {
+          "format": "date-time",
+          "title": "Observed At",
+          "type": "string"
+        },
+        "stage_service_role_arns": {
+          "default": [],
+          "items": {
+            "type": "string"
+          },
+          "title": "Stage Service Role Arns",
+          "type": "array"
+        },
+        "use_case_ref": {
+          "title": "Use Case Ref",
+          "type": "string"
+        },
+        "version": {
+          "minimum": 1,
+          "title": "Version",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "observed_at",
+        "use_case_ref",
+        "application_ref",
+        "version",
+        "kit_repository",
+        "kit_commit"
+      ],
+      "title": "UseCaseSnapshotRecord",
+      "type": "object"
+    },
+    "WebRecord": {
+      "additionalProperties": false,
+      "description": "T1.7: the Console web build host.py web (or web-rollback) published, by its content address\n(host.web_release_digest), and the one it replaced, which web-rollback serves again.",
+      "properties": {
+        "bucket": {
+          "title": "Bucket",
+          "type": "string"
+        },
+        "digest": {
+          "pattern": "^[a-f0-9]{64}$",
+          "title": "Digest",
+          "type": "string"
+        },
+        "index_sha256": {
+          "pattern": "^[a-f0-9]{64}$",
+          "title": "Index Sha256",
+          "type": "string"
+        },
+        "previous_digest": {
+          "anyOf": [
+            {
+              "pattern": "^[a-f0-9]{64}$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Previous Digest"
+        },
+        "previous_index_sha256": {
+          "anyOf": [
+            {
+              "pattern": "^[a-f0-9]{64}$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Previous Index Sha256"
+        },
+        "recorded_at": {
+          "format": "date-time",
+          "title": "Recorded At",
+          "type": "string"
+        },
+        "source_revision": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Source Revision"
+        }
+      },
+      "required": [
+        "digest",
+        "index_sha256",
+        "bucket",
+        "recorded_at"
+      ],
+      "title": "WebRecord",
+      "type": "object"
+    }
+  },
+  "additionalProperties": false,
+  "properties": {
+    "account": {
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Account"
+    },
+    "appconfig": {
+      "additionalProperties": {
+        "$ref": "#/$defs/AppConfigDeploymentRecord"
+      },
+      "default": {},
+      "title": "Appconfig",
+      "type": "object"
+    },
+    "approved_digests": {
+      "additionalProperties": {
+        "$ref": "#/$defs/ApprovedDigestsRecord"
+      },
+      "default": {},
+      "title": "Approved Digests",
+      "type": "object"
+    },
+    "artifacts": {
+      "additionalProperties": {
+        "$ref": "#/$defs/ArtifactRecord"
+      },
+      "default": {},
+      "title": "Artifacts",
+      "type": "object"
+    },
+    "boundary_version": {
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Boundary Version"
+    },
+    "bundle_heads": {
+      "additionalProperties": {
+        "$ref": "#/$defs/BundleHeadRecord"
+      },
+      "default": {},
+      "title": "Bundle Heads",
+      "type": "object"
+    },
+    "cognito": {
+      "additionalProperties": {
+        "$ref": "#/$defs/CognitoRecord"
+      },
+      "default": {},
+      "title": "Cognito",
+      "type": "object"
+    },
+    "environment": {
+      "title": "Environment",
+      "type": "string"
+    },
+    "gateway_rule_priorities": {
+      "additionalProperties": {
+        "$ref": "#/$defs/GatewayRulePriorityRecord"
+      },
+      "default": {},
+      "title": "Gateway Rule Priorities",
+      "type": "object"
+    },
+    "hookup_attempts": {
+      "additionalProperties": {
+        "$ref": "#/$defs/HookupAttemptRecord"
+      },
+      "default": {},
+      "title": "Hookup Attempts",
+      "type": "object"
+    },
+    "images": {
+      "additionalProperties": {
+        "$ref": "#/$defs/ImageRecord"
+      },
+      "default": {},
+      "title": "Images",
+      "type": "object"
+    },
+    "kit_pins": {
+      "additionalProperties": {
+        "$ref": "#/$defs/KitPinRecord"
+      },
+      "default": {},
+      "title": "Kit Pins",
+      "type": "object"
+    },
+    "kms_inventory_at": {
+      "anyOf": [
+        {
+          "format": "date-time",
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Kms Inventory At"
+    },
+    "kms_keys": {
+      "additionalProperties": {
+        "$ref": "#/$defs/KmsKeyRecord"
+      },
+      "default": {},
+      "title": "Kms Keys",
+      "type": "object"
+    },
+    "lambdas": {
+      "additionalProperties": {
+        "$ref": "#/$defs/LambdaRecord"
+      },
+      "default": {},
+      "title": "Lambdas",
+      "type": "object"
+    },
+    "observability": {
+      "additionalProperties": {
+        "$ref": "#/$defs/ObservabilitySourceRecord"
+      },
+      "default": {},
+      "title": "Observability",
+      "type": "object"
+    },
+    "outside_stacks": {
+      "additionalProperties": {
+        "$ref": "#/$defs/OutsideStackRecord"
+      },
+      "default": {},
+      "title": "Outside Stacks",
+      "type": "object"
+    },
+    "policy_engines": {
+      "additionalProperties": {
+        "$ref": "#/$defs/PolicyEngineRecord"
+      },
+      "default": {},
+      "title": "Policy Engines",
+      "type": "object"
+    },
+    "refreshed_at": {
+      "anyOf": [
+        {
+          "format": "date-time",
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Refreshed At"
+    },
+    "region": {
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Region"
+    },
+    "registries": {
+      "additionalProperties": {
+        "$ref": "#/$defs/RegistryRecord"
+      },
+      "default": {},
+      "title": "Registries",
+      "type": "object"
+    },
+    "schema_version": {
+      "const": "aigp.live-state.v1",
+      "default": "aigp.live-state.v1",
+      "title": "Schema Version",
+      "type": "string"
+    },
+    "sdk_candidates": {
+      "additionalProperties": {
+        "$ref": "#/$defs/SdkCandidateRecord"
+      },
+      "default": {},
+      "title": "Sdk Candidates",
+      "type": "object"
+    },
+    "shared_identity": {
+      "additionalProperties": {
+        "$ref": "#/$defs/SharedPoolRecord"
+      },
+      "default": {},
+      "title": "Shared Identity",
+      "type": "object"
+    },
+    "signed_artifacts": {
+      "additionalProperties": {
+        "$ref": "#/$defs/SignedArtifactRecord"
+      },
+      "default": {},
+      "title": "Signed Artifacts",
+      "type": "object"
+    },
+    "source_documents": {
+      "additionalProperties": {
+        "$ref": "#/$defs/SourceDocumentsRecord"
+      },
+      "default": {},
+      "title": "Source Documents",
+      "type": "object"
+    },
+    "ssm_parameters": {
+      "additionalProperties": {
+        "type": "string"
+      },
+      "default": {},
+      "title": "Ssm Parameters",
+      "type": "object"
+    },
+    "stacks": {
+      "additionalProperties": {
+        "$ref": "#/$defs/StackRecord"
+      },
+      "default": {},
+      "title": "Stacks",
+      "type": "object"
+    },
+    "tag_inventory_at": {
+      "anyOf": [
+        {
+          "format": "date-time",
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Tag Inventory At"
+    },
+    "tags": {
+      "additionalProperties": {
+        "$ref": "#/$defs/TagRecord"
+      },
+      "default": {},
+      "title": "Tags",
+      "type": "object"
+    },
+    "use_cases": {
+      "additionalProperties": {
+        "$ref": "#/$defs/UseCaseSnapshotRecord"
+      },
+      "default": {},
+      "title": "Use Cases",
+      "type": "object"
+    },
+    "version": {
+      "default": 0,
+      "minimum": 0,
+      "title": "Version",
+      "type": "integer"
+    },
+    "web": {
+      "additionalProperties": {
+        "$ref": "#/$defs/WebRecord"
+      },
+      "default": {},
+      "title": "Web",
+      "type": "object"
+    }
+  },
+  "required": [
+    "environment"
+  ],
+  "title": "LiveState",
+  "type": "object"
+}

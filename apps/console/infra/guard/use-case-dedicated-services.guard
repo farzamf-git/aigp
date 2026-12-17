@@ -1,0 +1,67 @@
+# Use-case dedicated-services fragment (plan BLD-1): composed into every hook-up kit that runs an agent.
+let roles = Resources.*[ Type == 'AWS::IAM::Role' ]
+let keys = Resources.*[ Type == 'AWS::KMS::Key' ]
+let runtimes = Resources.*[ Type == 'AWS::BedrockAgentCore::Runtime' ]
+let memories = Resources.*[ Type == 'AWS::BedrockAgentCore::Memory' ]
+let knowledge_bases = Resources.*[ Type == 'AWS::Bedrock::KnowledgeBase' ]
+let vector_buckets = Resources.*[ Type == 'AWS::S3Vectors::VectorBucket' ]
+
+# Shared identity and the shared Gateway are inherited, never created by a use case.
+rule inherits_shared_identity_and_gateway {
+    Resources.*[ Type == 'AWS::Cognito::UserPool' ] empty
+    Resources.*[ Type == 'AWS::Cognito::UserPoolClient' ] empty
+    Resources.*[ Type == 'AWS::BedrockAgentCore::Gateway' ] empty
+}
+
+# v23: every role the kit creates carries the Control permissions boundary.
+rule roles_carry_the_control_boundary when %roles !empty {
+    %roles.Properties.PermissionsBoundary.Ref == 'PermissionsBoundaryArn'
+}
+
+# One key per use case (owner rule, prod option A): a stage creates no key; it takes the use case's one key
+# (use-case-key.yaml) as UseCaseKeyArn, so promoting dev -> test -> prod never adds a key.
+rule stages_create_no_key {
+    %keys empty
+    Parameters.UseCaseKeyArn.Type == 'String'
+}
+
+# Inbound calls need a pool JWT from the allowed client. Cognito access tokens carry client_id and no aud,
+# so an AllowedAudience check would refuse every access token.
+rule runtime_requires_a_pool_jwt when %runtimes !empty {
+    %runtimes.Properties.AuthorizerConfiguration.CustomJWTAuthorizer.DiscoveryUrl exists
+    %runtimes.Properties.AuthorizerConfiguration.CustomJWTAuthorizer.AllowedClients exists
+    %runtimes.Properties.AuthorizerConfiguration.CustomJWTAuthorizer.AllowedAudience !exists
+    # Gateway traffic only (resource-requirements GatewayTarget compatibility, runtime-oauth.html).
+    %runtimes.Properties.AuthorizerConfiguration.CustomJWTAuthorizer.AllowedWorkloadConfiguration.HostingEnvironments exists
+}
+
+rule memory_is_encrypted_with_a_use_case_key when %memories !empty {
+    %memories.Properties.EncryptionKeyArn.Ref == 'UseCaseKeyArn'
+}
+
+rule knowledge_base_on_s3_vectors when %knowledge_bases !empty {
+    %knowledge_bases.Properties.StorageConfiguration.Type == 'S3_VECTORS'
+}
+
+rule vectors_encrypted_with_a_use_case_key when %vector_buckets !empty {
+    %vector_buckets.Properties.EncryptionConfiguration.SseType == 'aws:kms'
+    %vector_buckets.Properties.EncryptionConfiguration.KmsKeyArn.Ref == 'UseCaseKeyArn'
+}
+
+# G6a (owner-approved 2026-11-05): the deploy role manages only its own tool functions and passes only its own roles.
+let deploy_statements = Resources.CloudFormationServiceRole.Properties.Policies[*].PolicyDocument.Statement[*]
+
+rule deploy_role_lambda_grants_use_the_own_prefix {
+    %deploy_statements[ Action == /^lambda:/ or Action[*] == /^lambda:/ ] {
+        Action != /\*/
+        Action[*] != /\*/
+        Resource.'Fn::Sub' == 'arn:${AWS::Partition}:lambda:${AWS::Region}:${AWS::AccountId}:function:${ResourcePrefix}-*'
+    }
+}
+
+rule deploy_role_passes_only_its_own_roles {
+    %deploy_statements[ Action == 'iam:PassRole' or Action[*] == 'iam:PassRole' ] {
+        Resource.'Fn::Sub' == 'arn:${AWS::Partition}:iam::${AWS::AccountId}:role/${ResourcePrefix}-*'
+        Condition.StringEquals.'iam:PassedToService' exists
+    }
+}

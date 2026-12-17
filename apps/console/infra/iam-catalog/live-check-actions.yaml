@@ -1,0 +1,319 @@
+# Exact actions of aigp-np-live-check (IAM-2): what replaced its NotAction allow and its iam:Get*/List* and kms:* wildcards.
+# tests/unit/test_aigp_iam_catalog.py requires the role to allow exactly
+#   the CloudFormation handler permissions of every resource type in the templates it deploys with its own credentials
+#   (np.toml stack steps, console.yaml, np-gateway-key.yaml; SAM types expanded), minus `excluded`,
+#   plus `observed` and `call_sites`, plus the role's other catalog requirements.
+# Two granted actions are newer than cfn-lint 1.59's action list and keep W3037 suppressed on their policy:
+#   access-analyzer:ListFindingsV2 (live_runner call site) and s3:GetBucketDefaultStorageClass (CloudFormation calls it, CloudTrail).
+# A new resource type in those templates fails the test until its handler permissions are added here.
+# Sources (read-only, as aigp-np-live-check, 2026-11-11):
+#   resource_types: aws cloudformation describe-type --type RESOURCE --type-name <type> (handlers.*.permissions);
+#     AWS::BedrockAgentCore::GatewayRateLimit is added by host.py use_case_rate_limit (np.toml use_case_rate_limits),
+#     not in a template file. AWS::CloudTrail::Trail (np-agentcore-data-events) lists its prefix as "CloudTrail:"
+#     (kept as the registry spells it, like deploy-time/; the test compares service prefixes case-insensitively)
+#   scratch_tests: live scratch tests as aigp-np-live-check (CloudTrail 2026-11-15); the template grants them only on
+#     aigpscratch* Gateways and policy engines (Sid ScratchAgentCoreTests). Scratch IAM roles (aigp-np-scratch-*) are
+#     already covered by RoleWritesOnlyWithTheBoundary and NpRoleHousekeeping.
+#   observed: CloudTrail LookupEvents 2026-11-04..11 (us-west-2 and us-east-1), userIdentity aigp-np-live-check,
+#     calls not made by CloudFormation (those are the handler permissions); event names mapped to IAM actions
+#   observed_through_cloudformation: CloudFormation-invoked calls by the role that no handler lists
+#   call_sites: boto3 operations in apps/console/infra/tools/*.py and the Console modules they import, as IAM actions
+#     (tests/unit/test_live_check_call_sites.py scans the tools for them; 15 Nov the hand list missed iam:ListRoleTags)
+#     (HeadObject -> GetObject/GetObjectVersion, ListObjectsV2 -> ListBucket, Invoke -> InvokeFunction, TransactWriteItems
+#     -> its item actions); data-plane calls are not in CloudTrail management events, so they come from here.
+resource_types:
+  AWS::AgentRegistry::Registry: ['agent-registry:CreateRegistry', 'agent-registry:DeleteRegistry', 'agent-registry:GetRegistry',
+    'agent-registry:ListRegistries', 'agent-registry:ListTagsForResource', 'agent-registry:TagResource', 'agent-registry:UntagResource',
+    'agent-registry:UpdateRegistry', 'bedrock-agentcore:CreateWorkloadIdentity', 'bedrock-agentcore:DeleteWorkloadIdentity',
+    'iam:CreateServiceLinkedRole', 'kms:CreateGrant', 'kms:Decrypt', 'kms:DescribeKey', 'kms:GenerateDataKey', 'kms:GenerateDataKeyWithoutPlaintext',
+    'kms:ReEncryptFrom', 'kms:ReEncryptTo']
+  AWS::ApiGatewayV2::Api: ['apigateway:DELETE', 'apigateway:GET', 'apigateway:PATCH', 'apigateway:POST', 'apigateway:PUT',
+    's3:getObject']
+  AWS::ApiGatewayV2::Authorizer: ['apigateway:DELETE', 'apigateway:GET', 'apigateway:PATCH', 'apigateway:POST', 'apigateway:PUT',
+    'iam:PassRole']
+  AWS::ApiGatewayV2::Integration: ['apigateway:DELETE', 'apigateway:GET', 'apigateway:PATCH', 'apigateway:POST', 'apigateway:PUT',
+    'iam:PassRole']
+  AWS::ApiGatewayV2::Route: ['apigateway:DELETE', 'apigateway:GET', 'apigateway:PATCH', 'apigateway:POST', 'apigateway:PUT']
+  AWS::ApiGatewayV2::Stage: ['apigateway:DELETE', 'apigateway:GET', 'apigateway:PATCH', 'apigateway:POST', 'apigateway:TagResource',
+    'apigateway:UntagResource']
+  AWS::AppConfig::Application: ['appconfig:CreateApplication', 'appconfig:DeleteApplication', 'appconfig:GetApplication',
+    'appconfig:ListApplications', 'appconfig:ListTagsForResource', 'appconfig:TagResource', 'appconfig:UntagResource', 'appconfig:UpdateApplication']
+  AWS::AppConfig::ConfigurationProfile: ['appconfig:CreateConfigurationProfile', 'appconfig:DeleteConfigurationProfile', 'appconfig:GetConfigurationProfile',
+    'appconfig:ListConfigurationProfiles', 'appconfig:ListTagsForResource', 'appconfig:TagResource', 'appconfig:UntagResource',
+    'appconfig:UpdateConfigurationProfile', 'iam:PassRole']
+  AWS::AppConfig::Deployment: ['appconfig:GetDeployment', 'appconfig:ListDeployments', 'appconfig:ListTagsForResource', 'appconfig:StartDeployment',
+    'appconfig:StopDeployment', 'appconfig:TagResource', 'kms:GenerateDataKey']
+  AWS::AppConfig::DeploymentStrategy: ['appconfig:CreateDeploymentStrategy', 'appconfig:DeleteDeploymentStrategy', 'appconfig:GetDeploymentStrategy',
+    'appconfig:ListDeploymentStrategies', 'appconfig:ListTagsForResource', 'appconfig:TagResource', 'appconfig:UntagResource',
+    'appconfig:UpdateDeploymentStrategy']
+  AWS::AppConfig::Environment: ['appconfig:CreateEnvironment', 'appconfig:DeleteEnvironment', 'appconfig:GetEnvironment',
+    'appconfig:ListEnvironments', 'appconfig:ListTagsForResource', 'appconfig:TagResource', 'appconfig:UntagResource', 'appconfig:UpdateEnvironment',
+    'iam:PassRole']
+  AWS::AppConfig::HostedConfigurationVersion: ['appconfig:CreateHostedConfigurationVersion', 'appconfig:DeleteHostedConfigurationVersion',
+    'appconfig:GetHostedConfigurationVersion', 'appconfig:ListHostedConfigurationVersions']
+  AWS::Bedrock::ApplicationInferenceProfile: ['bedrock:CreateInferenceProfile', 'bedrock:DeleteInferenceProfile', 'bedrock:GetInferenceProfile',
+    'bedrock:ListInferenceProfiles', 'bedrock:ListTagsForResource', 'bedrock:TagResource', 'bedrock:UntagResource']
+  AWS::BedrockAgentCore::Gateway: ['bedrock-agentcore:CreateGateway', 'bedrock-agentcore:CreateWorkloadIdentity', 'bedrock-agentcore:DeleteGateway',
+    'bedrock-agentcore:DeleteWorkloadIdentity', 'bedrock-agentcore:GetGateway', 'bedrock-agentcore:ListGateways', 'bedrock-agentcore:ListTagsForResource',
+    'bedrock-agentcore:SynchronizeGatewayTargets', 'bedrock-agentcore:TagResource', 'bedrock-agentcore:UntagResource', 'bedrock-agentcore:UpdateGateway',
+    'iam:PassRole', 'kms:CreateGrant', 'kms:Decrypt', 'kms:DescribeKey', 'kms:GenerateDataKey', 'kms:ListGrants']
+  AWS::BedrockAgentCore::GatewayRateLimit: ['bedrock-agentcore:CreateGatewayRateLimit', 'bedrock-agentcore:DeleteGatewayRateLimit',
+    'bedrock-agentcore:GetGatewayRateLimit', 'bedrock-agentcore:ListGatewayRateLimits', 'bedrock-agentcore:UpdateGatewayRateLimit']
+  AWS::BedrockAgentCore::PolicyEngine: ['bedrock-agentcore:CreatePolicyEngine', 'bedrock-agentcore:DeletePolicyEngine', 'bedrock-agentcore:GetPolicyEngine',
+    'bedrock-agentcore:ListPolicyEngines', 'bedrock-agentcore:ListTagsForResource', 'bedrock-agentcore:TagResource', 'bedrock-agentcore:UntagResource',
+    'bedrock-agentcore:UpdatePolicyEngine', 'kms:CreateGrant', 'kms:Decrypt', 'kms:DescribeKey', 'kms:GenerateDataKey']
+  AWS::Budgets::Budget: ['billing:GetBillingViewData', 'budgets:ListTagsForResource', 'budgets:ModifyBudget', 'budgets:TagResource',
+    'budgets:UntagResource', 'budgets:ViewBudget']
+  AWS::Budgets::BudgetsAction: ['budgets:CreateBudgetAction', 'budgets:DeleteBudgetAction', 'budgets:DescribeBudgetAction',
+    'budgets:DescribeBudgetActionsForAccount', 'budgets:DescribeBudgetActionsForBudget', 'budgets:ListTagsForResource', 'budgets:TagResource',
+    'budgets:UntagResource', 'budgets:UpdateBudgetAction', 'iam:PassRole']
+  AWS::CloudFront::CachePolicy: ['cloudfront:CreateCachePolicy', 'cloudfront:DeleteCachePolicy', 'cloudfront:GetCachePolicy',
+    'cloudfront:ListCachePolicies', 'cloudfront:UpdateCachePolicy']
+  AWS::CloudFront::Distribution: ['cloudfront:CreateConnectionGroup', 'cloudfront:CreateDistribution', 'cloudfront:CreateDistributionWithTags',
+    'cloudfront:DeleteDistribution', 'cloudfront:GetConnectionGroup', 'cloudfront:GetDistribution', 'cloudfront:GetDistributionConfig',
+    'cloudfront:GetVpcOrigin', 'cloudfront:ListDistributions', 'cloudfront:ListTagsForResource', 'cloudfront:TagResource',
+    'cloudfront:UntagResource', 'cloudfront:UpdateDistribution', 'cloudfront:UpdateDistributionWithStagingConfig']
+  AWS::CloudFront::Function: ['cloudfront:CreateFunction', 'cloudfront:DeleteFunction', 'cloudfront:DescribeFunction', 'cloudfront:GetFunction',
+    'cloudfront:ListFunctions', 'cloudfront:ListTagsForResource', 'cloudfront:PublishFunction', 'cloudfront:TagResource',
+    'cloudfront:UntagResource', 'cloudfront:UpdateFunction']
+  AWS::CloudFront::OriginAccessControl: ['cloudfront:CreateOriginAccessControl', 'cloudfront:DeleteOriginAccessControl', 'cloudfront:GetOriginAccessControl',
+    'cloudfront:ListOriginAccessControls', 'cloudfront:UpdateOriginAccessControl']
+  AWS::CloudFront::ResponseHeadersPolicy: ['cloudfront:CreateResponseHeadersPolicy', 'cloudfront:DeleteResponseHeadersPolicy',
+    'cloudfront:GetResponseHeadersPolicy', 'cloudfront:ListResponseHeadersPolicies', 'cloudfront:UpdateResponseHeadersPolicy']
+  AWS::CloudTrail::Trail: ['CloudTrail:AddTags', 'CloudTrail:CreateTrail', 'CloudTrail:DeleteTrail', 'CloudTrail:DescribeTrails',
+    'CloudTrail:GetEventConfiguration', 'CloudTrail:GetEventSelectors', 'CloudTrail:GetInsightSelectors', 'CloudTrail:GetTrail',
+    'CloudTrail:GetTrailStatus', 'CloudTrail:ListTags', 'CloudTrail:ListTrails', 'CloudTrail:PutEventConfiguration', 'CloudTrail:PutEventSelectors',
+    'CloudTrail:PutInsightSelectors', 'CloudTrail:RemoveTags', 'CloudTrail:StartLogging', 'CloudTrail:StopLogging', 'CloudTrail:UpdateTrail',
+    'iam:CreateServiceLinkedRole', 'iam:GetRole', 'iam:PassRole', 'organizations:DescribeOrganization', 'organizations:ListAWSServiceAccessForOrganization']
+  AWS::CloudWatch::Alarm: ['cloudwatch:DeleteAlarms', 'cloudwatch:DescribeAlarms', 'cloudwatch:ListTagsForResource', 'cloudwatch:PutMetricAlarm',
+    'cloudwatch:TagResource', 'cloudwatch:UntagResource']
+  AWS::Cognito::UserPool: ['cognito-idp:AddCustomAttributes', 'cognito-idp:CreateUserPool', 'cognito-idp:DeleteUserPool',
+    'cognito-idp:DescribeUserPool', 'cognito-idp:GetUserPoolMfaConfig', 'cognito-idp:ListTagsForResource', 'cognito-idp:ListUserPools',
+    'cognito-idp:SetUserPoolMfaConfig', 'cognito-idp:TagResource', 'cognito-idp:UntagResource', 'cognito-idp:UpdateUserPool',
+    'iam:CreateServiceLinkedRole', 'iam:PassRole', 'kms:CreateGrant', 'kms:Decrypt', 'kms:DescribeKey', 'kms:Encrypt', 'kms:GenerateDataKey',
+    'kms:GenerateDataKeyWithoutPlaintext', 'kms:ReEncryptFrom', 'kms:ReEncryptTo']
+  AWS::Cognito::UserPoolClient: ['cognito-idp:CreateUserPoolClient', 'cognito-idp:DeleteUserPoolClient', 'cognito-idp:DescribeUserPoolClient',
+    'cognito-idp:ListUserPoolClientSecrets', 'cognito-idp:ListUserPoolClients', 'cognito-idp:UpdateUserPoolClient', 'iam:CreateServiceLinkedRole',
+    'iam:DeleteRolePolicy', 'iam:PassRole', 'iam:PutRolePolicy']
+  AWS::Cognito::UserPoolDomain: ['cloudfront:updateDistribution', 'cognito-idp:CreateUserPoolDomain', 'cognito-idp:DeleteUserPoolDomain',
+    'cognito-idp:DescribeUserPoolDomain', 'cognito-idp:UpdateUserPoolDomain', 'kms:CreateGrant', 'kms:Decrypt', 'kms:DescribeKey',
+    'kms:Encrypt', 'kms:GenerateDataKeyWithoutPlaintext', 'kms:ReEncryptFrom', 'kms:ReEncryptTo']
+  AWS::Cognito::UserPoolGroup: ['cognito-idp:CreateGroup', 'cognito-idp:DeleteGroup', 'cognito-idp:GetGroup', 'cognito-idp:ListGroups',
+    'cognito-idp:UpdateGroup', 'iam:PassRole', 'iam:PutRolePolicy']
+  AWS::Cognito::UserPoolResourceServer: ['cognito-idp:CreateResourceServer', 'cognito-idp:DeleteResourceServer', 'cognito-idp:DescribeResourceServer',
+    'cognito-idp:ListResourceServers', 'cognito-idp:UpdateResourceServer']
+  AWS::DynamoDB::Table: ['dynamodb:AssociateTableReplica', 'dynamodb:BatchWriteItem', 'dynamodb:CreateTable', 'dynamodb:CreateTableReplica',
+    'dynamodb:DeleteItem', 'dynamodb:DeleteResourcePolicy', 'dynamodb:DeleteTable', 'dynamodb:DescribeContinuousBackups',
+    'dynamodb:DescribeContributorInsights', 'dynamodb:DescribeImport', 'dynamodb:DescribeKinesisStreamingDestination', 'dynamodb:DescribeTable',
+    'dynamodb:DescribeTimeToLive', 'dynamodb:DisableKinesisStreamingDestination', 'dynamodb:EnableKinesisStreamingDestination',
+    'dynamodb:GetItem', 'dynamodb:GetResourcePolicy', 'dynamodb:ImportTable', 'dynamodb:ListTables', 'dynamodb:ListTagsOfResource',
+    'dynamodb:PutItem', 'dynamodb:PutResourcePolicy', 'dynamodb:Query', 'dynamodb:Scan', 'dynamodb:TagResource', 'dynamodb:UntagResource',
+    'dynamodb:UpdateContinuousBackups', 'dynamodb:UpdateContributorInsights', 'dynamodb:UpdateItem', 'dynamodb:UpdateKinesisStreamingDestination',
+    'dynamodb:UpdateTable', 'dynamodb:UpdateTimeToLive', 'iam:CreateServiceLinkedRole', 'kinesis:DescribeStream', 'kinesis:PutRecords',
+    'kms:CreateGrant', 'kms:Decrypt', 'kms:DescribeKey', 'kms:Encrypt', 'kms:ListAliases', 'kms:RevokeGrant', 'logs:CreateLogGroup',
+    'logs:CreateLogStream', 'logs:DescribeLogGroups', 'logs:DescribeLogStreams', 'logs:PutLogEvents', 'logs:PutRetentionPolicy',
+    's3:GetObject', 's3:GetObjectMetadata', 's3:ListBucket']
+  AWS::ECR::Repository: ['ecr:CreateRepository', 'ecr:DeleteLifecyclePolicy', 'ecr:DeleteRepository', 'ecr:DeleteRepositoryPolicy',
+    'ecr:DescribeRepositories', 'ecr:GetLifecyclePolicy', 'ecr:GetRepositoryPolicy', 'ecr:ListTagsForResource', 'ecr:PutImageScanningConfiguration',
+    'ecr:PutImageTagMutability', 'ecr:PutLifecyclePolicy', 'ecr:SetRepositoryPolicy', 'ecr:TagResource', 'ecr:UntagResource',
+    'kms:CreateGrant', 'kms:DescribeKey', 'kms:RetireGrant']
+  AWS::Events::EventBus: ['events:CreateEventBus', 'events:DeleteEventBus', 'events:DescribeEventBus', 'events:ListEventBuses',
+    'events:ListTagsForResource', 'events:PutPermission', 'events:RemovePermission', 'events:TagResource', 'events:UntagResource',
+    'events:UpdateEventBus', 'kms:Decrypt', 'kms:DescribeKey', 'kms:Encrypt', 'kms:GenerateDataKey', 'kms:GenerateDataKeyWithoutPlaintext',
+    'kms:ReEncrypt', 'kms:ReEncryptFrom', 'kms:ReEncryptTo']
+  AWS::Events::Rule: ['events:DeleteRule', 'events:DescribeRule', 'events:ListRules', 'events:ListTagsForResource', 'events:ListTargetsByRule',
+    'events:PutRule', 'events:PutTargets', 'events:RemoveTargets', 'events:TagResource', 'events:UntagResource', 'iam:PassRole']
+  AWS::IAM::ManagedPolicy: ['iam:AttachGroupPolicy', 'iam:AttachRolePolicy', 'iam:AttachUserPolicy', 'iam:CreatePolicy', 'iam:CreatePolicyVersion',
+    'iam:DeletePolicy', 'iam:DeletePolicyVersion', 'iam:DetachGroupPolicy', 'iam:DetachRolePolicy', 'iam:DetachUserPolicy',
+    'iam:GetPolicy', 'iam:GetPolicyVersion', 'iam:ListEntitiesForPolicy', 'iam:ListPolicies', 'iam:ListPolicyVersions']
+  AWS::IAM::Policy: ['iam:DeleteGroupPolicy', 'iam:DeleteRolePolicy', 'iam:DeleteUserPolicy', 'iam:GetGroupPolicy', 'iam:GetRolePolicy',
+    'iam:GetUserPolicy', 'iam:PutGroupPolicy', 'iam:PutRolePolicy', 'iam:PutUserPolicy']
+  AWS::IAM::Role: ['iam:AttachRolePolicy', 'iam:CreateRole', 'iam:DeleteRole', 'iam:DeleteRolePermissionsBoundary', 'iam:DeleteRolePolicy',
+    'iam:DetachRolePolicy', 'iam:GetRole', 'iam:GetRolePolicy', 'iam:ListAttachedRolePolicies', 'iam:ListRolePolicies', 'iam:ListRoles',
+    'iam:PutRolePermissionsBoundary', 'iam:PutRolePolicy', 'iam:TagRole', 'iam:UntagRole', 'iam:UpdateAssumeRolePolicy', 'iam:UpdateRole',
+    'iam:UpdateRoleDescription']
+  AWS::IAM::RolePolicy: ['iam:DeleteRolePolicy', 'iam:GetRolePolicy', 'iam:PutRolePolicy']
+  AWS::KMS::Alias: ['kms:CreateAlias', 'kms:DeleteAlias', 'kms:ListAliases', 'kms:UpdateAlias']
+  AWS::KMS::Key: ['kms:CreateKey', 'kms:DescribeKey', 'kms:DisableKey', 'kms:DisableKeyRotation', 'kms:EnableKey', 'kms:EnableKeyRotation',
+    'kms:GetKeyPolicy', 'kms:GetKeyRotationStatus', 'kms:ListKeys', 'kms:ListResourceTags', 'kms:PutKeyPolicy', 'kms:ScheduleKeyDeletion',
+    'kms:TagResource', 'kms:UntagResource', 'kms:UpdateKeyDescription']
+  AWS::Lambda::Alias: ['codedeploy:CreateDeployment', 'codedeploy:GetDeployment', 'codedeploy:GetDeploymentConfig', 'codedeploy:GetDeploymentGroup',
+    'codedeploy:StopDeployment', 'lambda:CreateAlias', 'lambda:DeleteAlias', 'lambda:DeleteProvisionedConcurrencyConfig', 'lambda:GetAlias',
+    'lambda:GetProvisionedConcurrencyConfig', 'lambda:ListAliases', 'lambda:PutProvisionedConcurrencyConfig', 'lambda:UpdateAlias']
+  AWS::Lambda::EventSourceMapping: ['kms:Decrypt', 'kms:DescribeKey', 'kms:GenerateDataKey', 'lambda:CreateEventSourceMapping',
+    'lambda:DeleteEventSourceMapping', 'lambda:GetEventSourceMapping', 'lambda:ListEventSourceMappings', 'lambda:ListTags',
+    'lambda:TagResource', 'lambda:UntagResource', 'lambda:UpdateEventSourceMapping']
+  AWS::Lambda::Function: ['ec2:DescribeNetworkInterfaces', 'ec2:DescribeSecurityGroups', 'ec2:DescribeSubnets', 'ec2:DescribeVpcs',
+    'elasticfilesystem:DescribeMountTargets', 'iam:PassRole', 'kms:CreateGrant', 'kms:Decrypt', 'kms:DescribeKey', 'kms:Encrypt',
+    'kms:GenerateDataKey', 'lambda:AssociateRuntimeAlias', 'lambda:CreateFunction', 'lambda:DeleteFunction', 'lambda:DeleteFunctionCodeSigningConfig',
+    'lambda:DeleteFunctionConcurrency', 'lambda:GetCodeSigningConfig', 'lambda:GetFunction', 'lambda:GetFunctionCodeSigningConfig',
+    'lambda:GetFunctionRecursionConfig', 'lambda:GetFunctionScalingConfig', 'lambda:GetLayerVersion', 'lambda:GetRuntimeManagementConfig',
+    'lambda:ListFunctions', 'lambda:PassCapacityProvider', 'lambda:PublishVersion', 'lambda:PutFunctionCodeSigningConfig',
+    'lambda:PutFunctionConcurrency', 'lambda:PutFunctionRecursionConfig', 'lambda:PutFunctionScalingConfig', 'lambda:PutRuntimeManagementConfig',
+    'lambda:TagResource', 'lambda:UntagResource', 'lambda:UpdateFunctionCode', 'lambda:UpdateFunctionConfiguration', 's3:GetObject',
+    's3:GetObjectVersion', 's3files:ListMountTargets']
+  AWS::Lambda::Permission: ['lambda:AddPermission', 'lambda:GetPolicy', 'lambda:RemovePermission']
+  AWS::Lambda::Version: ['lambda:DeleteFunction', 'lambda:GetFunctionConfiguration', 'lambda:GetFunctionScalingConfig', 'lambda:GetProvisionedConcurrencyConfig',
+    'lambda:GetRuntimeManagementConfig', 'lambda:ListVersionsByFunction', 'lambda:PublishVersion', 'lambda:PutFunctionScalingConfig',
+    'lambda:PutProvisionedConcurrencyConfig', 'lambda:PutRuntimeManagementConfig']
+  AWS::Logs::Delivery: ['logs:CreateDelivery', 'logs:DeleteDelivery', 'logs:DescribeDeliveries', 'logs:GetDelivery', 'logs:GetDeliveryDestination',
+    'logs:GetDeliverySource', 'logs:ListTagsForResource', 'logs:TagResource', 'logs:UntagResource', 'logs:UpdateDeliveryConfiguration']
+  AWS::Logs::DeliveryDestination: ['logs:DeleteDeliveryDestination', 'logs:DeleteDeliveryDestinationPolicy', 'logs:DescribeDeliveryDestinations',
+    'logs:GetDeliveryDestination', 'logs:GetDeliveryDestinationPolicy', 'logs:ListTagsForResource', 'logs:PutDeliveryDestination',
+    'logs:PutDeliveryDestinationPolicy', 'logs:TagResource', 'logs:UntagResource']
+  AWS::Logs::DeliverySource: ['autoloop:AllowVendedLogDeliveryForResource', 'codewhisperer:AllowVendedLogDeliveryForResource',
+    'logs:AllowVendedLogDeliveryForResource', 'logs:DeleteDeliverySource', 'logs:DescribeDeliverySources', 'logs:GetDeliverySource',
+    'logs:ListTagsForResource', 'logs:PutDeliverySource', 'logs:TagResource', 'logs:UntagResource', 'workmail:AllowVendedLogDeliveryForResource']
+  AWS::Logs::LogGroup: ['firehose:TagDeliveryStream', 'logs:AssociateKmsKey', 'logs:CreateLogDelivery', 'logs:CreateLogGroup',
+    'logs:DeleteDataProtectionPolicy', 'logs:DeleteIndexPolicy', 'logs:DeleteLogGroup', 'logs:DeleteResourcePolicy', 'logs:DeleteRetentionPolicy',
+    'logs:DescribeIndexPolicies', 'logs:DescribeLogGroups', 'logs:DescribeResourcePolicies', 'logs:DisassociateKmsKey', 'logs:GetDataProtectionPolicy',
+    'logs:ListTagsForResource', 'logs:PutBearerTokenAuthentication', 'logs:PutDataProtectionPolicy', 'logs:PutIndexPolicy',
+    'logs:PutLogGroupDeletionProtection', 'logs:PutResourcePolicy', 'logs:PutRetentionPolicy', 'logs:TagResource', 'logs:UntagResource',
+    's3:REST.PUT.OBJECT']
+  AWS::S3::Bucket: ['iam:PassRole', 's3:CreateBucket', 's3:CreateBucketMetadataTableConfiguration', 's3:DeleteBucket', 's3:DeleteBucketAnalyticsConfiguration',
+    's3:DeleteBucketCors', 's3:DeleteBucketEncryption', 's3:DeleteBucketLifecycle', 's3:DeleteBucketMetadataTableConfiguration',
+    's3:DeleteBucketMetricsConfiguration', 's3:DeleteBucketReplication', 's3:DeleteBucketWebsite', 's3:DeleteObject', 's3:GetAccelerateConfiguration',
+    's3:GetAnalyticsConfiguration', 's3:GetBucketAbac', 's3:GetBucketAcl', 's3:GetBucketCORS', 's3:GetBucketDefaultStorageClass',
+    's3:GetBucketLogging', 's3:GetBucketMetadataTableConfiguration', 's3:GetBucketNotification', 's3:GetBucketObjectLockConfiguration',
+    's3:GetBucketOwnershipControls', 's3:GetBucketPublicAccessBlock', 's3:GetBucketTagging', 's3:GetBucketVersioning', 's3:GetBucketWebsite',
+    's3:GetEncryptionConfiguration', 's3:GetIntelligentTieringConfiguration', 's3:GetInventoryConfiguration', 's3:GetLifecycleConfiguration',
+    's3:GetMetricsConfiguration', 's3:GetReplicationConfiguration', 's3:ListAllMyBuckets', 's3:ListBucket', 's3:ListTagsForResource',
+    's3:PutAccelerateConfiguration', 's3:PutAnalyticsConfiguration', 's3:PutBucketAbac', 's3:PutBucketAcl', 's3:PutBucketCORS',
+    's3:PutBucketDefaultStorageClass', 's3:PutBucketLogging', 's3:PutBucketNotification', 's3:PutBucketObjectLockConfiguration',
+    's3:PutBucketOwnershipControls', 's3:PutBucketPublicAccessBlock', 's3:PutBucketReplication', 's3:PutBucketTagging', 's3:PutBucketVersioning',
+    's3:PutBucketWebsite', 's3:PutEncryptionConfiguration', 's3:PutIntelligentTieringConfiguration', 's3:PutInventoryConfiguration',
+    's3:PutLifecycleConfiguration', 's3:PutMetricsConfiguration', 's3:PutObjectAcl', 's3:PutObjectLockConfiguration', 's3:PutReplicationConfiguration',
+    's3:TagResource', 's3:UntagResource', 's3:UpdateBucketMetadataAnnotationTableConfiguration', 's3:UpdateBucketMetadataInventoryTableConfiguration',
+    's3:UpdateBucketMetadataJournalTableConfiguration', 's3tables:CreateNamespace', 's3tables:CreateTable', 's3tables:CreateTableBucket',
+    's3tables:GetTable', 's3tables:GetTableMetadataLocation', 's3tables:PutTableBucketPolicy', 's3tables:PutTableEncryption',
+    's3tables:PutTablePolicy', 's3tables:UpdateTableMetadataLocation']
+  AWS::S3::BucketPolicy: ['s3:DeleteBucketPolicy', 's3:GetBucketPolicy', 's3:ListAllMyBuckets', 's3:PutBucketPolicy']
+  AWS::SQS::Queue: ['sqs:CreateQueue', 'sqs:DeleteQueue', 'sqs:GetQueueAttributes', 'sqs:GetQueueUrl', 'sqs:ListQueueTags',
+    'sqs:ListQueues', 'sqs:SetQueueAttributes', 'sqs:TagQueue', 'sqs:UntagQueue']
+  AWS::SQS::QueuePolicy: ['sqs:SetQueueAttributes']
+  AWS::SSM::Parameter: ['ssm:AddTagsToResource', 'ssm:DeleteParameter', 'ssm:DescribeParameters', 'ssm:GetParameters', 'ssm:ListTagsForResource',
+    'ssm:PutParameter', 'ssm:RemoveTagsFromResource']
+  AWS::SecretsManager::Secret: ['secretsmanager:CreateSecret', 'secretsmanager:DeleteSecret', 'secretsmanager:DescribeSecret',
+    'secretsmanager:GetRandomPassword', 'secretsmanager:GetSecretValue', 'secretsmanager:ListSecrets', 'secretsmanager:RemoveRegionsFromReplication',
+    'secretsmanager:ReplicateSecretToRegions', 'secretsmanager:TagResource', 'secretsmanager:UntagResource', 'secretsmanager:UpdateSecret']
+  AWS::StepFunctions::StateMachine: ['iam:PassRole', 'kms:Decrypt', 'kms:DescribeKey', 'kms:GenerateDataKey', 's3:GetObject',
+    's3:GetObjectVersion', 'states:CreateStateMachine', 'states:DeleteStateMachine', 'states:DescribeStateMachine', 'states:ListStateMachines',
+    'states:ListTagsForResource', 'states:TagResource', 'states:UntagResource', 'states:UpdateStateMachine']
+excluded: {'codedeploy:CreateDeployment': 'Lambda::Alias update through a CodeDeployLambdaAliasUpdate UpdatePolicy; np aliases
+    set none (T1.4)', 'codedeploy:GetDeployment': same, 'codedeploy:GetDeploymentConfig': same, 'codedeploy:GetDeploymentGroup': same,
+  'codedeploy:StopDeployment': same, 'apigateway:TagResource': 'not an IAM action: API Gateway v2 tags authorize as apigateway:POST/DELETE (cfn-lint
+    W3037)', 'apigateway:UntagResource': 'not an IAM action: API Gateway v2 tags authorize as apigateway:POST/DELETE (cfn-lint
+    W3037)', 'autoloop:AllowVendedLogDeliveryForResource': 'vended-log delivery for other services (Logs::Delivery handler);
+    np delivers only bedrock-agentcore logs', 'cloudfront:CreateDistributionWithTags': 'API name, not an IAM action: it authorizes
+    as cloudfront:CreateDistribution and cloudfront:TagResource (cfn-lint W3037)', 'cloudfront:updateDistribution': not an
+    IAM action name (registry schema typo); the valid spelling is listed by the same handler, 'codewhisperer:AllowVendedLogDeliveryForResource': 'same:
+    vended-log delivery for another service', 'ec2:DescribeNetworkInterfaces': Lambda VpcConfig; np functions run outside
+    a VPC, 'ec2:DescribeSecurityGroups': Lambda VpcConfig; np functions run outside a VPC, 'ec2:DescribeSubnets': Lambda VpcConfig;
+    np functions run outside a VPC, 'ec2:DescribeVpcs': Lambda VpcConfig; np functions run outside a VPC, 'elasticfilesystem:DescribeMountTargets': Lambda
+    FileSystemConfigs; np functions mount none, 'firehose:TagDeliveryStream': 'Logs::Delivery to Firehose; np delivers to
+    CloudWatch Logs only', 'iam:AttachGroupPolicy': 'IAM users, groups, policy deletion and boundary removal: np templates
+    attach role policies only; not granted before this change either (the boundary denies boundary removal)', 'iam:AttachUserPolicy': 'IAM
+    users, groups, policy deletion and boundary removal: np templates attach role policies only; not granted before this change
+    either (the boundary denies boundary removal)', 'iam:DeleteGroupPolicy': 'IAM users, groups, policy deletion and boundary
+    removal: np templates attach role policies only; not granted before this change either (the boundary denies boundary removal)',
+  'iam:DeletePolicy': 'IAM users, groups, policy deletion and boundary removal: np templates attach role policies only; not
+    granted before this change either (the boundary denies boundary removal)', 'iam:DeleteRolePermissionsBoundary': 'IAM users,
+    groups, policy deletion and boundary removal: np templates attach role policies only; not granted before this change either
+    (the boundary denies boundary removal)', 'iam:DeleteUserPolicy': 'IAM users, groups, policy deletion and boundary removal:
+    np templates attach role policies only; not granted before this change either (the boundary denies boundary removal)',
+  'iam:DetachGroupPolicy': 'IAM users, groups, policy deletion and boundary removal: np templates attach role policies only;
+    not granted before this change either (the boundary denies boundary removal)', 'iam:DetachUserPolicy': 'IAM users, groups,
+    policy deletion and boundary removal: np templates attach role policies only; not granted before this change either (the
+    boundary denies boundary removal)', 'iam:GetGroupPolicy': 'IAM users, groups, policy deletion and boundary removal: np
+    templates attach role policies only; not granted before this change either (the boundary denies boundary removal)', 'iam:GetUserPolicy': 'IAM
+    users, groups, policy deletion and boundary removal: np templates attach role policies only; not granted before this change
+    either (the boundary denies boundary removal)', 'iam:PutGroupPolicy': 'IAM users, groups, policy deletion and boundary
+    removal: np templates attach role policies only; not granted before this change either (the boundary denies boundary removal)',
+  'iam:PutUserPolicy': 'IAM users, groups, policy deletion and boundary removal: np templates attach role policies only; not
+    granted before this change either (the boundary denies boundary removal)', 'kinesis:DescribeStream': DynamoDB Kinesis
+    streaming destinations; np tables use none, 'kinesis:PutRecords': DynamoDB Kinesis streaming destinations; np tables use
+    none, 'kms:ReEncrypt': 'not an IAM action (KMS::Key handler spelling); kms:ReEncryptFrom and kms:ReEncryptTo are granted',
+  'organizations:DescribeOrganization': 'CloudTrail::Trail organization trails only; the np trail is a single-account trail (no IsOrganizationTrail), and organizations was outside the old NotAction too', 'organizations:ListAWSServiceAccessForOrganization': 'same: organization trails only', 'lambda:AssociateRuntimeAlias': not an IAM action known to cfn-lint (W3037); np functions set no runtime alias, 'logs:AllowVendedLogDeliveryForResource': 'not
+    an IAM action (W3037): vended delivery authorizes as <source service>:AllowVendedLogDeliveryForResource (bedrock-agentcore,
+    granted)', 's3:DeleteBucketAnalyticsConfiguration': 'API name: authorizes as s3:PutAnalyticsConfiguration (cfn-lint W3037)',
+  's3:DeleteBucketCors': 'API name: authorizes as s3:PutBucketCORS (cfn-lint W3037)', 's3:DeleteBucketEncryption': 'API name:
+    authorizes as s3:PutEncryptionConfiguration (cfn-lint W3037)', 's3:DeleteBucketLifecycle': 'API name: authorizes as s3:PutLifecycleConfiguration
+    (cfn-lint W3037)', 's3:DeleteBucketMetricsConfiguration': 'API name: authorizes as s3:PutMetricsConfiguration (cfn-lint
+    W3037)', 's3:DeleteBucketReplication': 'API name: authorizes as s3:PutReplicationConfiguration (cfn-lint W3037)', 's3:GetObjectMetadata': 'not
+    an IAM action known to cfn-lint (W3037); object metadata reads authorize as s3:GetObject', 's3:PutBucketDefaultStorageClass': not
+    in cfn-lint 1.59 (W3037) and np buckets set no default storage class, 's3:PutBucketReplication': 'API name: authorizes
+    as s3:PutReplicationConfiguration (cfn-lint W3037)', 's3:PutObjectLockConfiguration': 'API name: authorizes as s3:PutBucketObjectLockConfiguration
+    (cfn-lint W3037)', 's3:REST.PUT.OBJECT': not an IAM action name (registry schema typo); the valid spelling is listed by
+    the same handler, 's3:getObject': not an IAM action name (registry schema typo); the valid spelling is listed by the same
+    handler, 's3files:ListMountTargets': S3 file mounts; np buckets configure none, 's3tables:CreateNamespace': S3 bucket
+    metadata tables; np buckets configure none, 's3tables:CreateTable': S3 bucket metadata tables; np buckets configure none,
+  's3tables:CreateTableBucket': S3 bucket metadata tables; np buckets configure none, 's3tables:GetTable': S3 bucket metadata
+    tables; np buckets configure none, 's3tables:GetTableMetadataLocation': S3 bucket metadata tables; np buckets configure
+    none, 's3tables:PutTableBucketPolicy': S3 bucket metadata tables; np buckets configure none, 's3tables:PutTableEncryption': S3
+    bucket metadata tables; np buckets configure none, 's3tables:PutTablePolicy': S3 bucket metadata tables; np buckets configure
+    none, 's3tables:UpdateTableMetadataLocation': S3 bucket metadata tables; np buckets configure none, 'workmail:AllowVendedLogDeliveryForResource': 'same:
+    vended-log delivery for another service'}
+observed: ['access-analyzer:CheckAccessNotGranted', 'access-analyzer:CheckNoPublicAccess', 'access-analyzer:ValidatePolicy',
+  'bedrock-agentcore:AllowVendedLogDeliveryForResource', 'bedrock-agentcore:CreateWorkloadIdentity', 'bedrock-agentcore:GetGateway',
+  'bedrock-agentcore:ListGateways', 'bedrock-agentcore:ListPolicies', 'bedrock:GetInferenceProfile', 'bedrock:ListTagsForResource',
+  'budgets:DescribeBudgetAction', 'budgets:DescribeBudgetActionHistories', 'cloudformation:CreateChangeSet', 'cloudformation:DeleteChangeSet',
+  'cloudformation:DeleteStack', 'cloudformation:DescribeChangeSet', 'cloudformation:DescribeEvents', 'cloudformation:DescribeStackEvents',
+  'cloudformation:DescribeStackResource', 'cloudformation:DescribeStackResources', 'cloudformation:DescribeStacks', 'cloudformation:DescribeType', 'cloudformation:ExecuteChangeSet',
+  'cloudformation:GetTemplate', 'cloudformation:ListChangeSets', 'cloudformation:ListStackResources', 'cloudformation:ValidateTemplate',
+  'cloudfront:CreateInvalidation', 'cloudtrail:LookupEvents', 'cognito-idp:AdminAddUserToGroup', 'cognito-idp:AdminCreateUser',
+  'cognito-idp:AdminGetUser', 'cognito-idp:AdminListGroupsForUser', 'cognito-idp:AdminSetUserPassword', 'cognito-idp:AdminUpdateUserAttributes',
+  'cognito-idp:DescribeUserPool', 'cognito-idp:DescribeUserPoolClient', 'cognito-idp:DescribeUserPoolDomain', 'cognito-idp:GetUICustomization',
+  'cognito-idp:GetUserPoolMfaConfig', 'cognito-idp:ListGroups', 'cognito-idp:ListResourceServers', 'cognito-idp:ListUserPoolClients',
+  'cognito-idp:ListUsers', 'cognito-idp:ListUsersInGroup', 'dynamodb:DeleteTable', 'dynamodb:DescribeTable', 'dynamodb:ListTables',
+  'dynamodb:ListTagsOfResource', 'dynamodb:UpdateTable', 'ecr:BatchCheckLayerAvailability', 'ecr:BatchGetImage', 'ecr:CompleteLayerUpload',
+  'ecr:DescribeImages', 'ecr:GetAuthorizationToken', 'ecr:InitiateLayerUpload', 'ecr:PutImage', 'ecr:UploadLayerPart', 'iam:CreateServiceLinkedRole',
+  'iam:GetPolicy', 'iam:GetPolicyVersion', 'iam:GetRole', 'iam:GetRolePolicy', 'iam:ListAttachedRolePolicies', 'iam:ListRolePolicies',
+  'iam:SimulatePrincipalPolicy', 'kms:CreateGrant', 'kms:Decrypt', 'kms:DescribeKey', 'kms:Encrypt', 'kms:GenerateDataKey',
+  'kms:GetPublicKey', 'kms:ListKeys', 'kms:ScheduleKeyDeletion', 'kms:Sign', 'kms:Verify', 'lambda:GetFunction', 'lambda:GetFunctionConfiguration',
+  'lambda:GetPolicy', 'lambda:ListFunctions', 'lambda:ListVersionsByFunction', 'logs:DescribeLogGroups', 'logs:DescribeResourcePolicies',
+  'logs:FilterLogEvents', 'logs:PutResourcePolicy', 'notifications-contacts:CreateEmailContact', 'notifications-contacts:SendActivationCode',
+  's3:GetBucketVersioning', 's3:GetEncryptionConfiguration', 'ssm:GetParameter', 'ssm:PutParameter', 'states:GetExecutionHistory',
+  'states:ListExecutions', 'states:ListStateMachines', 'states:ValidateStateMachineDefinition', 'sts:GetCallerIdentity', 'xray:GetTraceSegmentDestination',
+  'xray:ListResourcePolicies', 'xray:PutResourcePolicy']
+call_sites: ['access-analyzer:GetGeneratedPolicy', 'access-analyzer:ListAnalyzers', 'access-analyzer:ListFindingsV2',
+  'access-analyzer:StartPolicyGeneration', 'agent-registry:CreateRegistryRecord', 'agent-registry:GetRegistry',
+  'agent-registry:GetRegistryRecord', 'agent-registry:ListRegistryRecords',
+  'agent-registry:SubmitRegistryRecordForApproval', 'agent-registry:UpdateRegistryRecord',
+  'bedrock-agentcore:CreateGatewayTarget', 'bedrock-agentcore:GetAgentRuntime',
+  'bedrock-agentcore:GetAgentRuntimeEndpoint', 'bedrock-agentcore:GetGatewayRateLimit',
+  'bedrock-agentcore:GetGatewayTarget', 'bedrock-agentcore:GetMemory',
+  'bedrock-agentcore:GetOauth2CredentialProvider', 'bedrock-agentcore:GetPolicy',
+  'bedrock-agentcore:GetWorkloadIdentity', 'bedrock-agentcore:ListGatewayRules',
+  'bedrock-agentcore:ListGatewayTargets', 'bedrock-agentcore:ListMemories', 'bedrock-agentcore:ListTagsForResource',
+  'bedrock:GetFoundationModelAvailability', 'bedrock:GetGuardrail', 'bedrock:GetInferenceProfile',
+  'bedrock:GetKnowledgeBase', 'bedrock:GetModelInvocationLoggingConfiguration', 'bedrock:ListTagsForResource',
+  'cloudformation:CreateChangeSet',
+  'cloudformation:DeleteChangeSet', 'cloudformation:DeleteStack', 'cloudformation:DescribeChangeSet',
+  'cloudformation:DescribeEvents', 'cloudformation:DescribeStackEvents', 'cloudformation:DescribeStackResource',
+  'cloudformation:DescribeStacks', 'cloudformation:ExecuteChangeSet', 'cloudformation:GetResource',
+  'cloudformation:GetStackPolicy', 'cloudformation:ListStackResources', 'cloudformation:SetStackPolicy',
+  'cloudformation:UpdateTerminationProtection', 'cloudformation:ValidateTemplate', 'cloudfront:CreateInvalidation',
+  'cloudfront:GetFunction', 'cloudfront:ListTagsForResource', 'cloudwatch:GetMetricStatistics',
+  'cognito-idp:AdminAddUserToGroup', 'cognito-idp:AdminCreateUser', 'cognito-idp:AdminDeleteUser',
+  'cognito-idp:AdminGetUser', 'cognito-idp:AdminListGroupsForUser', 'cognito-idp:AdminSetUserPassword',
+  'cognito-idp:CreateGroup', 'cognito-idp:DeleteGroup', 'cognito-idp:DescribeUserPool',
+  'cognito-idp:DescribeUserPoolClient', 'cognito-idp:DescribeUserPoolDomain', 'cognito-idp:GetGroup',
+  'cognito-idp:GetUICustomization', 'cognito-idp:GetUserPoolMfaConfig', 'cognito-idp:ListGroups',
+  'cognito-idp:ListResourceServers', 'cognito-idp:ListTagsForResource', 'cognito-idp:ListUserPoolClients',
+  'cognito-idp:ListUsersInGroup', 'dynamodb:ConditionCheckItem', 'dynamodb:DeleteItem', 'dynamodb:DescribeTable',
+  'dynamodb:GetItem', 'dynamodb:ListTagsOfResource', 'dynamodb:PutItem', 'dynamodb:Query', 'dynamodb:Scan',
+  'dynamodb:UpdateItem', 'ecr:ListTagsForResource', 'iam:GetPolicy', 'iam:GetRole', 'iam:GetRolePolicy',
+  'iam:ListOpenIDConnectProviderTags', 'iam:ListPolicyTags', 'iam:ListRoleTags', 'kms:DescribeKey',
+  'kms:ListResourceTags', 'kms:Sign', 'kms:Verify', 'lambda:GetFunction', 'lambda:GetFunctionConcurrency',
+  'lambda:GetFunctionConfiguration', 'lambda:GetPolicy', 'lambda:InvokeFunction', 'lambda:ListTags',
+  'logs:FilterLogEvents', 'logs:ListTagsForResource', 's3:GetBucketPublicAccessBlock', 's3:GetBucketTagging',
+  's3:GetBucketVersioning', 's3:GetEncryptionConfiguration', 's3:GetObject', 's3:GetObjectVersion', 's3:ListBucket',
+  's3:ListBucketVersions', 's3:PutObject', 's3:PutObjectTagging', 'servicequotas:GetServiceQuota',
+  'ssm:DeleteParameters', 'ssm:GetParameter', 'ssm:GetParametersByPath', 'ssm:ListTagsForResource',
+  'ssm:PutParameter', 'states:DescribeExecution', 'states:GetExecutionHistory', 'states:ListExecutions',
+  'states:ListTagsForResource', 'states:SendTaskSuccess', 'states:StartExecution', 'sts:GetCallerIdentity',
+  'tag:GetResources', 'xray:GetIndexingRules', 'xray:GetTraceSegmentDestination']
+observed_through_cloudformation: ['iam:GetAccountSummary', 'lambda:GetAccountSettings']
+scratch_tests: ['bedrock-agentcore:CreatePolicy', 'bedrock-agentcore:DeleteGatewayTarget', 'bedrock-agentcore:DeletePolicy',
+  'bedrock-agentcore:InvokeGateway', 'bedrock-agentcore:ManageResourceScopedPolicy', 'bedrock-agentcore:UpdateGatewayTarget',
+  'bedrock-agentcore:UpdatePolicy']

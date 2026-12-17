@@ -1,0 +1,171 @@
+{
+  "archival": {
+    "history": {
+      "state": "disabled"
+    },
+    "visibility": {
+      "state": "disabled"
+    }
+  },
+  "clusterMetadata": {
+    "clusterInformation": {
+      "aigp": {
+        "enabled": true,
+        "initialFailoverVersion": 1,
+        "rpcAddress": "temporal.aigp.internal:7233"
+      }
+    },
+    "currentClusterName": "aigp",
+    "enableGlobalNamespace": false,
+    "failoverVersionIncrement": 10,
+    "masterClusterName": "aigp"
+  },
+  "dcRedirectionPolicy": {
+    "policy": "noop"
+  },
+  "global": {
+    "membership": {
+      "broadcastAddress": "10.80.10.4",
+      "maxJoinDuration": "60s"
+    },
+    "metrics": {
+      "prometheus": {
+        "handlerPath": "/metrics",
+        "listenAddress": "0.0.0.0:8000"
+      }
+    },
+    "tls": {
+      "frontend": {
+        "client": {
+          "disableHostVerification": false,
+          "rootCaFiles": [
+            "/run/aigp/client_ca.pem"
+          ],
+          "serverName": "temporal.aigp.internal"
+        },
+        "server": {
+          "certFile": "/run/aigp/frontend_cert.pem",
+          "clientCaFiles": [
+            "/run/aigp/client_ca.pem"
+          ],
+          "keyFile": "/run/aigp/frontend_key.pem",
+          "requireClientAuth": true
+        }
+      },
+      "internode": {
+        "client": {
+          "disableHostVerification": false,
+          "rootCaFiles": [
+            "/run/aigp/internode_ca.pem"
+          ],
+          "serverName": "internode.temporal.aigp.internal"
+        },
+        "server": {
+          "certFile": "/run/aigp/internode_cert.pem",
+          "clientCaFiles": [
+            "/run/aigp/internode_ca.pem"
+          ],
+          "keyFile": "/run/aigp/internode_key.pem",
+          "requireClientAuth": true
+        }
+      },
+      "refreshInterval": "1m"
+    }
+  },
+  "log": {
+    "level": "info",
+    "stdout": true
+  },
+  "namespaceDefaults": {
+    "archival": {
+      "history": {
+        "state": "disabled"
+      },
+      "visibility": {
+        "state": "disabled"
+      }
+    }
+  },
+  "persistence": {
+    "datastores": {
+      "default": {
+        "sql": {
+          "connectAddr": "owned.rds.amazonaws.com:5432",
+          "connectProtocol": "tcp",
+          "databaseName": "temporal",
+          "maxConnLifetime": "1h",
+          "maxConns": 15,
+          "maxIdleConns": 5,
+          "password": "controlled-placeholder-password-no-secret",
+          "pluginName": "postgres12",
+          "tls": {
+            "caFile": "/opt/aigp/rds-ca.pem",
+            "enableHostVerification": true,
+            "enabled": true,
+            "serverName": "owned.rds.amazonaws.com"
+          },
+          "user": "aigp_runtime"
+        }
+      },
+      "visibility": {
+        "sql": {
+          "connectAddr": "owned.rds.amazonaws.com:5432",
+          "connectProtocol": "tcp",
+          "databaseName": "temporal_visibility",
+          "maxConnLifetime": "1h",
+          "maxConns": 15,
+          "maxIdleConns": 5,
+          "password": "controlled-placeholder-password-no-secret",
+          "pluginName": "postgres12",
+          "tls": {
+            "caFile": "/opt/aigp/rds-ca.pem",
+            "enableHostVerification": true,
+            "enabled": true,
+            "serverName": "owned.rds.amazonaws.com"
+          },
+          "user": "aigp_runtime"
+        }
+      }
+    },
+    "defaultStore": "default",
+    "numHistoryShards": 128,
+    "visibilityStore": "visibility"
+  },
+  "services": {
+    "frontend": {
+      "rpc": {
+        "bindOnIP": "0.0.0.0",
+        "grpcPort": 7233,
+        "membershipPort": 6933
+      }
+    },
+    "history": {
+      "rpc": {
+        "bindOnIP": "0.0.0.0",
+        "grpcPort": 7234,
+        "membershipPort": 6934
+      }
+    },
+    "internal-frontend": {
+      "rpc": {
+        "bindOnIP": "0.0.0.0",
+        "grpcPort": 7236,
+        "membershipPort": 6936
+      }
+    },
+    "matching": {
+      "rpc": {
+        "bindOnIP": "0.0.0.0",
+        "grpcPort": 7235,
+        "membershipPort": 6935
+      }
+    },
+    "worker": {
+      "rpc": {
+        "bindOnIP": "0.0.0.0",
+        "grpcPort": 7239,
+        "membershipPort": 6939
+      }
+    }
+  }
+}

@@ -1,0 +1,1987 @@
+# AIGP IAM catalog (consumer extension of agentic-iam, docs/aigp-iam-kms-model.md).
+# One entry per IAM role in apps/console/infra/templates, by AIGP part and persona. Each role is a list of
+# requirement refs: reusable harness.* refs from blueprints/delivery/iam/manifests/harness-permissions.yaml, or
+# the aigp.<part>.* refs below. A role with a grants file (grants/<template>.<LogicalId>.yaml) has its policies
+# rendered from these requirements when host.py plans the template (tools/iam_render.py); the other roles are
+# checked against the templates (tests/unit/test_aigp_iam_catalog.py).
+# Known gaps are pinned in findings-baseline.yaml.
+# personas: config/roles.json owns the persona -> Console group map; console_groups here are tested equal to it
+# (tests/unit/test_persona_map.py). np_roles are the IAM side, owned here.
+personas:
+  controller: {console_groups: [console-admin], np_roles: [aigp-np-persona-control, aigp-np-persona-controller-flow]}
+  builder: {console_groups: [console-builder], np_roles: [aigp-np-persona-build]}
+  executor-1: {console_groups: [console-operator], np_roles: [aigp-np-persona-executor-1]}
+  executor-2: {console_groups: [console-operator], np_roles: [aigp-np-persona-executor-2]}
+  identity-admin: {console_groups: [console-identity-admin], np_roles: []}
+  superuser: {console_groups: [console-superuser], np_roles: []}
+parts: [control, build, execution, console, observability, live-check]
+version: '1'
+requirements:
+- ref: aigp.execution.shared-gateway-authority
+  harness: execution
+  description: Interceptor access to the approved shared Gateway configuration and the tables tagged for it (T8.11).
+  actions: [s3:GetObjectVersion, kms:Decrypt, dynamodb:GetItem, dynamodb:PutItem, dynamodb:UpdateItem,
+            dynamodb:ConditionCheckItem, dynamodb:Query]
+- ref: aigp.execution.gateway-guardrail-checks
+  harness: execution
+  description: Guardrails in policy (DR18) - the policy engine calls the guardrail checks as the Gateway role.
+  actions: [bedrock:InvokeGuardrailChecks]
+- ref: aigp.console.native-application-ports
+  harness: console
+  description: Exact native reads and owner verification for pinned application adapters (synthesized).
+  actions: [dynamodb:Query, dynamodb:GetItem, kms:DescribeKey, kms:Verify, bedrock-agentcore:GetGateway,
+            bedrock-agentcore:ListTagsForResource, lambda:InvokeFunction, lambda:GetFunctionConfiguration]
+- ref: aigp.build.stage-service-role.stage-apply
+  harness: build
+  description: 'Stage CloudFormation service role (use-case stack apply): stage-apply'
+  actions:
+  - bedrock-agentcore:AllowVendedLogDeliveryForResource
+  - bedrock-agentcore:CreateAgentRuntime
+  - bedrock-agentcore:CreateAgentRuntimeEndpoint
+  - bedrock-agentcore:CreateGatewayRule
+  - bedrock-agentcore:CreateGatewayTarget
+  - bedrock-agentcore:CreateMemory
+  - bedrock-agentcore:CreateWorkloadIdentity
+  - bedrock-agentcore:DeleteAgentRuntime
+  - bedrock-agentcore:DeleteAgentRuntimeEndpoint
+  - bedrock-agentcore:DeleteGatewayRule
+  - bedrock-agentcore:DeleteGatewayTarget
+  - bedrock-agentcore:DeleteMemory
+  - bedrock-agentcore:DeleteWorkloadIdentity
+  - bedrock-agentcore:GetAgentRuntime
+  - bedrock-agentcore:GetAgentRuntimeEndpoint
+  - bedrock-agentcore:GetGatewayRule
+  - bedrock-agentcore:GetGatewayTarget
+  - bedrock-agentcore:GetMemory
+  - bedrock-agentcore:ListTagsForResource
+  - bedrock-agentcore:SynchronizeGatewayTargets
+  - bedrock-agentcore:TagResource
+  - bedrock-agentcore:UntagResource
+  - bedrock-agentcore:UpdateAgentRuntime
+  - bedrock-agentcore:UpdateAgentRuntimeEndpoint
+  - bedrock-agentcore:UpdateGatewayRule
+  - bedrock-agentcore:UpdateGatewayTarget
+  - bedrock-agentcore:UpdateMemory
+  - bedrock-agentcore:UpdateMemoryRecordExpirySpecification
+  - bedrock-mantle:GetModel
+  - bedrock-mantle:ListModels
+  - bedrock:CreateDataSource
+  - bedrock:CreateGuardrail
+  - bedrock:CreateGuardrailVersion
+  - bedrock:CreateKnowledgeBase
+  - bedrock:DeleteDataSource
+  - bedrock:DeleteGuardrail
+  - bedrock:DeleteKnowledgeBase
+  - bedrock:GetDataSource
+  - bedrock:GetGuardrail
+  - bedrock:GetKnowledgeBase
+  - bedrock:ListCustomModelDeployments
+  - bedrock:ListDataSources
+  - bedrock:ListFoundationModels
+  - bedrock:ListImportedModels
+  - bedrock:ListInferenceProfiles
+  - bedrock:ListMarketplaceModelEndpoints
+  - bedrock:ListPromptRouters
+  - bedrock:ListProvisionedModelThroughputs
+  - bedrock:ListTagsForResource
+  - bedrock:TagResource
+  - bedrock:UntagResource
+  - bedrock:UpdateDataSource
+  - bedrock:UpdateGuardrail
+  - bedrock:UpdateKnowledgeBase
+  - iam:AttachRolePolicy
+  - iam:CreateRole
+  - iam:DeleteRole
+  - iam:DeleteRolePolicy
+  - iam:DetachRolePolicy
+  - iam:GetRole
+  - iam:GetRolePolicy
+  - iam:ListAttachedRolePolicies
+  - iam:ListRolePolicies
+  - iam:PutRolePolicy
+  - iam:TagRole
+  - iam:UntagRole
+  - iam:UpdateAssumeRolePolicy
+  - iam:UpdateRole
+  - iam:UpdateRoleDescription
+  - kms:CreateGrant
+  - kms:Decrypt
+  - kms:DescribeKey
+  - kms:GenerateDataKey
+  - kms:GenerateDataKeyWithoutPlaintext
+  - kms:ListGrants
+  - kms:ReEncryptFrom
+  - kms:ReEncryptTo
+  - kms:RetireGrant
+  - lambda:AddPermission
+  - lambda:CreateFunction
+  - lambda:DeleteFunction
+  - lambda:DeleteFunctionConcurrency
+  - lambda:GetFunction
+  - lambda:GetFunctionCodeSigningConfig
+  - lambda:GetFunctionRecursionConfig
+  - lambda:GetFunctionScalingConfig
+  - lambda:GetPolicy
+  - lambda:GetRuntimeManagementConfig
+  - lambda:ListTags
+  - lambda:PublishVersion
+  - lambda:PutFunctionConcurrency
+  - lambda:PutFunctionRecursionConfig
+  - lambda:PutFunctionScalingConfig
+  - lambda:PutRuntimeManagementConfig
+  - lambda:RemovePermission
+  - lambda:TagResource
+  - lambda:UntagResource
+  - lambda:UpdateFunctionCode
+  - lambda:UpdateFunctionConfiguration
+  - logs:AssociateKmsKey
+  - logs:CreateDelivery
+  - logs:CreateLogDelivery
+  - logs:CreateLogGroup
+  - logs:DeleteDataProtectionPolicy
+  - logs:DeleteDelivery
+  - logs:DeleteDeliveryDestination
+  - logs:DeleteDeliveryDestinationPolicy
+  - logs:DeleteDeliverySource
+  - logs:DeleteIndexPolicy
+  - logs:DeleteLogDelivery
+  - logs:DeleteLogGroup
+  - logs:DeleteResourcePolicy
+  - logs:DeleteRetentionPolicy
+  - logs:DescribeDeliveries
+  - logs:DescribeIndexPolicies
+  - logs:DescribeLogGroups
+  - logs:DescribeResourcePolicies
+  - logs:DisassociateKmsKey
+  - logs:GetDataProtectionPolicy
+  - logs:GetDelivery
+  - logs:GetDeliveryDestination
+  - logs:GetDeliveryDestinationPolicy
+  - logs:GetDeliverySource
+  - logs:ListTagsForResource
+  - logs:PutBearerTokenAuthentication
+  - logs:PutDataProtectionPolicy
+  - logs:PutDeliveryDestination
+  - logs:PutDeliveryDestinationPolicy
+  - logs:PutDeliverySource
+  - logs:PutIndexPolicy
+  - logs:PutLogGroupDeletionProtection
+  - logs:PutResourcePolicy
+  - logs:PutRetentionPolicy
+  - logs:TagResource
+  - logs:UntagResource
+  - logs:UpdateDeliveryConfiguration
+  - s3vectors:CreateIndex
+  - s3vectors:CreateVectorBucket
+  - s3vectors:DeleteIndex
+  - s3vectors:DeleteVectorBucket
+  - s3vectors:GetIndex
+  - s3vectors:GetVectorBucket
+  - s3vectors:ListTagsForResource
+  - s3vectors:TagResource
+  - s3vectors:UntagResource
+  - ssm:GetParameters
+  - xray:GetTraceSegmentDestination
+  - xray:ListResourcePolicies
+  - xray:PutResourcePolicy
+- ref: aigp.console.console-api-role.agent-registry-records
+  harness: console
+  description: 'Console API Lambda; serves every persona through Console authorization: AgentRegistryRecords'
+  actions:
+  - agent-registry:GetRegistryRecord
+  - agent-registry:ListTagsForResource
+  - agent-registry:UpdateRegistryRecordStatus
+- ref: aigp.console.console-api-role.console-state
+  harness: console
+  description: 'Console API Lambda; serves every persona through Console authorization: ConsoleState'
+  actions:
+  - appconfig:CreateHostedConfigurationVersion
+  - appconfig:GetLatestConfiguration
+  - appconfig:ListDeployments
+  - appconfig:ListHostedConfigurationVersions
+  - appconfig:StartConfigurationSession
+  - appconfig:StartDeployment
+  - cognito-idp:AdminAddUserToGroup
+  - cognito-idp:AdminCreateUser
+  - cognito-idp:AdminGetUser
+  - cognito-idp:AdminListGroupsForUser
+  - cognito-idp:AdminRemoveUserFromGroup
+  - cognito-idp:AdminUserGlobalSignOut
+  - cognito-idp:CreateGroup
+  - cognito-idp:DeleteGroup
+  - cognito-idp:DescribeUserPool
+  - cognito-idp:GetGroup
+  - cognito-idp:ListGroups
+  - cognito-idp:ListIdentityProviders
+  - cognito-idp:ListUsersInGroup
+  - dynamodb:ConditionCheckItem
+  - lambda:GetFunctionConfiguration
+  - lambda:ListTags
+  - sqs:SendMessage
+  - ssm:GetParameter
+  - ssm:GetParameterHistory
+  - ssm:PutParameter
+- ref: aigp.console.console-api-role.control-bundle-publisher
+  harness: console
+  description: 'Console API Lambda; serves every persona through Console authorization: ControlBundlePublisher'
+  actions:
+  - kms:DescribeKey
+  - kms:GetPublicKey
+  - kms:Sign
+- ref: aigp.console.console-api-role.gateway-policy-publisher
+  harness: console
+  description: 'Console API Lambda; serves every persona through Console authorization: GatewayPolicyPublisher.
+    Exactly the documented path agentcore.policy-publish (documented-call-paths.yaml, policy-permissions.html) on
+    the one Gateway and engine; no ManageAdminPolicy: every statement names one Gateway. DeletePolicy: the T10.11
+    remove route (policy_routes.GatewayPolicyService.remove) deletes a removed policy on the engine'
+  actions:
+  - bedrock-agentcore:CreatePolicy
+  - bedrock-agentcore:DeletePolicy
+  - bedrock-agentcore:GetGateway
+  - bedrock-agentcore:GetGatewayTarget
+  - bedrock-agentcore:GetPolicy
+  - bedrock-agentcore:GetPolicyEngine
+  - bedrock-agentcore:GetPolicyEngineSummary
+  - bedrock-agentcore:GetPolicySummary
+  - bedrock-agentcore:InvokeGateway
+  - bedrock-agentcore:ListGatewayTargets
+  - bedrock-agentcore:ListPolicies
+  - bedrock-agentcore:ListPolicySummaries
+  - bedrock-agentcore:ManageResourceScopedPolicy
+  - bedrock-agentcore:UpdatePolicy
+- ref: aigp.console.console-api-role.rendered-policy-check
+  harness: console
+  description: 'Console API Lambda; serves every persona through Console authorization: GatewayPolicyPublisher.
+    S2 rendered-only policies: the fallback chains client_tool_permits renders model-route permits from, on the
+    one Gateway (policy_routes.rendered_check_from_environment)'
+  actions:
+  - bedrock-agentcore:ListGatewayRules
+- ref: aigp.console.console-api-role.log-masking
+  harness: console
+  description: 'Console API Lambda; serves every persona through Console authorization: the Control masking route
+    (T-obs-2, decision S5) puts and reads back the data protection policy of the AIGP platform prompt log groups'
+  actions:
+  - logs:GetDataProtectionPolicy
+  - logs:PutDataProtectionPolicy
+- ref: aigp.console.console-api-role.model-route-tasks
+  harness: console
+  description: 'Console API Lambda; serves every persona through Console authorization: the Control model route
+    (T10.12) runs its profile and target steps in the provisioning and hook-up task Lambdas'
+  actions:
+  - lambda:InvokeFunction
+- ref: aigp.console.console-api-role.use-case-delete-check
+  harness: console
+  description: 'Console API Lambda; serves every persona through Console authorization: the use-case delete route
+    (use_case_resources.py, owner grants 12 Dec) reads whether the binding stack aigp-np-uc-<id> and its
+    aigp-np-stage-* roles still exist; read only'
+  actions:
+  - cloudformation:DescribeStacks
+  - iam:GetRole
+- ref: aigp.console.console-api-role.build-package-read
+  harness: console
+  description: 'Console API Lambda; serves every persona through Console authorization: Build > Onboard a build
+    steps 4 and 7 (build_package.py, #830) read the approved hook-up''s pinned kit objects under hookup-kits/,
+    the use-case key''s state and rotation, the stage stack''s MemoryId output and that Memory''s strategies;
+    read only (Memory strategies are a kit value: no UpdateMemory); owner approved 2026-12-12 15:19 +08 (PR #850); the Memory key read through bedrock-agentcore (BuildPackageMemoryKey)
+    owner approved 2026-12-12 16:33 +08'
+  actions:
+  - bedrock-agentcore:GetMemory
+  - cloudformation:DescribeStacks
+  - kms:Decrypt
+  - kms:DescribeKey
+  - kms:GenerateDataKey
+  - kms:GetKeyRotationStatus
+  - s3:GetObject
+  - s3:GetObjectVersion
+- ref: aigp.console.console-api-role.aigp-agents-read-only
+  harness: console
+  description: 'Console API Lambda; serves every persona through Console authorization: AigpAgentsReadOnly'
+  actions:
+  - aidevops:ListRecommendations
+  - bedrock:GetFoundationModel
+  - bedrock:GetInferenceProfile
+  - bedrock:ListTagsForResource
+  - cloudtrail:GetTrail
+  - cognito-idp:DescribeUserPool
+  - kms:DescribeKey
+  - lambda:GetFunctionConcurrency
+  - lambda:GetFunctionConfiguration
+  - securityagent:ListFindings
+  - ssm:GetParameter
+- ref: aigp.console.console-reference-role.reference-only
+  harness: console
+  description: 'CloudFormation service role for the Console reference resources: ReferenceOnly'
+  actions:
+  - sqs:CreateQueue
+  - sqs:DeleteQueue
+  - sqs:GetQueueAttributes
+  - sqs:GetQueueUrl
+  - sqs:ListQueueTags
+  - sqs:SetQueueAttributes
+  - sqs:TagQueue
+  - sqs:UntagQueue
+  - ssm:AddTagsToResource
+  - ssm:DeleteParameter
+  - ssm:GetParameter
+  - ssm:GetParameters
+  - ssm:ListTagsForResource
+  - ssm:PutParameter
+  - ssm:RemoveTagsFromResource
+- ref: aigp.console.console-worker-role.reference-worker
+  harness: console
+  description: 'Console worker: CI, promotion, review and execution requests: ReferenceWorker'
+  actions:
+  - cloudformation:CreateChangeSet
+  - cloudformation:DeleteChangeSet
+  - cloudformation:DescribeChangeSet
+  - cloudformation:DescribeStacks
+  - cloudformation:ExecuteChangeSet
+  - cloudformation:GetTemplate
+  - cloudformation:ValidateTemplate
+  - cognito-idp:AdminGetUser
+  - cognito-idp:AdminListGroupsForUser
+  - dynamodb:ConditionCheckItem
+  - sqs:DeleteMessage
+  - sqs:GetQueueAttributes
+  - sqs:ReceiveMessage
+  - sqs:SendMessage
+  - ssm:GetParameter
+- ref: aigp.control.budgets-action-role.attach-only-the-backstop-deny
+  harness: control
+  description: 'AWS Budgets action that attaches the backstop deny: AttachOnlyTheBackstopDeny'
+  actions:
+  - iam:AttachRolePolicy
+  - iam:DetachRolePolicy
+- ref: aigp.control.control-bundle-outbox-role.control-bundle-outbox
+  harness: control
+  description: 'Control bundle outbox: publishes activated bundles: ControlBundleOutbox'
+  actions:
+  - appconfig:CreateHostedConfigurationVersion
+  - appconfig:GetHostedConfigurationVersion
+  - appconfig:GetLatestConfiguration
+  - appconfig:ListDeployments
+  - appconfig:StartConfigurationSession
+  - appconfig:StartDeployment
+  - dynamodb:DescribeStream
+  - dynamodb:GetItem
+  - dynamodb:GetRecords
+  - dynamodb:GetShardIterator
+  - dynamodb:ListStreams
+  - sqs:SendMessage
+- ref: aigp.control.verifier-role.isolated-native-read
+  harness: control
+  description: 'Digest-only coordination read verifier: IsolatedNativeRead'
+  actions:
+  - cognito-idp:DescribeUserPoolClient
+- ref: aigp.execution.flow-role.hookup-flow
+  harness: execution
+  description: 'Hook-up Step Functions state machine: HookupFlow'
+  actions:
+  - cloudformation:CreateChangeSet
+  - cloudformation:DeleteStack
+  - cloudformation:DescribeChangeSet
+  - cloudformation:DescribeStacks
+  - cloudformation:ExecuteChangeSet
+  - cloudformation:TagResource
+  - cloudformation:UntagResource
+  # Only the flow's own task and test-call Lambdas (Sid TaskSteps). Not harness.gateway.targets: that ref also
+  # carried bedrock:InvokeModel*, which the state machine never calls (audit 2026-11-12, DR14).
+  - lambda:InvokeFunction
+  - logs:CreateLogDelivery
+  - logs:DeleteLogDelivery
+  - logs:DescribeLogGroups
+  - logs:DescribeResourcePolicies
+  - logs:GetLogDelivery
+  - logs:ListLogDeliveries
+  - logs:PutResourcePolicy
+  - logs:UpdateLogDelivery
+- ref: aigp.execution.request-role.custom-interceptor-chain
+  harness: execution
+  description: 'Gateway request interceptor: CustomInterceptorChain'
+  actions:
+  - lambda:GetFunctionConfiguration
+  - lambda:InvokeFunction
+- ref: aigp.execution.response-role.observation-enqueue
+  harness: execution
+  description: 'Gateway response interceptor: ObservationEnqueue'
+  actions:
+  - sqs:SendMessage
+- ref: aigp.execution.runtime-role.runtime
+  harness: execution
+  description: 'Use-case AgentCore Runtime execution role: runtime'
+  actions:
+  - bedrock-agentcore:CreateEvent
+  - bedrock-agentcore:GetEvent
+  - bedrock-agentcore:ListEvents
+  - bedrock-agentcore:ListSessions
+- ref: aigp.execution.task-role.stage-registry-records
+  harness: execution
+  description: 'Hook-up flow task Lambda: StageRegistryRecords'
+  actions:
+  - agent-registry:GetRegistryRecord
+  - agent-registry:ListTagsForResource
+- ref: aigp.control.gateway-operator-flow.flow
+  harness: control
+  description: 'Control Gateway operator Step Functions state machine: GatewayOperatorFlow (T10.13)'
+  actions:
+  - bedrock-agentcore:GetGateway
+  - bedrock-agentcore:UpdateGateway
+  - lambda:InvokeFunction
+  - logs:CreateLogDelivery
+  - logs:DeleteLogDelivery
+  - logs:DescribeLogGroups
+  - logs:DescribeResourcePolicies
+  - logs:GetLogDelivery
+  - logs:ListLogDeliveries
+  - logs:PutResourcePolicy
+  - logs:UpdateLogDelivery
+- ref: aigp.control.provisioning-flow.flow
+  harness: control
+  description: 'Control provisioning Step Functions state machine: ProvisioningFlow (T8.13)'
+  actions:
+  - cloudformation:CreateChangeSet
+  - cloudformation:DescribeChangeSet
+  - cloudformation:DescribeStacks
+  - cloudformation:ExecuteChangeSet
+  - cloudformation:TagResource
+  - cloudformation:UntagResource
+  - lambda:InvokeFunction
+  - logs:CreateLogDelivery
+  - logs:DeleteLogDelivery
+  - logs:DescribeLogGroups
+  - logs:DescribeResourcePolicies
+  - logs:GetLogDelivery
+  - logs:ListLogDeliveries
+  - logs:PutResourcePolicy
+  - logs:UpdateLogDelivery
+  - s3:GetObjectVersion
+- ref: aigp.control.provisioning-flow.read-back
+  harness: control
+  description: 'Control provisioning flow task Lambda: the binding stack read-back (T8.13b)'
+  actions:
+  - bedrock-agentcore:ListTagsForResource
+  - bedrock:ListTagsForResource
+  - cloudformation:DescribeStackResources
+  - cloudformation:DescribeStacks
+  - dynamodb:ListTagsOfResource
+  - ecr:ListTagsForResource
+  - iam:ListRoleTags
+  - kms:ListResourceTags
+- ref: aigp.control.provisioning-flow.model-route
+  harness: control
+  description: 'Control provisioning flow task Lambda: the model route''s tagged application profile (T10.12)'
+  actions:
+  - bedrock:CreateInferenceProfile
+  - bedrock:DeleteInferenceProfile
+  - bedrock:TagResource
+- ref: aigp.control.provisioning-service-role.binding-apply
+  harness: control
+  description: 'Provisioning CloudFormation service role (aigp-np-uc-* binding stacks): BindingApply (T8.13)'
+  actions:
+  - bedrock-agentcore:CreateOauth2CredentialProvider
+  - bedrock-agentcore:CreateTokenVault
+  - bedrock-agentcore:DeleteOauth2CredentialProvider
+  - bedrock-agentcore:GetOauth2CredentialProvider
+  - bedrock-agentcore:ListTagsForResource
+  - bedrock-agentcore:TagResource
+  - bedrock-agentcore:UntagResource
+  - bedrock-agentcore:UpdateOauth2CredentialProvider
+  - bedrock:CreateInferenceProfile
+  - bedrock:DeleteInferenceProfile
+  - bedrock:GetInferenceProfile
+  - bedrock:ListTagsForResource
+  - bedrock:TagResource
+  - bedrock:UntagResource
+  - billing:GetBillingViewData
+  - budgets:CreateBudgetAction
+  - budgets:DeleteBudgetAction
+  - budgets:DescribeBudgetAction
+  - budgets:ListTagsForResource
+  - budgets:ModifyBudget
+  - budgets:TagResource
+  - budgets:UntagResource
+  - budgets:UpdateBudgetAction
+  - budgets:ViewBudget
+  - cognito-idp:CreateUserPoolClient
+  - cognito-idp:DeleteUserPoolClient
+  - cognito-idp:DescribeUserPoolClient
+  - cognito-idp:ListUserPoolClientSecrets
+  - dynamodb:CreateTable
+  - dynamodb:DescribeContinuousBackups
+  - dynamodb:DescribeContributorInsights
+  - dynamodb:DescribeKinesisStreamingDestination
+  - dynamodb:DescribeTable
+  - dynamodb:DeleteTable
+  - dynamodb:DescribeTimeToLive
+  - dynamodb:GetResourcePolicy
+  - dynamodb:ListTagsOfResource
+  - dynamodb:TagResource
+  - dynamodb:UntagResource
+  - dynamodb:UpdateContinuousBackups
+  - dynamodb:UpdateTable
+  - dynamodb:UpdateTimeToLive
+  - ecr:CreateRepository
+  - ecr:DeleteRepository
+  - ecr:DescribeRepositories
+  - ecr:GetLifecyclePolicy
+  - ecr:GetRepositoryPolicy
+  - ecr:ListTagsForResource
+  - ecr:PutImageScanningConfiguration
+  - ecr:PutImageTagMutability
+  - ecr:TagResource
+  - ecr:UntagResource
+  - iam:AttachRolePolicy
+  - iam:CreatePolicy
+  - iam:CreatePolicyVersion
+  - iam:CreateRole
+  - iam:DeletePolicy
+  - iam:DeletePolicyVersion
+  - iam:DeleteRole
+  - iam:DeleteRolePolicy
+  - iam:DetachRolePolicy
+  - iam:GetPolicy
+  - iam:GetPolicyVersion
+  - iam:GetRole
+  - iam:GetRolePolicy
+  - iam:ListAttachedRolePolicies
+  - iam:ListEntitiesForPolicy
+  - iam:ListPolicyVersions
+  - iam:ListRolePolicies
+  - iam:PutRolePolicy
+  - iam:TagRole
+  - iam:UntagRole
+  - iam:UpdateAssumeRolePolicy
+  - iam:UpdateRole
+  - iam:UpdateRoleDescription
+  - kms:CreateGrant
+  - kms:CreateKey
+  - kms:Decrypt
+  - kms:DescribeKey
+  - kms:DisableKey
+  - kms:DisableKeyRotation
+  - kms:EnableKey
+  - kms:EnableKeyRotation
+  - kms:Encrypt
+  - kms:GetKeyPolicy
+  - kms:GetKeyRotationStatus
+  - kms:ListAliases
+  - kms:ListResourceTags
+  - kms:PutKeyPolicy
+  - kms:RevokeGrant
+  - kms:ScheduleKeyDeletion
+  - kms:TagResource
+  - kms:UntagResource
+  - kms:UpdateKeyDescription
+  - secretsmanager:CreateSecret
+  - secretsmanager:DeleteSecret
+  - secretsmanager:DescribeSecret
+  - secretsmanager:GetSecretValue
+  - secretsmanager:PutSecretValue
+- ref: aigp.execution.task-role.hookup-task
+  harness: execution
+  description: 'Hook-up flow task Lambda: HookupTask'
+  actions:
+  - bedrock-agentcore:CreateEvent
+  - bedrock-agentcore:CreateGatewayTarget
+  - bedrock-agentcore:DeleteEvent
+  - bedrock-agentcore:DeleteGatewayTarget
+  - bedrock-agentcore:GetAgentRuntime
+  - bedrock-agentcore:GetEvent
+  - bedrock-agentcore:GetGatewayTarget
+  - bedrock-agentcore:GetMemory
+  - bedrock:GetIngestionJob
+  - bedrock:ListIngestionJobs
+  - bedrock:ListKnowledgeBaseDocuments
+  - bedrock:Retrieve
+  - bedrock:StartIngestionJob
+  - cloudformation:DescribeStackEvents
+  - cloudformation:DescribeStacks
+  - cloudformation:GetResource
+  - cloudformation:ListStackResources
+  - cloudtrail:LookupEvents
+  - iam:ListRoleTags
+  - kms:ListResourceTags
+  - ssm:GetParameter
+  - states:DescribeExecution
+- ref: aigp.live-check.identity-service-role.aigp-np-identity-cfn
+  harness: live-check
+  description: 'CloudFormation service role for the np identity stack: aigp-np-identity-cfn'
+  actions:
+  - cognito-idp:CreateGroup
+  - cognito-idp:CreateResourceServer
+  - cognito-idp:CreateUserPoolClient
+  - cognito-idp:DeleteGroup
+  - cognito-idp:DeleteResourceServer
+  - cognito-idp:DeleteUserPoolClient
+  - cognito-idp:DescribeResourceServer
+  - cognito-idp:DescribeUserPool
+  - cognito-idp:DescribeUserPoolClient
+  - cognito-idp:GetGroup
+  - cognito-idp:ListUserPoolClientSecrets
+  - cognito-idp:UpdateResourceServer
+  - cognito-idp:UpdateUserPoolClient
+  - bedrock-agentcore:CreateOauth2CredentialProvider
+  - bedrock-agentcore:CreateTokenVault
+  - bedrock-agentcore:DeleteOauth2CredentialProvider
+  - bedrock-agentcore:GetOauth2CredentialProvider
+  - bedrock-agentcore:ListTagsForResource
+  - bedrock-agentcore:TagResource
+  - bedrock-agentcore:UntagResource
+  - bedrock-agentcore:UpdateOauth2CredentialProvider
+  - secretsmanager:CreateSecret
+  - secretsmanager:DeleteSecret
+  - secretsmanager:DescribeSecret
+  - secretsmanager:GetSecretValue
+  - secretsmanager:PutSecretValue
+- ref: aigp.live-check.live-check-role.aigp-np-live-check
+  harness: live-check
+  description: 'np live-check runner (owner-assumed, bounded by aigp-np-boundary): aigp-np-live-check'
+  actions:
+  - iam:AttachRolePolicy
+  - iam:CreatePolicy
+  - iam:CreatePolicyVersion
+  - iam:CreateRole
+  - iam:CreateServiceLinkedRole
+  - iam:DeletePolicyVersion
+  - iam:DeleteRole
+  - iam:DeleteRolePolicy
+  - iam:DetachRolePolicy
+  - iam:GetAccountSummary
+  - iam:GetPolicy
+  - iam:GetPolicyVersion
+  - iam:GetRole
+  - iam:GetRolePolicy
+  - iam:ListAttachedRolePolicies
+  - iam:ListEntitiesForPolicy
+  - iam:ListOpenIDConnectProviderTags
+  - iam:ListPolicies
+  - iam:ListPolicyTags
+  - iam:ListPolicyVersions
+  - iam:ListRolePolicies
+  - iam:ListRoles
+  - iam:ListRoleTags
+  - iam:PutRolePermissionsBoundary
+  - iam:PutRolePolicy
+  - iam:SimulateCustomPolicy
+  - iam:SimulatePrincipalPolicy
+  - iam:TagPolicy
+  - iam:TagRole
+  - iam:UntagRole
+  - iam:UpdateAssumeRolePolicy
+  - iam:UpdateRole
+  - iam:UpdateRoleDescription
+  - kms:CreateAlias
+  - kms:CreateGrant
+  - kms:CreateKey
+  - kms:Decrypt
+  - kms:DeleteAlias
+  - kms:DescribeKey
+  - kms:DisableKey
+  - kms:DisableKeyRotation
+  - kms:EnableKey
+  - kms:EnableKeyRotation
+  - kms:Encrypt
+  - kms:GenerateDataKey
+  - kms:GenerateDataKeyWithoutPlaintext
+  - kms:GetKeyPolicy
+  - kms:GetKeyRotationStatus
+  - kms:GetPublicKey
+  - kms:ListAliases
+  - kms:ListGrants
+  - kms:ListKeys
+  - kms:ListResourceTags
+  - kms:PutKeyPolicy
+  - kms:ReEncryptFrom
+  - kms:ReEncryptTo
+  - kms:RetireGrant
+  - kms:RevokeGrant
+  - kms:ScheduleKeyDeletion
+  - kms:Sign
+  - kms:TagResource
+  - kms:UntagResource
+  - kms:UpdateAlias
+  - kms:UpdateKeyDescription
+  - kms:Verify
+  # DR25 host.py rebuild-head: one synchronous outbox invoke (approved-configuration's async rebuild too)
+  - lambda:InvokeFunction
+  - sts:GetCallerIdentity
+- ref: aigp.live-check.live-check-role.np-stack-work
+  harness: live-check
+  description: 'np live-check runner: exact work actions outside IAM, STS and KMS (the CloudFormation handler permissions
+    of the stacks it deploys, its observed calls, its tool call sites and its aigpscratch* scratch tests;
+    iam-catalog/live-check-actions.yaml, IAM-2)'
+  actions:
+  - access-analyzer:CheckAccessNotGranted
+  - access-analyzer:CheckNoPublicAccess
+  - access-analyzer:GetGeneratedPolicy
+  - access-analyzer:ListAnalyzers
+  - access-analyzer:ListFindingsV2
+  - access-analyzer:StartPolicyGeneration
+  - access-analyzer:ValidatePolicy
+  - agent-registry:CreateRegistry
+  - agent-registry:CreateRegistryRecord
+  - agent-registry:DeleteRegistry
+  - agent-registry:GetRegistry
+  - agent-registry:GetRegistryRecord
+  - agent-registry:ListRegistries
+  - agent-registry:ListRegistryRecords
+  - agent-registry:ListTagsForResource
+  - agent-registry:SubmitRegistryRecordForApproval
+  - agent-registry:TagResource
+  - agent-registry:UntagResource
+  - agent-registry:UpdateRegistry
+  - agent-registry:UpdateRegistryRecord
+  - apigateway:DELETE
+  - apigateway:GET
+  - apigateway:PATCH
+  - apigateway:POST
+  - apigateway:PUT
+  - appconfig:CreateApplication
+  - appconfig:CreateConfigurationProfile
+  - appconfig:CreateDeploymentStrategy
+  - appconfig:CreateEnvironment
+  - appconfig:CreateHostedConfigurationVersion
+  - appconfig:DeleteApplication
+  - appconfig:DeleteConfigurationProfile
+  - appconfig:DeleteDeploymentStrategy
+  - appconfig:DeleteEnvironment
+  - appconfig:DeleteHostedConfigurationVersion
+  - appconfig:GetApplication
+  - appconfig:GetConfigurationProfile
+  - appconfig:GetDeployment
+  - appconfig:GetDeploymentStrategy
+  - appconfig:GetEnvironment
+  - appconfig:GetHostedConfigurationVersion
+  - appconfig:ListApplications
+  - appconfig:ListConfigurationProfiles
+  - appconfig:ListDeployments
+  - appconfig:ListDeploymentStrategies
+  - appconfig:ListEnvironments
+  - appconfig:ListHostedConfigurationVersions
+  - appconfig:ListTagsForResource
+  - appconfig:StartDeployment
+  - appconfig:StopDeployment
+  - appconfig:TagResource
+  - appconfig:UntagResource
+  - appconfig:UpdateApplication
+  - appconfig:UpdateConfigurationProfile
+  - appconfig:UpdateDeploymentStrategy
+  - appconfig:UpdateEnvironment
+  - bedrock-agentcore:AllowVendedLogDeliveryForResource
+  - bedrock-agentcore:CreateGateway
+  - bedrock-agentcore:CreateGatewayRateLimit
+  - bedrock-agentcore:CreateGatewayTarget
+  - bedrock-agentcore:CreatePolicy
+  - bedrock-agentcore:CreatePolicyEngine
+  - bedrock-agentcore:CreateWorkloadIdentity
+  - bedrock-agentcore:DeleteGateway
+  - bedrock-agentcore:DeleteGatewayRateLimit
+  - bedrock-agentcore:DeleteGatewayTarget
+  - bedrock-agentcore:DeletePolicy
+  - bedrock-agentcore:DeletePolicyEngine
+  - bedrock-agentcore:DeleteWorkloadIdentity
+  - bedrock-agentcore:GetAgentRuntime
+  - bedrock-agentcore:GetAgentRuntimeEndpoint
+  - bedrock-agentcore:GetGateway
+  - bedrock-agentcore:GetGatewayRateLimit
+  - bedrock-agentcore:GetGatewayTarget
+  - bedrock-agentcore:GetMemory
+  - bedrock-agentcore:GetOauth2CredentialProvider
+  - bedrock-agentcore:GetPolicy
+  - bedrock-agentcore:GetPolicyEngine
+  - bedrock-agentcore:GetWorkloadIdentity
+  - bedrock-agentcore:InvokeGateway
+  - bedrock-agentcore:ManageResourceScopedPolicy
+  - bedrock-agentcore:ListGatewayRateLimits
+  - bedrock-agentcore:ListGatewayRules
+  - bedrock-agentcore:ListGateways
+  - bedrock-agentcore:ListGatewayTargets
+  - bedrock-agentcore:ListMemories
+  - bedrock-agentcore:ListPolicies
+  - bedrock-agentcore:ListPolicyEngines
+  - bedrock-agentcore:ListTagsForResource
+  - bedrock-agentcore:SynchronizeGatewayTargets
+  - bedrock-agentcore:TagResource
+  - bedrock-agentcore:UntagResource
+  - bedrock-agentcore:UpdateGateway
+  - bedrock-agentcore:UpdateGatewayRateLimit
+  - bedrock-agentcore:UpdateGatewayTarget
+  - bedrock-agentcore:UpdatePolicyEngine
+  - bedrock-agentcore:UpdatePolicy
+  - bedrock:CreateInferenceProfile
+  - bedrock:DeleteInferenceProfile
+  - bedrock:GetFoundationModelAvailability
+  - bedrock:GetGuardrail
+  - bedrock:GetInferenceProfile
+  - bedrock:ListInferenceProfiles
+  - bedrock:ListTagsForResource
+  - bedrock:TagResource
+  - bedrock:UntagResource
+  - billing:GetBillingViewData
+  - budgets:CreateBudgetAction
+  - budgets:DeleteBudgetAction
+  - budgets:DescribeBudgetAction
+  - budgets:DescribeBudgetActionHistories
+  - budgets:DescribeBudgetActionsForAccount
+  - budgets:DescribeBudgetActionsForBudget
+  - budgets:ListTagsForResource
+  - budgets:ModifyBudget
+  - budgets:TagResource
+  - budgets:UntagResource
+  - budgets:UpdateBudgetAction
+  - budgets:ViewBudget
+  - cloudformation:CreateChangeSet
+  - cloudformation:DeleteChangeSet
+  - cloudformation:DeleteStack
+  - cloudformation:DescribeChangeSet
+  - cloudformation:DescribeEvents
+  - cloudformation:DescribeStackEvents
+  - cloudformation:DescribeStackResource
+  - cloudformation:DescribeStackResources
+  - cloudformation:DescribeStacks
+  - cloudformation:DescribeType
+  - cloudformation:ExecuteChangeSet
+  - cloudformation:GetStackPolicy
+  - cloudformation:GetTemplate
+  - cloudformation:ListChangeSets
+  - cloudformation:ListStackResources
+  - cloudformation:SetStackPolicy
+  - cloudformation:UpdateTerminationProtection
+  - cloudformation:ValidateTemplate
+  - cloudfront:CreateCachePolicy
+  - cloudfront:CreateConnectionGroup
+  - cloudfront:CreateDistribution
+  - cloudfront:CreateFunction
+  - cloudfront:CreateInvalidation
+  - cloudfront:CreateOriginAccessControl
+  - cloudfront:CreateResponseHeadersPolicy
+  - cloudfront:DeleteCachePolicy
+  - cloudfront:DeleteDistribution
+  - cloudfront:DeleteFunction
+  - cloudfront:DeleteOriginAccessControl
+  - cloudfront:DeleteResponseHeadersPolicy
+  - cloudfront:DescribeFunction
+  - cloudfront:GetCachePolicy
+  - cloudfront:GetConnectionGroup
+  - cloudfront:GetDistribution
+  - cloudfront:GetDistributionConfig
+  - cloudfront:GetFunction
+  - cloudfront:GetOriginAccessControl
+  - cloudfront:GetResponseHeadersPolicy
+  - cloudfront:GetVpcOrigin
+  - cloudfront:ListCachePolicies
+  - cloudfront:ListDistributions
+  - cloudfront:ListFunctions
+  - cloudfront:ListOriginAccessControls
+  - cloudfront:ListResponseHeadersPolicies
+  - cloudfront:ListTagsForResource
+  - cloudfront:PublishFunction
+  - cloudfront:TagResource
+  - cloudfront:UntagResource
+  - cloudfront:UpdateCachePolicy
+  - cloudfront:UpdateDistribution
+  - cloudfront:UpdateDistributionWithStagingConfig
+  - cloudfront:UpdateFunction
+  - cloudfront:UpdateOriginAccessControl
+  - cloudfront:UpdateResponseHeadersPolicy
+  - cloudtrail:AddTags
+  - cloudtrail:CreateTrail
+  - cloudtrail:DeleteTrail
+  - cloudtrail:DescribeTrails
+  - cloudtrail:GetEventConfiguration
+  - cloudtrail:GetEventSelectors
+  - cloudtrail:GetInsightSelectors
+  - cloudtrail:GetTrail
+  - cloudtrail:GetTrailStatus
+  - cloudtrail:ListTags
+  - cloudtrail:ListTrails
+  - cloudtrail:LookupEvents
+  - cloudtrail:PutEventConfiguration
+  - cloudtrail:PutEventSelectors
+  - cloudtrail:PutInsightSelectors
+  - cloudtrail:RemoveTags
+  - cloudtrail:StartLogging
+  - cloudtrail:StopLogging
+  - cloudtrail:UpdateTrail
+  - cloudwatch:DeleteAlarms
+  - cloudwatch:DescribeAlarms
+  - cloudwatch:GetMetricStatistics
+  - cloudwatch:ListTagsForResource
+  - cloudwatch:PutMetricAlarm
+  - cloudwatch:TagResource
+  - cloudwatch:UntagResource
+  - cognito-idp:AddCustomAttributes
+  - cognito-idp:AdminAddUserToGroup
+  - cognito-idp:AdminCreateUser
+  - cognito-idp:AdminDeleteUser
+  - cognito-idp:AdminGetUser
+  - cognito-idp:AdminListGroupsForUser
+  - cognito-idp:AdminSetUserPassword
+  - cognito-idp:AdminUpdateUserAttributes
+  - cognito-idp:CreateGroup
+  - cognito-idp:CreateResourceServer
+  - cognito-idp:CreateUserPool
+  - cognito-idp:CreateUserPoolClient
+  - cognito-idp:CreateUserPoolDomain
+  - cognito-idp:DeleteGroup
+  - cognito-idp:DeleteResourceServer
+  - cognito-idp:DeleteUserPool
+  - cognito-idp:DeleteUserPoolClient
+  - cognito-idp:DeleteUserPoolDomain
+  - cognito-idp:DescribeResourceServer
+  - cognito-idp:DescribeUserPool
+  - cognito-idp:DescribeUserPoolClient
+  - cognito-idp:DescribeUserPoolDomain
+  - cognito-idp:GetGroup
+  - cognito-idp:GetUICustomization
+  - cognito-idp:GetUserPoolMfaConfig
+  - cognito-idp:ListGroups
+  - cognito-idp:ListResourceServers
+  - cognito-idp:ListTagsForResource
+  - cognito-idp:ListUserPoolClients
+  - cognito-idp:ListUserPoolClientSecrets
+  - cognito-idp:ListUserPools
+  - cognito-idp:ListUsers
+  - cognito-idp:ListUsersInGroup
+  - cognito-idp:SetUserPoolMfaConfig
+  - cognito-idp:TagResource
+  - cognito-idp:UntagResource
+  - cognito-idp:UpdateGroup
+  - cognito-idp:UpdateResourceServer
+  - cognito-idp:UpdateUserPool
+  - cognito-idp:UpdateUserPoolClient
+  - cognito-idp:UpdateUserPoolDomain
+  - dynamodb:AssociateTableReplica
+  - dynamodb:BatchWriteItem
+  - dynamodb:ConditionCheckItem
+  - dynamodb:CreateTable
+  - dynamodb:CreateTableReplica
+  - dynamodb:DeleteItem
+  - dynamodb:DeleteResourcePolicy
+  - dynamodb:DeleteTable
+  - dynamodb:DescribeContinuousBackups
+  - dynamodb:DescribeContributorInsights
+  - dynamodb:DescribeImport
+  - dynamodb:DescribeKinesisStreamingDestination
+  - dynamodb:DescribeTable
+  - dynamodb:DescribeTimeToLive
+  - dynamodb:DisableKinesisStreamingDestination
+  - dynamodb:EnableKinesisStreamingDestination
+  - dynamodb:GetItem
+  - dynamodb:GetResourcePolicy
+  - dynamodb:ImportTable
+  - dynamodb:ListTables
+  - dynamodb:ListTagsOfResource
+  - dynamodb:PutItem
+  - dynamodb:PutResourcePolicy
+  - dynamodb:Query
+  - dynamodb:Scan
+  - dynamodb:TagResource
+  - dynamodb:UntagResource
+  - dynamodb:UpdateContinuousBackups
+  - dynamodb:UpdateContributorInsights
+  - dynamodb:UpdateItem
+  - dynamodb:UpdateKinesisStreamingDestination
+  - dynamodb:UpdateTable
+  - dynamodb:UpdateTimeToLive
+  - ecr:BatchCheckLayerAvailability
+  - ecr:BatchGetImage
+  - ecr:CompleteLayerUpload
+  - ecr:CreateRepository
+  - ecr:DeleteLifecyclePolicy
+  - ecr:DeleteRepository
+  - ecr:DeleteRepositoryPolicy
+  - ecr:DescribeImages
+  - ecr:DescribeRepositories
+  - ecr:GetAuthorizationToken
+  - ecr:GetLifecyclePolicy
+  - ecr:GetRepositoryPolicy
+  - ecr:InitiateLayerUpload
+  - ecr:ListTagsForResource
+  - ecr:PutImage
+  - ecr:PutImageScanningConfiguration
+  - ecr:PutImageTagMutability
+  - ecr:PutLifecyclePolicy
+  - ecr:SetRepositoryPolicy
+  - ecr:TagResource
+  - ecr:UntagResource
+  - ecr:UploadLayerPart
+  - events:CreateEventBus
+  - events:DeleteEventBus
+  - events:DeleteRule
+  - events:DescribeEventBus
+  - events:DescribeRule
+  - events:ListEventBuses
+  - events:ListRules
+  - events:ListTagsForResource
+  - events:ListTargetsByRule
+  - events:PutPermission
+  - events:PutRule
+  - events:PutTargets
+  - events:RemovePermission
+  - events:RemoveTargets
+  - events:TagResource
+  - events:UntagResource
+  - events:UpdateEventBus
+  - lambda:AddPermission
+  - lambda:CreateAlias
+  - lambda:CreateEventSourceMapping
+  - lambda:CreateFunction
+  - lambda:DeleteAlias
+  - lambda:DeleteEventSourceMapping
+  - lambda:DeleteFunction
+  - lambda:DeleteFunctionCodeSigningConfig
+  - lambda:DeleteFunctionConcurrency
+  - lambda:DeleteProvisionedConcurrencyConfig
+  - lambda:GetAccountSettings
+  - lambda:GetAlias
+  - lambda:GetCodeSigningConfig
+  - lambda:GetEventSourceMapping
+  - lambda:GetFunction
+  - lambda:GetFunctionCodeSigningConfig
+  - lambda:GetFunctionConcurrency
+  - lambda:GetFunctionConfiguration
+  - lambda:GetFunctionRecursionConfig
+  - lambda:GetFunctionScalingConfig
+  - lambda:GetLayerVersion
+  - lambda:GetPolicy
+  - lambda:GetProvisionedConcurrencyConfig
+  - lambda:GetRuntimeManagementConfig
+  - lambda:InvokeFunction
+  - lambda:ListAliases
+  - lambda:ListEventSourceMappings
+  - lambda:ListFunctions
+  - lambda:ListTags
+  - lambda:ListVersionsByFunction
+  - lambda:PassCapacityProvider
+  - lambda:PublishVersion
+  - lambda:PutFunctionCodeSigningConfig
+  - lambda:PutFunctionConcurrency
+  - lambda:PutFunctionRecursionConfig
+  - lambda:PutFunctionScalingConfig
+  - lambda:PutProvisionedConcurrencyConfig
+  - lambda:PutRuntimeManagementConfig
+  - lambda:RemovePermission
+  - lambda:TagResource
+  - lambda:UntagResource
+  - lambda:UpdateAlias
+  - lambda:UpdateEventSourceMapping
+  - lambda:UpdateFunctionCode
+  - lambda:UpdateFunctionConfiguration
+  - logs:AssociateKmsKey
+  - logs:CreateDelivery
+  - logs:CreateLogDelivery
+  - logs:CreateLogGroup
+  - logs:CreateLogStream
+  - logs:DeleteDataProtectionPolicy
+  - logs:DeleteDelivery
+  - logs:DeleteDeliveryDestination
+  - logs:DeleteDeliveryDestinationPolicy
+  - logs:DeleteDeliverySource
+  - logs:DeleteIndexPolicy
+  - logs:DeleteLogGroup
+  - logs:DeleteResourcePolicy
+  - logs:DeleteRetentionPolicy
+  - logs:DescribeDeliveries
+  - logs:DescribeDeliveryDestinations
+  - logs:DescribeDeliverySources
+  - logs:DescribeIndexPolicies
+  - logs:DescribeLogGroups
+  - logs:DescribeLogStreams
+  - logs:DescribeResourcePolicies
+  - logs:DisassociateKmsKey
+  - logs:FilterLogEvents
+  - logs:GetDataProtectionPolicy
+  - logs:GetDelivery
+  - logs:GetDeliveryDestination
+  - logs:GetDeliveryDestinationPolicy
+  - logs:GetDeliverySource
+  - logs:ListTagsForResource
+  - logs:PutBearerTokenAuthentication
+  - logs:PutDataProtectionPolicy
+  - logs:PutDeliveryDestination
+  - logs:PutDeliveryDestinationPolicy
+  - logs:PutDeliverySource
+  - logs:PutIndexPolicy
+  - logs:PutLogEvents
+  - logs:PutLogGroupDeletionProtection
+  - logs:PutResourcePolicy
+  - logs:PutRetentionPolicy
+  - logs:TagResource
+  - logs:UntagResource
+  - logs:UpdateDeliveryConfiguration
+  - notifications-contacts:CreateEmailContact
+  - notifications-contacts:SendActivationCode
+  - s3:CreateBucket
+  - s3:CreateBucketMetadataTableConfiguration
+  - s3:DeleteBucket
+  - s3:DeleteBucketMetadataTableConfiguration
+  - s3:DeleteBucketPolicy
+  - s3:DeleteBucketWebsite
+  - s3:DeleteObject
+  - s3:GetAccelerateConfiguration
+  - s3:GetAnalyticsConfiguration
+  - s3:GetBucketAbac
+  - s3:GetBucketAcl
+  - s3:GetBucketCORS
+  - s3:GetBucketDefaultStorageClass
+  - s3:GetBucketLogging
+  - s3:GetBucketMetadataTableConfiguration
+  - s3:GetBucketNotification
+  - s3:GetBucketObjectLockConfiguration
+  - s3:GetBucketOwnershipControls
+  - s3:GetBucketPolicy
+  - s3:GetBucketPublicAccessBlock
+  - s3:GetBucketTagging
+  - s3:GetBucketVersioning
+  - s3:GetBucketWebsite
+  - s3:GetEncryptionConfiguration
+  - s3:GetIntelligentTieringConfiguration
+  - s3:GetInventoryConfiguration
+  - s3:GetLifecycleConfiguration
+  - s3:GetMetricsConfiguration
+  - s3:GetObject
+  - s3:GetObjectVersion
+  - s3:GetReplicationConfiguration
+  - s3:ListAllMyBuckets
+  - s3:ListBucket
+  - s3:ListBucketVersions
+  - s3:ListTagsForResource
+  - s3:PutAccelerateConfiguration
+  - s3:PutAnalyticsConfiguration
+  - s3:PutBucketAbac
+  - s3:PutBucketAcl
+  - s3:PutBucketCORS
+  - s3:PutBucketLogging
+  - s3:PutBucketNotification
+  - s3:PutBucketObjectLockConfiguration
+  - s3:PutBucketOwnershipControls
+  - s3:PutBucketPolicy
+  - s3:PutBucketPublicAccessBlock
+  - s3:PutBucketTagging
+  - s3:PutBucketVersioning
+  - s3:PutBucketWebsite
+  - s3:PutEncryptionConfiguration
+  - s3:PutIntelligentTieringConfiguration
+  - s3:PutInventoryConfiguration
+  - s3:PutLifecycleConfiguration
+  - s3:PutMetricsConfiguration
+  - s3:PutObject
+  - s3:PutObjectAcl
+  - s3:PutObjectTagging
+  - s3:PutReplicationConfiguration
+  - s3:TagResource
+  - s3:UntagResource
+  - s3:UpdateBucketMetadataAnnotationTableConfiguration
+  - s3:UpdateBucketMetadataInventoryTableConfiguration
+  - s3:UpdateBucketMetadataJournalTableConfiguration
+  - secretsmanager:CreateSecret
+  - secretsmanager:DeleteSecret
+  - secretsmanager:DescribeSecret
+  - secretsmanager:GetRandomPassword
+  - secretsmanager:GetSecretValue
+  - secretsmanager:ListSecrets
+  - secretsmanager:RemoveRegionsFromReplication
+  - secretsmanager:ReplicateSecretToRegions
+  - secretsmanager:TagResource
+  - secretsmanager:UntagResource
+  - secretsmanager:UpdateSecret
+  - servicequotas:GetServiceQuota
+  - sqs:CreateQueue
+  - sqs:DeleteQueue
+  - sqs:GetQueueAttributes
+  - sqs:GetQueueUrl
+  - sqs:ListQueues
+  - sqs:ListQueueTags
+  - sqs:SetQueueAttributes
+  - sqs:TagQueue
+  - sqs:UntagQueue
+  - ssm:AddTagsToResource
+  - ssm:DeleteParameter
+  - ssm:DeleteParameters
+  - ssm:DescribeParameters
+  - ssm:GetParameter
+  - ssm:GetParameters
+  - ssm:GetParametersByPath
+  - ssm:ListTagsForResource
+  - ssm:PutParameter
+  - ssm:RemoveTagsFromResource
+  - states:CreateStateMachine
+  - states:DeleteStateMachine
+  - states:DescribeExecution
+  - states:DescribeStateMachine
+  - states:GetExecutionHistory
+  - states:ListExecutions
+  - states:ListStateMachines
+  - states:ListTagsForResource
+  - states:SendTaskSuccess
+  - states:StartExecution
+  - states:TagResource
+  - states:UntagResource
+  - states:UpdateStateMachine
+  - states:ValidateStateMachineDefinition
+  - tag:GetResources
+  - xray:GetTraceSegmentDestination
+  - xray:ListResourcePolicies
+  - xray:PutResourcePolicy
+- ref: aigp.live-check.live-check-role.kms-key-inventory
+  harness: live-check
+  description: 'live_state.py refresh key inventory for the unmapped-key preflight (kms-access-matrix external/key-inventory.yaml)'
+  actions:
+  - kms:DescribeKey
+  - kms:ListAliases
+  - kms:ListKeys
+  - kms:ListResourceTags
+- ref: aigp.live-check.live-check-role.observability-sources
+  harness: live-check
+  description: 'live_state.py refresh observability sources (T-obs-1): Transaction Search destination and indexing rules,
+    Bedrock model invocation logging, the data-events trail IsLogging'
+  actions:
+  - bedrock:GetModelInvocationLoggingConfiguration
+  - cloudtrail:GetTrailStatus
+  - xray:GetIndexingRules
+  - xray:GetTraceSegmentDestination
+- ref: aigp.live-check.live-check-role.publish-source-documents
+  harness: live-check
+  description: 'Build tool onboarding-agent tools/publish_docs.py: Knowledge Base documents to the Build source bucket docs/ prefix (aws/s3 key through S3); DeleteObject under docs/ only, for a document the manifest no longer lists (a delete marker on the versioned bucket)'
+  actions:
+  - s3:DeleteObject
+  - s3:GetObject
+  - s3:ListBucket
+  - s3:PutObject
+- ref: aigp.live-check.live-check-role.deploy-preflight
+  harness: live-check
+  description: 'Deploy readiness preflight (tools/deploy_preflight.py): read-only sufficiency, quota, model and existence checks;
+    the wiring preflight (tools/wiring_preflight.py) reads function configurations and deployed CodeSha256'
+  actions:
+  - bedrock-agentcore:ListGateways
+  - bedrock-agentcore:ListMemories
+  - bedrock:GetFoundationModelAvailability
+  - bedrock:GetInferenceProfile
+  - bedrock:GetKnowledgeBase
+  - cloudformation:GetResource
+  - cloudformation:ListStackResources
+  - dynamodb:ListTables
+  - iam:GetPolicy
+  - iam:GetPolicyVersion
+  - iam:GetRole
+  - iam:GetRolePolicy
+  - iam:ListAttachedRolePolicies
+  - iam:ListRolePolicies
+  - iam:ListRoleTags
+  - iam:ListRoles
+  - iam:SimulatePrincipalPolicy
+  - kms:GetKeyPolicy
+  - kms:ListResourceTags
+  - lambda:GetAccountSettings
+  - lambda:GetFunctionConcurrency
+  - lambda:GetFunctionConfiguration
+  - servicequotas:GetServiceQuota
+  # wiring control-delivery 11-dead-letters: the outbox dead-letter queue depth (DR25)
+  - sqs:GetQueueAttributes
+  - ssm:GetParameter
+- ref: aigp.live-check.live-check-role.agent-registry-stack
+  harness: live-check
+  description: 'np stack step np-agent-registry (agent-registry.yaml, Track A): the AWS::AgentRegistry::Registry handlers
+    (deploy-time/AWS.AgentRegistry.Registry.yaml) and live_state.py refresh GetRegistry; key use on the platform key is
+    the kms-access-matrix np-gateway-key rows NpRegistry*'
+  actions:
+  - agent-registry:CreateRegistry
+  - agent-registry:GetRegistry
+  - agent-registry:UpdateRegistry
+  - agent-registry:TagResource
+  - agent-registry:UntagResource
+  - agent-registry:ListTagsForResource
+  - bedrock-agentcore:CreateWorkloadIdentity
+  - bedrock-agentcore:GetWorkloadIdentity
+  - bedrock-agentcore:DeleteWorkloadIdentity
+  - iam:CreateServiceLinkedRole
+  # CreateRegistry encrypts the custom metadata schema under the caller's FAS (kms:GenerateDataKey* covers it in IAM).
+  - kms:GenerateDataKey
+- ref: aigp.observability.observation-role.gateway-control-read
+  harness: observability
+  description: 'After-answer observation sweeper: GatewayControlRead'
+  actions:
+  - appconfig:GetLatestConfiguration
+  - appconfig:StartConfigurationSession
+- ref: aigp.observability.observation-role.observation-consume
+  harness: observability
+  description: 'After-answer observation sweeper: ObservationConsume'
+  actions:
+  - sqs:DeleteMessage
+  - sqs:GetQueueAttributes
+  - sqs:ReceiveMessage
+roles:
+- id: bedrock-invocation-logging.InvocationLoggingRole
+  name: <generated InvocationLoggingRole>
+  provisioner: cloudformation
+  definition_source: apps/console/infra/templates/bedrock-invocation-logging.yaml#Resources.InvocationLoggingRole
+  part: observability
+  personas:
+  - executor-1
+  - executor-2
+  description: Bedrock model invocation log delivery to the np log group
+  assumed_by: bedrock.amazonaws.com
+  requirements:
+  - harness.observability.emit
+- id: budget-action-backstop.BudgetsActionRole
+  name: <generated BudgetsActionRole>
+  provisioner: cloudformation
+  definition_source: apps/console/infra/templates/budget-action-backstop.yaml#Resources.BudgetsActionRole
+  part: control
+  personas:
+  - controller
+  description: AWS Budgets action that attaches the backstop deny
+  assumed_by: budgets.amazonaws.com
+  runtime_for: ['AWS::Budgets::BudgetsAction']
+  requirements:
+  - aigp.control.budgets-action-role.attach-only-the-backstop-deny
+  - harness.budgets.apply-iam-policy
+- id: console.ConsoleApiRole
+  name: <generated ConsoleApiRole>
+  provisioner: cloudformation
+  definition_source: apps/console/infra/templates/console.yaml#Resources.ConsoleApiRole
+  part: console
+  personas: &id001
+  - controller
+  - builder
+  - executor-1
+  - executor-2
+  - identity-admin
+  - superuser
+  description: Console API Lambda; serves every persona through Console authorization
+  assumed_by: lambda.amazonaws.com
+  requirements:
+  - harness.execution.hookup-start
+  - harness.execution.hookup-approval-state
+  - harness.execution.hookup-state
+  - harness.execution.kit-verify
+  - harness.config.secret-read
+  - harness.gateway.targets
+  - harness.console.operations-read
+  - harness.inference.invoke
+  - harness.console.state
+  - harness.console.dispatch
+  - harness.deployment.monitoring
+  - harness.observability.emit
+  - aigp.console.console-api-role.console-state
+  - harness.identity.authorize
+  - harness.evaluation.telemetry-query
+  - harness.guardrails.apply
+  - aigp.console.console-api-role.aigp-agents-read-only
+  - harness.gateway.invoke
+  - aigp.console.console-api-role.agent-registry-records
+  - harness.registry.discover
+  - harness.packages.publish-staging
+  - aigp.console.console-api-role.control-bundle-publisher
+  - aigp.console.console-api-role.gateway-policy-publisher
+  - aigp.console.console-api-role.rendered-policy-check
+  - aigp.console.console-api-role.log-masking
+  - aigp.console.console-api-role.model-route-tasks
+  - aigp.console.console-api-role.use-case-delete-check
+  - aigp.console.console-api-role.build-package-read
+  - harness.config.kms-use
+- id: console.ConsoleAuthRole
+  name: <generated ConsoleAuthRole>
+  provisioner: cloudformation
+  definition_source: apps/console/infra/templates/console.yaml#Resources.ConsoleAuthRole
+  part: console
+  personas: *id001
+  description: Cognito pre-token claims trigger
+  assumed_by: lambda.amazonaws.com
+  requirements:
+  - harness.observability.emit
+- id: console.ConsoleReferenceRole
+  name: <generated ConsoleReferenceRole>
+  provisioner: cloudformation
+  definition_source: apps/console/infra/templates/console.yaml#Resources.ConsoleReferenceRole
+  part: console
+  personas:
+  - identity-admin
+  description: CloudFormation service role for the Console reference resources
+  assumed_by: cloudformation.amazonaws.com
+  # The generated reference stack (aigp_console_api.providers.aws.reference.reference_template): one parameter, one queue.
+  deploys_types: ['AWS::SSM::Parameter', 'AWS::SQS::Queue']
+  requirements:
+  - aigp.console.console-reference-role.reference-only
+- id: console.ConsoleWorkerRole
+  name: <generated ConsoleWorkerRole>
+  provisioner: cloudformation
+  definition_source: apps/console/infra/templates/console.yaml#Resources.ConsoleWorkerRole
+  part: console
+  personas:
+  - builder
+  - executor-1
+  - executor-2
+  description: 'Console worker: CI, promotion, review and execution requests'
+  assumed_by: lambda.amazonaws.com
+  requirements:
+  - harness.cache.dynamodb
+  - harness.console.state
+  - harness.observability.persist-run-metrics
+  - harness.config.secret-read
+  - harness.console.dispatch
+  - harness.identity.authorize
+  - harness.packages.publish-staging
+  - harness.packages.promote-release
+  - harness.iam.inspect-and-pass
+  - harness.observability.emit
+  - aigp.console.console-worker-role.reference-worker
+- id: console.ControlBundleOutboxRole
+  name: <generated ControlBundleOutboxRole>
+  provisioner: cloudformation
+  definition_source: apps/console/infra/templates/console.yaml#Resources.ControlBundleOutboxRole
+  part: control
+  personas:
+  - controller
+  description: 'Control bundle outbox: publishes activated bundles'
+  assumed_by: lambda.amazonaws.com
+  requirements:
+  - harness.config.kms-use
+  - harness.console.dispatch
+  - harness.observability.emit
+  - harness.console.state
+  - aigp.control.control-bundle-outbox-role.control-bundle-outbox
+- id: coordination-read-verifier.VerifierRole
+  name: <generated VerifierRole>
+  provisioner: cloudformation
+  definition_source: apps/console/infra/templates/coordination-read-verifier.yaml#Resources.VerifierRole
+  part: control
+  personas:
+  - controller
+  description: Digest-only coordination read verifier
+  assumed_by: lambda.amazonaws.com
+  requirements:
+  - harness.console.state
+  - harness.config.kms-use
+  - harness.observability.emit
+  - aigp.control.verifier-role.isolated-native-read
+- id: guard-hook.HookRole
+  name: <generated HookRole>
+  provisioner: cloudformation
+  definition_source: apps/console/infra/templates/guard-hook.yaml#Resources.HookRole
+  part: control
+  personas: []
+  description: CloudFormation Guard hook reading its rule bundle
+  assumed_by: hooks.cloudformation.amazonaws.com
+  requirements:
+  - harness.console.state
+  - harness.config.kms-use
+- id: hookup-flow.FlowRole
+  name: <generated FlowRole>
+  provisioner: cloudformation
+  definition_source: apps/console/infra/templates/hookup-flow.yaml#Resources.FlowRole
+  part: execution
+  personas: &id002
+  - executor-1
+  - executor-2
+  description: Hook-up Step Functions state machine
+  assumed_by: states.amazonaws.com
+  requirements:
+  - harness.console.state
+  - harness.iam.inspect-and-pass
+  - harness.observability.emit
+  - aigp.execution.flow-role.hookup-flow
+- id: hookup-flow.TaskRole
+  name: <generated TaskRole>
+  provisioner: cloudformation
+  definition_source: apps/console/infra/templates/hookup-flow.yaml#Resources.TaskRole
+  part: execution
+  personas: *id002
+  description: Hook-up flow task Lambda
+  assumed_by: lambda.amazonaws.com
+  requirements:
+  - harness.console.state
+  - harness.config.kms-use
+  - harness.packages.promote-release
+  - harness.policies.materialize
+  - harness.observability.emit
+  - aigp.execution.task-role.hookup-task
+  - aigp.execution.task-role.stage-registry-records
+- id: hookup-test-call.TestCallRole
+  name: <generated TestCallRole>
+  provisioner: cloudformation
+  definition_source: apps/console/infra/templates/hookup-test-call.yaml#Resources.TestCallRole
+  part: execution
+  personas: *id002
+  description: Hook-up test call Lambda
+  assumed_by: lambda.amazonaws.com
+  requirements:
+  - harness.cd.verify-release
+  - harness.console.state
+  - harness.config.kms-use
+  - harness.observability.emit
+- id: np-live-check-role.BuildPersonaRole
+  name: aigp-np-persona-build
+  provisioner: cloudformation
+  definition_source: apps/console/infra/templates/np-live-check-role.yaml#Resources.BuildPersonaRole
+  part: live-check
+  personas:
+  - builder
+  description: 'np persona session: Builder'
+  requirements: []
+- id: np-live-check-role.ControlPersonaRole
+  name: aigp-np-persona-control
+  provisioner: cloudformation
+  definition_source: apps/console/infra/templates/np-live-check-role.yaml#Resources.ControlPersonaRole
+  part: live-check
+  personas:
+  - controller
+  description: 'np persona session: Controller'
+  requirements: []
+- id: np-live-check-role.ControllerFlowPersonaRole
+  name: aigp-np-persona-controller-flow
+  provisioner: cloudformation
+  definition_source: apps/console/infra/templates/np-live-check-role.yaml#Resources.ControllerFlowPersonaRole
+  part: live-check
+  personas:
+  - controller
+  description: 'np persona session: Controller flow'
+  requirements: []
+- id: np-live-check-role.ExecutorOnePersonaRole
+  name: aigp-np-persona-executor-1
+  provisioner: cloudformation
+  definition_source: apps/console/infra/templates/np-live-check-role.yaml#Resources.ExecutorOnePersonaRole
+  part: live-check
+  personas:
+  - executor-1
+  description: 'np persona session: Executor 1'
+  requirements: []
+- id: np-live-check-role.ExecutorTwoPersonaRole
+  name: aigp-np-persona-executor-2
+  provisioner: cloudformation
+  definition_source: apps/console/infra/templates/np-live-check-role.yaml#Resources.ExecutorTwoPersonaRole
+  part: live-check
+  personas:
+  - executor-2
+  description: 'np persona session: Executor 2'
+  requirements: []
+- id: np-live-check-role.IdentityServiceRole
+  name: aigp-np-identity-cfn
+  provisioner: cloudformation
+  definition_source: apps/console/infra/templates/np-live-check-role.yaml#Resources.IdentityServiceRole
+  part: live-check
+  personas:
+  - identity-admin
+  description: CloudFormation service role for the np identity stack
+  assumed_by: cloudformation.amazonaws.com
+  deploys: [apps/console/infra/templates/shared-identity.yaml]
+  deploy_exclusions:
+    iam:CreateServiceLinkedRole: "UserPoolClient analytics (Pinpoint) configuration; np clients set none"
+    iam:PassRole: "UserPoolClient analytics (Pinpoint) configuration; np clients set none"
+    iam:PutRolePolicy: "UserPoolClient analytics (Pinpoint) configuration; np clients set none"
+    iam:DeleteRolePolicy: "UserPoolClient analytics (Pinpoint) configuration; np clients set none"
+    ec2:CreateNetworkInterface: "OAuth2CredentialProvider private endpoint (VPC Lattice); the agent provider sets none"
+    vpc-lattice:AssociateViaAWSService: "OAuth2CredentialProvider private endpoint; the agent provider sets none"
+    vpc-lattice:CreateServiceNetworkResourceAssociation: "OAuth2CredentialProvider private endpoint; the agent provider sets none"
+    vpc-lattice:DeleteServiceNetworkResourceAssociation: "OAuth2CredentialProvider private endpoint; the agent provider sets none"
+    vpc-lattice:GetResourceConfiguration: "OAuth2CredentialProvider private endpoint; the agent provider sets none"
+    vpc-lattice:GetServiceNetworkResourceAssociation: "OAuth2CredentialProvider private endpoint; the agent provider sets none"
+    vpc-lattice:ListServiceNetworkResourceAssociations: "OAuth2CredentialProvider private endpoint; the agent provider sets none"
+  requirements:
+  - aigp.live-check.identity-service-role.aigp-np-identity-cfn
+- id: np-live-check-role.LiveCheckRole
+  name: aigp-np-live-check
+  provisioner: cloudformation
+  definition_source: apps/console/infra/templates/np-live-check-role.yaml#Resources.LiveCheckRole
+  part: live-check
+  personas: []
+  description: np live-check runner (owner-assumed, bounded by aigp-np-boundary; it deploys aigp-np-gw-foundation,
+    so with the Gateway operator role aigp-np-gateway-operator (T10.13) the one principal the boundary lets call
+    bedrock-agentcore:UpdateGateway, DR18)
+  requirements:
+  - harness.packages.publish-staging
+  - harness.iam.inspect-and-pass
+  - harness.identity.attributed-session
+  - aigp.live-check.live-check-role.aigp-np-live-check
+  - aigp.live-check.live-check-role.np-stack-work
+  - aigp.live-check.live-check-role.kms-key-inventory
+  - aigp.live-check.live-check-role.observability-sources
+  - aigp.live-check.live-check-role.deploy-preflight
+  - aigp.live-check.live-check-role.publish-source-documents
+  - aigp.live-check.live-check-role.agent-registry-stack
+- id: provisioning-flow.ProvisioningFlowRole
+  name: <generated ProvisioningFlowRole>
+  provisioner: cloudformation
+  definition_source: apps/console/infra/templates/provisioning-flow.yaml#Resources.ProvisioningFlowRole
+  part: control
+  personas: &provisioning-personas
+  - controller
+  description: Control provisioning Step Functions state machine (T8.13)
+  assumed_by: states.amazonaws.com
+  requirements:
+  - harness.iam.inspect-and-pass
+  - harness.observability.emit
+  - aigp.control.provisioning-flow.flow
+- id: provisioning-flow.ProvisioningServiceRole
+  name: aigp-np-provisioning-cfn
+  provisioner: cloudformation
+  definition_source: apps/console/infra/templates/provisioning-flow.yaml#Resources.ProvisioningServiceRole
+  part: control
+  personas: *provisioning-personas
+  description: CloudFormation service role of the aigp-np-uc-* use-case binding stacks (T8.13); with the np boundary,
+    the one principal besides aigp-np-live-check the boundary lets write use-case key and model-route tags and create
+    aigp-np-stage-* roles (T8.11)
+  assumed_by: cloudformation.amazonaws.com
+  # The rendered use-case-binding.yaml (composed, so listed by type; tests/unit/test_use_case_binding.py pins them).
+  deploys_types: ['AWS::IAM::Role', 'AWS::IAM::ManagedPolicy', 'AWS::DynamoDB::Table', 'AWS::Bedrock::ApplicationInferenceProfile', 'AWS::KMS::Key', 'AWS::ECR::Repository', 'AWS::Cognito::UserPoolClient', 'AWS::BedrockAgentCore::OAuth2CredentialProvider', 'AWS::Budgets::Budget', 'AWS::Budgets::BudgetsAction']
+  deploy_exclusions:
+    cognito-idp:UpdateUserPoolClient: "add-only on the shared pool: the np boundary denies it (DenySharedPoolWrites) and plan_refusals refuses a client change"
+    dynamodb:AssociateTableReplica: "global table replicas; the client-state tables are single-Region"
+    dynamodb:BatchWriteItem: "item writes during import or replica setup; the tables are created empty and the platform roles write the items"
+    dynamodb:CreateTableReplica: "global table replicas; the client-state tables are single-Region"
+    dynamodb:DeleteItem: "item writes during import or replica setup; the tables are created empty and the platform roles write the items"
+    dynamodb:DeleteResourcePolicy: "ResourcePolicy; the tables set none"
+    dynamodb:DescribeImport: "ImportSourceSpecification; the tables import nothing"
+    dynamodb:DisableKinesisStreamingDestination: "KinesisStreamSpecification; the tables stream to no Kinesis stream"
+    dynamodb:EnableKinesisStreamingDestination: "KinesisStreamSpecification; the tables stream to no Kinesis stream"
+    dynamodb:GetItem: "item reads during import or replica setup; the tables are created empty"
+    dynamodb:ImportTable: "ImportSourceSpecification; the tables import nothing"
+    dynamodb:PutItem: "item writes during import or replica setup; the tables are created empty and the platform roles write the items"
+    dynamodb:PutResourcePolicy: "ResourcePolicy; the tables set none"
+    dynamodb:Query: "item reads during import or replica setup; the tables are created empty"
+    dynamodb:Scan: "item reads during import or replica setup; the tables are created empty"
+    dynamodb:UpdateContributorInsights: "ContributorInsightsSpecification; the tables set none"
+    dynamodb:UpdateItem: "item writes during import or replica setup; the tables are created empty and the platform roles write the items"
+    dynamodb:UpdateKinesisStreamingDestination: "KinesisStreamSpecification; the tables stream to no Kinesis stream"
+    ec2:CreateNetworkInterface: "OAuth2CredentialProvider private endpoint (VPC Lattice); the agent provider sets none"
+    ecr:DeleteLifecyclePolicy: "LifecyclePolicy; the repository sets none"
+    ecr:DeleteRepositoryPolicy: "RepositoryPolicyText; the repository sets none"
+    ecr:PutLifecyclePolicy: "LifecyclePolicy; the repository sets none"
+    ecr:SetRepositoryPolicy: "RepositoryPolicyText; the repository sets none"
+    iam:AttachGroupPolicy: "the budget deny policy attaches to no group or user"
+    iam:AttachUserPolicy: "the budget deny policy attaches to no group or user"
+    iam:CreateServiceLinkedRole: "the DynamoDB, Cognito and AgentCore Identity service-linked roles already exist in the account; a binding never creates one"
+    iam:DeleteRolePermissionsBoundary: "boundary changes are never granted; binding roles keep the boundary they are created with"
+    iam:DetachGroupPolicy: "the budget deny policy attaches to no group or user"
+    iam:DetachUserPolicy: "the budget deny policy attaches to no group or user"
+    iam:PassRole: "UserPoolClient analytics (Pinpoint) configuration; the machine client sets none (the budget action role pass is its own grant)"
+    iam:PutRolePermissionsBoundary: "boundary changes are never granted; binding roles keep the boundary they are created with"
+    kinesis:DescribeStream: "KinesisStreamSpecification; the tables stream to no Kinesis stream"
+    kinesis:PutRecords: "KinesisStreamSpecification; the tables stream to no Kinesis stream"
+    logs:CreateLogGroup: "the table import's error log; the tables import nothing"
+    logs:CreateLogStream: "the table import's error log; the tables import nothing"
+    logs:DescribeLogGroups: "the table import's error log; the tables import nothing"
+    logs:DescribeLogStreams: "the table import's error log; the tables import nothing"
+    logs:PutLogEvents: "the table import's error log; the tables import nothing"
+    logs:PutRetentionPolicy: "the table import's error log; the tables import nothing"
+    s3:GetObject: "ImportSourceSpecification; the tables import nothing"
+    s3:ListBucket: "ImportSourceSpecification; the tables import nothing"
+    vpc-lattice:AssociateViaAWSService: "OAuth2CredentialProvider private endpoint; the agent provider sets none"
+    vpc-lattice:CreateServiceNetworkResourceAssociation: "OAuth2CredentialProvider private endpoint; the agent provider sets none"
+    vpc-lattice:DeleteServiceNetworkResourceAssociation: "OAuth2CredentialProvider private endpoint; the agent provider sets none"
+    vpc-lattice:GetResourceConfiguration: "OAuth2CredentialProvider private endpoint; the agent provider sets none"
+    vpc-lattice:GetServiceNetworkResourceAssociation: "OAuth2CredentialProvider private endpoint; the agent provider sets none"
+    vpc-lattice:ListServiceNetworkResourceAssociations: "OAuth2CredentialProvider private endpoint; the agent provider sets none"
+  key_exclusions:
+    AWS::ECR::Repository: "EncryptionType AES256; the repository uses no customer managed key"
+    AWS::BedrockAgentCore::OAuth2CredentialProvider: "no customer managed key; the provider keeps its secret in the Token Vault's default encryption"
+  requirements:
+  - harness.iam.inspect-and-pass
+  - aigp.control.provisioning-service-role.binding-apply
+- id: provisioning-flow.ProvisioningTaskRole
+  name: aigp-np-provisioning-task
+  provisioner: cloudformation
+  definition_source: apps/console/infra/templates/provisioning-flow.yaml#Resources.ProvisioningTaskRole
+  part: control
+  personas: *provisioning-personas
+  description: Control provisioning flow task Lambda (T8.13)
+  assumed_by: lambda.amazonaws.com
+  requirements:
+  - harness.console.state
+  - harness.observability.emit
+  - aigp.control.provisioning-flow.read-back
+  - aigp.control.provisioning-flow.model-route
+- id: gateway-operator-flow.GatewayOperatorRole
+  name: aigp-np-gateway-operator
+  provisioner: cloudformation
+  definition_source: apps/console/infra/templates/gateway-operator-flow.yaml#Resources.GatewayOperatorRole
+  part: control
+  personas: *provisioning-personas
+  description: Gateway operator role (T10.13), the execution role of the one state machine its trust names; with the
+    deploy role aigp-np-live-check, the one principal the np boundary lets call bedrock-agentcore:UpdateGateway
+  assumed_by: states.amazonaws.com
+  requirements:
+  - harness.iam.inspect-and-pass
+  - harness.observability.emit
+  - aigp.control.gateway-operator-flow.flow
+- id: gateway-operator-flow.GatewayOperatorTaskRole
+  name: <generated GatewayOperatorTaskRole>
+  provisioner: cloudformation
+  definition_source: apps/console/infra/templates/gateway-operator-flow.yaml#Resources.GatewayOperatorTaskRole
+  part: control
+  personas: *provisioning-personas
+  description: Control Gateway operator flow task Lambda (T10.13)
+  assumed_by: lambda.amazonaws.com
+  requirements:
+  - harness.console.state
+  - harness.observability.emit
+- id: shared-gateway-execution-role.GatewayExecutionRole
+  name: <generated GatewayExecutionRole>
+  provisioner: cloudformation
+  definition_source: apps/console/infra/templates/shared-gateway-execution-role.yaml#Resources.GatewayExecutionRole
+  part: execution
+  personas: []
+  description: Gateway execution role (Policy Engine evaluation, and the identity every GATEWAY_IAM_ROLE target runs as)
+  assumed_by: bedrock-agentcore.amazonaws.com
+  # The run-time role of every Gateway target: the coverage gate requires the AIGP run_time_permissions refs of
+  # each target kind the templates and the kit use (blueprints/delivery/iam/manifests/harness-permissions.yaml).
+  runtime_for: ['AWS::BedrockAgentCore::GatewayTarget', 'AWS::BedrockAgentCore::Gateway']
+  requirements:
+  - harness.policies.evaluate
+  - harness.config.kms-use
+  - harness.gateway.kms-grant
+  - harness.gateway.targets
+  # Interceptors too (DR35): the template grants each interceptor function's versions (<function>:*); the
+  # foundation pins the exact version, so a code roll leaves this role unchanged.
+  - harness.gateway.target-lambda-invoke
+  - harness.gateway.target-model-invoke
+  - harness.gateway.target-model-discovery
+  - harness.gateway.invoke
+  - harness.gateway.target-oauth-outbound
+  - harness.gateway.temporal-policy-session
+  - aigp.execution.gateway-guardrail-checks
+- id: shared-interceptors.ObservationRole
+  name: <generated ObservationRole>
+  provisioner: cloudformation
+  definition_source: apps/console/infra/templates/shared-interceptors.yaml#Resources.ObservationRole
+  part: observability
+  personas:
+  - executor-1
+  - executor-2
+  description: After-answer observation sweeper
+  assumed_by: lambda.amazonaws.com
+  requirements:
+  - aigp.execution.shared-gateway-authority
+  - harness.observability.emit
+  - harness.config.kms-use
+  - aigp.observability.observation-role.observation-consume
+  - aigp.observability.observation-role.gateway-control-read
+- id: shared-interceptors.ReconcileRole
+  name: <generated ReconcileRole>
+  provisioner: cloudformation
+  definition_source: apps/console/infra/templates/shared-interceptors.yaml#Resources.ReconcileRole
+  part: execution
+  personas: []
+  description: Gateway reservation reconciler
+  assumed_by: lambda.amazonaws.com
+  requirements:
+  - aigp.execution.shared-gateway-authority
+  - harness.observability.emit
+  - aigp.observability.observation-role.gateway-control-read
+- id: shared-interceptors.RequestRole
+  name: <generated RequestRole>
+  provisioner: cloudformation
+  definition_source: apps/console/infra/templates/shared-interceptors.yaml#Resources.RequestRole
+  part: execution
+  personas: []
+  description: Gateway request interceptor
+  assumed_by: lambda.amazonaws.com
+  # It applies the use cases' Guardrails on model routes (ApplyGuardrail, EXE-2): the Guardrail's run-time principal.
+  runtime_for: ['AWS::Bedrock::Guardrail']
+  requirements:
+  - aigp.execution.shared-gateway-authority
+  - harness.observability.emit
+  - harness.guardrails.apply
+  - aigp.observability.observation-role.gateway-control-read
+  - aigp.execution.request-role.custom-interceptor-chain
+  - harness.guardrails.kms-decrypt
+- id: shared-interceptors.ResponseRole
+  name: <generated ResponseRole>
+  provisioner: cloudformation
+  definition_source: apps/console/infra/templates/shared-interceptors.yaml#Resources.ResponseRole
+  part: execution
+  personas: []
+  description: Gateway response interceptor
+  assumed_by: lambda.amazonaws.com
+  # It applies the use cases' Guardrails on model routes (ApplyGuardrail, EXE-2): the Guardrail's run-time principal.
+  runtime_for: ['AWS::Bedrock::Guardrail']
+  requirements:
+  - aigp.execution.shared-gateway-authority
+  - harness.observability.emit
+  - harness.config.kms-use
+  - aigp.execution.response-role.observation-enqueue
+  - harness.guardrails.apply
+  - aigp.observability.observation-role.gateway-control-read
+  - aigp.execution.request-role.custom-interceptor-chain
+  - harness.guardrails.kms-decrypt
+- id: stage-service-role.StageServiceRole
+  name: <generated StageServiceRole>
+  provisioner: cloudformation
+  definition_source: apps/console/infra/templates/stage-service-role.yaml#Resources.StageServiceRole
+  part: build
+  personas:
+  - builder
+  - executor-1
+  - executor-2
+  description: Stage CloudFormation service role (use-case stack apply), one per use case and stage, keyed by its
+    aigp:use-case-ref and aigp:resource-prefix tags (S3, hookup_lambda.stage_service_roles)
+  assumed_by: cloudformation.amazonaws.com
+  # The kit stack it applies: AIGP's dedicated-services template plus the onboarding-agent fragments composed into
+  # the same stack (kit/search-docs.yaml, kit/runtime-target.yaml; onboarding-agent tests/test_kit.py pins their types).
+  deploys: [apps/console/infra/templates/use-case-dedicated-services.yaml]
+  deploys_types: ['AWS::IAM::Role', 'AWS::Lambda::Function', 'AWS::Lambda::Permission', 'AWS::BedrockAgentCore::GatewayTarget', 'AWS::Logs::LogGroup']
+  deploy_exclusions: &kit-deploy-exclusions
+    autoloop:AllowVendedLogDeliveryForResource: "vended log delivery from another service's resource; the kit's only delivery source is its Runtime (the service reference lists bedrock-agentcore:AllowVendedLogDeliveryForResource for memory and payment-manager only)"
+    codewhisperer:AllowVendedLogDeliveryForResource: "vended log delivery from another service's resource; the kit's only delivery source is its Runtime (the service reference lists bedrock-agentcore:AllowVendedLogDeliveryForResource for memory and payment-manager only)"
+    workmail:AllowVendedLogDeliveryForResource: "vended log delivery from another service's resource; the kit's only delivery source is its Runtime (the service reference lists bedrock-agentcore:AllowVendedLogDeliveryForResource for memory and payment-manager only)"
+    firehose:TagDeliveryStream: "Firehose delivery destinations; the kit delivers to its log group and to X-Ray only"
+    apigateway:GET: "API Gateway targets (TargetConfiguration.Mcp.ApiGateway); the kit has none"
+    bedrock-agentcore:GetResourceOauth2Token: "the handler's tool sync for OAuth and API-key MCP/OpenAPI targets; the kit's OAUTH target is an AgentCore Runtime target (no capability sync, gateway-target-http-runtime.html), the Gateway role fetches its token at call time, outbound tokens stay in AgentCore Token Vault"
+    bedrock-agentcore:GetWorkloadAccessToken: "the handler's tool sync for OAuth and API-key MCP/OpenAPI targets; the kit's OAUTH target is an AgentCore Runtime target (no capability sync, gateway-target-http-runtime.html), the Gateway role fetches its token at call time, outbound tokens stay in AgentCore Token Vault"
+    bedrock-agentcore:GetWorkloadAccessTokenForUserId: "the handler's tool sync for OAuth and API-key MCP/OpenAPI targets; the kit's OAUTH target is an AgentCore Runtime target (no capability sync, gateway-target-http-runtime.html), the Gateway role fetches its token at call time, outbound tokens stay in AgentCore Token Vault"
+    bedrock-agentcore:PassCapacityProvider: "Runtime capacity providers; the kit's Runtime uses none"
+    bedrock:AssociateThirdPartyKnowledgeBase: "third-party vector stores; the kit's Knowledge Base stores in S3 Vectors"
+    ec2:CreateNetworkInterface: "VPC network mode and private-endpoint targets; the kit's Runtime, targets and functions run outside a VPC"
+    ec2:DescribeNetworkInterfaces: "VPC network mode and private-endpoint targets; the kit's Runtime, targets and functions run outside a VPC"
+    ec2:DescribeSecurityGroups: "VPC network mode and private-endpoint targets; the kit's Runtime, targets and functions run outside a VPC"
+    ec2:DescribeSubnets: "VPC network mode and private-endpoint targets; the kit's Runtime, targets and functions run outside a VPC"
+    ec2:DescribeVpcs: "VPC network mode and private-endpoint targets; the kit's Runtime, targets and functions run outside a VPC"
+    elasticfilesystem:DescribeMountTargets: "Lambda FileSystemConfigs; kit functions mount none"
+    iam:CreateServiceLinkedRole: "the AgentCore service-linked roles exist in the account (AWSServiceRoleForBedrockAgentCoreNetwork, RuntimeIdentity, RuntimeInstances; read 2026-11-11); a stage never creates or deletes one"
+    iam:DeleteRolePermissionsBoundary: "boundary changes are never granted (v23, stage-service-role.guard); kit roles keep the boundary they are created with"
+    iam:PutRolePermissionsBoundary: "boundary changes are never granted (v23, stage-service-role.guard); kit roles keep the boundary they are created with"
+    lambda:AssociateRuntimeAlias: "not an IAM action known to cfn-lint 1.59 (W3037); kit functions set no runtime alias"
+    lambda:DeleteFunctionCodeSigningConfig: "CodeSigningConfigArn; kit functions set none"
+    lambda:GetCodeSigningConfig: "CodeSigningConfigArn; kit functions set none"
+    lambda:GetLayerVersion: "Lambda layers; kit functions use none"
+    lambda:PassCapacityProvider: "Lambda capacity providers; kit functions use none"
+    lambda:PutFunctionCodeSigningConfig: "CodeSigningConfigArn; kit functions set none"
+    s3:GetObject: "code and schemas in S3; the kit uses inline ZipFile code, a container image and inline tool schemas"
+    s3:GetObjectVersion: "code and schemas in S3; the kit uses inline ZipFile code, a container image and inline tool schemas"
+    s3files:ListMountTargets: "Lambda FileSystemConfigs; kit functions mount none"
+    secretsmanager:GetSecretValue: "OAuth and API-key credential providers; kit targets use JWT_PASSTHROUGH and GATEWAY_IAM_ROLE, outbound tokens stay in AgentCore Token Vault"
+    vpc-lattice:AssociateViaAWSService: "VPC network mode and private-endpoint targets; the kit's Runtime, targets and functions run outside a VPC"
+    vpc-lattice:CreateResourceConfiguration: "VPC network mode and private-endpoint targets; the kit's Runtime, targets and functions run outside a VPC"
+    vpc-lattice:CreateResourceGateway: "VPC network mode and private-endpoint targets; the kit's Runtime, targets and functions run outside a VPC"
+    vpc-lattice:CreateServiceNetworkResourceAssociation: "VPC network mode and private-endpoint targets; the kit's Runtime, targets and functions run outside a VPC"
+    vpc-lattice:DeleteResourceConfiguration: "VPC network mode and private-endpoint targets; the kit's Runtime, targets and functions run outside a VPC"
+    vpc-lattice:DeleteResourceGateway: "VPC network mode and private-endpoint targets; the kit's Runtime, targets and functions run outside a VPC"
+    vpc-lattice:DeleteServiceNetworkResourceAssociation: "VPC network mode and private-endpoint targets; the kit's Runtime, targets and functions run outside a VPC"
+    vpc-lattice:GetResourceConfiguration: "VPC network mode and private-endpoint targets; the kit's Runtime, targets and functions run outside a VPC"
+    vpc-lattice:GetServiceNetworkResourceAssociation: "VPC network mode and private-endpoint targets; the kit's Runtime, targets and functions run outside a VPC"
+    vpc-lattice:ListServiceNetworkResourceAssociations: "VPC network mode and private-endpoint targets; the kit's Runtime, targets and functions run outside a VPC"
+  requirements:
+  - harness.iam.inspect-and-pass
+  - aigp.build.stage-service-role.stage-apply
+- id: temporal-production.ExecutionRole
+  name: <generated ExecutionRole>
+  provisioner: cloudformation
+  definition_source: apps/console/infra/templates/temporal-production.yaml#Resources.ExecutionRole
+  part: execution
+  personas: []
+  description: Temporal ECS task execution role
+  assumed_by: ecs-tasks.amazonaws.com
+  requirements:
+  - harness.runtime.image-read
+  - harness.observability.emit
+- id: temporal-production.NamespaceRole
+  name: <generated NamespaceRole>
+  provisioner: cloudformation
+  definition_source: apps/console/infra/templates/temporal-production.yaml#Resources.NamespaceRole
+  part: execution
+  personas: []
+  description: Temporal namespace task role
+  assumed_by: ecs-tasks.amazonaws.com
+  requirements:
+  - harness.config.secret-read
+  - harness.config.kms-use
+- id: temporal-production.SchemaRole
+  name: <generated SchemaRole>
+  provisioner: cloudformation
+  definition_source: apps/console/infra/templates/temporal-production.yaml#Resources.SchemaRole
+  part: execution
+  personas: []
+  description: Temporal schema task role
+  assumed_by: ecs-tasks.amazonaws.com
+  requirements:
+  - harness.config.secret-read
+  - harness.config.kms-use
+- id: temporal-production.ServerRole
+  name: <generated ServerRole>
+  provisioner: cloudformation
+  definition_source: apps/console/infra/templates/temporal-production.yaml#Resources.ServerRole
+  part: execution
+  personas: []
+  description: Temporal server task role
+  assumed_by: ecs-tasks.amazonaws.com
+  requirements:
+  - harness.config.secret-read
+  - harness.config.kms-use
+- id: temporal-validation.ValidationRole
+  name: <generated ValidationRole>
+  provisioner: cloudformation
+  definition_source: apps/console/infra/templates/temporal-validation.yaml#Resources.ValidationRole
+  part: execution
+  personas: []
+  description: Temporal validation instance role
+  assumed_by: ec2.amazonaws.com
+  requirements:
+  - harness.config.secret-read
+- id: use-case-dedicated-services.CloudFormationServiceRole
+  name: <generated CloudFormationServiceRole>
+  provisioner: cloudformation
+  definition_source: apps/console/infra/templates/use-case-dedicated-services.yaml#Resources.CloudFormationServiceRole
+  part: build
+  personas:
+  - builder
+  description: Use-case stack CloudFormation service role
+  assumed_by: cloudformation.amazonaws.com
+  # The kit stack it applies: AIGP's dedicated-services template plus the onboarding-agent fragments composed into
+  # the same stack (kit/search-docs.yaml, kit/runtime-target.yaml; onboarding-agent tests/test_kit.py pins their types).
+  deploys: [apps/console/infra/templates/use-case-dedicated-services.yaml]
+  deploys_types: ['AWS::IAM::Role', 'AWS::Lambda::Function', 'AWS::Lambda::Permission', 'AWS::BedrockAgentCore::GatewayTarget', 'AWS::Logs::LogGroup']
+  deploy_exclusions: *kit-deploy-exclusions
+  key_exclusions:
+    AWS::BedrockAgentCore::GatewayTarget: "the kit role is never used for a stage apply (stage-service-role.yaml is, with the GatewayKey statement); the kit takes no Gateway key ARN"
+  requirements:
+  - harness.iam.inspect-and-pass
+  - aigp.build.stage-service-role.stage-apply
+- id: use-case-dedicated-services.KnowledgeBaseRole
+  name: <generated KnowledgeBaseRole>
+  provisioner: cloudformation
+  definition_source: apps/console/infra/templates/use-case-dedicated-services.yaml#Resources.KnowledgeBaseRole
+  part: execution
+  personas: []
+  description: Use-case Knowledge Base service role
+  assumed_by: bedrock.amazonaws.com
+  runtime_for: ['AWS::Bedrock::KnowledgeBase']
+  requirements:
+  - harness.inference.invoke
+  - harness.config.kms-use
+  - harness.knowledge.s3-data-source-read
+  - harness.knowledge.s3-vectors-store
+- id: use-case-dedicated-services.RuntimeRole
+  name: <generated RuntimeRole>
+  provisioner: cloudformation
+  definition_source: apps/console/infra/templates/use-case-dedicated-services.yaml#Resources.RuntimeRole
+  part: execution
+  personas: []
+  description: Use-case AgentCore Runtime execution role
+  assumed_by: bedrock-agentcore.amazonaws.com
+  runtime_for: ['AWS::BedrockAgentCore::Runtime']
+  requirements:
+  - harness.runtime.image-read
+  - harness.observability.emit
+  - harness.config.kms-use
+  - aigp.execution.runtime-role.runtime
+  - harness.identity.agentcore-workload-token
+  - harness.identity.agentcore-user-jwt-token
+  - harness.identity.token-vault-m2m
+role_sources:
+- id: aigp-templates
+  provisioner: cloudformation
+  paths:
+  - apps/console/infra/templates/*.yaml
+
+# IAM that deploy tools add to a template before the change set (not in the template file). The gate reads
+# every action literal in the function and requires it in these requirements; known_gaps are reported.
+synthesized:
+- id: native-application-ports
+  source: apps/console/infra/tools/host.py::synthesize_native_platform_permissions
+  policy: ApprovedNativeApplicationPorts
+  roles: [console.ConsoleApiRole, console.ConsoleWorkerRole]
+  requirements: [aigp.console.native-application-ports]
+  known_gaps:
+  - ConsoleWorkerRole receives adapter native_permissions actions from the pinned configuration, not from a catalog requirement
+  - kms:DescribeKey and kms:Verify on consumer signer keys have no KMS matrix row

@@ -1,0 +1,131 @@
+AWSTemplateFormatVersion: "2010-09-09"
+Description: >-
+  AIGP np server-side Guard hooks (plan X-5). They run the X-1 guard rules on every np stack create and
+  update, on any deployer path, and refuse an update that lowers data protection. A hook covers every
+  stack in the account and Region, so both hooks match only `aigp-np-*` stack names, minus the owner
+  bootstrap stack and this stack. DELETE is never a target: teardown deactivates the hooks first (X-9).
+Parameters:
+  AigpEnvironmentName:
+    Type: String
+    AllowedPattern: "^[a-z][a-z0-9]{1,7}$"
+    Description: The environment name (its data file name); every aigp-<environment>-* name and the aigp:environment tag here derive from it. host.py fills it when it plans the template.
+  RulesBucket:
+    Type: String
+    AllowedPattern: "^[a-z0-9][a-z0-9.-]{1,61}[a-z0-9]$"
+    Description: Versioned bucket that holds the rule bundles built by tools/stack_protection.py bundle.
+  StackRulesKey:
+    Type: String
+    Default: guard-hook/stack-rules.zip
+    AllowedPattern: "^[A-Za-z0-9/_.-]+\\.zip$"
+  StackRulesVersion:
+    Type: String
+    MinLength: 1
+    Description: S3 version of the stack bundle; the hook never reads a moving object.
+  ResourceRulesKey:
+    Type: String
+    Default: guard-hook/resource.guard
+    AllowedPattern: "^[A-Za-z0-9/_.-]+\\.guard$"
+  ResourceRulesVersion:
+    Type: String
+    MinLength: 1
+  RulesKeyArn:
+    Type: String
+    Default: ""
+    AllowedPattern: "^$|^arn:aws:kms:[a-z0-9-]+:[0-9]{12}:key/[a-f0-9-]+$"
+    Description: KMS key of the rules bucket when it is not SSE-S3 (reuse the bucket's key; none is created).
+  FailureMode:
+    Type: String
+    Default: FAIL
+    AllowedValues: [WARN, FAIL]
+    Description: Activate in WARN first, check one other team's stack update is unaffected, then FAIL.
+  HookStatus:
+    Type: String
+    Default: ENABLED
+    AllowedValues: [ENABLED, DISABLED]
+Conditions:
+  HasRulesKey: !Not [!Equals [!Ref RulesKeyArn, ""]]
+Resources:
+  HookRole:
+    Type: AWS::IAM::Role
+    Properties:
+      AssumeRolePolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Effect: Allow
+            Principal:
+              Service: hooks.cloudformation.amazonaws.com
+            Action: sts:AssumeRole
+            Condition:
+              StringEquals:
+                aws:SourceAccount: !Ref AWS::AccountId
+      Policies:
+        - PolicyName: read-guard-rules
+          PolicyDocument:
+            Version: "2012-10-17"
+            Statement:
+              - Effect: Allow
+                Action: [s3:GetObject, s3:GetObjectVersion]
+                Resource:
+                  - !Sub arn:${AWS::Partition}:s3:::${RulesBucket}/${StackRulesKey}
+                  - !Sub arn:${AWS::Partition}:s3:::${RulesBucket}/${ResourceRulesKey}
+              - !If
+                - HasRulesKey
+                - Effect: Allow
+                  Action: kms:Decrypt
+                  Resource: !Ref RulesKeyArn
+                  Condition:
+                    StringEquals:
+                      kms:ViaService: !Sub s3.${AWS::Region}.amazonaws.com
+                - !Ref AWS::NoValue
+      Tags:
+        - Key: aigp:lifecycle-tier
+          Value: permanent
+        - Key: aigp:component
+          Value: guard-hook
+  StackGuardHook:
+    Type: AWS::CloudFormation::GuardHook
+    Properties:
+      Alias: Aigp::NpGuard::Stack
+      ExecutionRole: !GetAtt HookRole.Arn
+      FailureMode: !Ref FailureMode
+      HookStatus: !Ref HookStatus
+      RuleLocation:
+        Uri: !Sub s3://${RulesBucket}/${StackRulesKey}
+        VersionId: !Ref StackRulesVersion
+      TargetOperations: [STACK]
+      TargetFilters:
+        Actions: [CREATE, UPDATE]
+      StackFilters:
+        FilteringCriteria: ALL
+        StackNames:
+          Include: [!Sub "aigp-${AigpEnvironmentName}-*"]
+          Exclude: [!Sub "aigp-${AigpEnvironmentName}-bootstrap", !Ref AWS::StackName]
+  ResourceGuardHook:
+    Type: AWS::CloudFormation::GuardHook
+    Properties:
+      Alias: Aigp::NpGuard::Resource
+      ExecutionRole: !GetAtt HookRole.Arn
+      FailureMode: !Ref FailureMode
+      HookStatus: !Ref HookStatus
+      RuleLocation:
+        Uri: !Sub s3://${RulesBucket}/${ResourceRulesKey}
+        VersionId: !Ref ResourceRulesVersion
+      TargetOperations: [RESOURCE]
+      TargetFilters:
+        Actions: [UPDATE]
+        TargetNames:
+          - AWS::DynamoDB::Table
+          - AWS::S3::Bucket
+          - AWS::Cognito::UserPool
+          - AWS::RDS::DBInstance
+          - AWS::RDS::DBCluster
+      StackFilters:
+        FilteringCriteria: ALL
+        StackNames:
+          Include: [!Sub "aigp-${AigpEnvironmentName}-*"]
+          Exclude: [!Sub "aigp-${AigpEnvironmentName}-bootstrap", !Ref AWS::StackName]
+Outputs:
+  StackGuardHookArn:
+    Value: !Ref StackGuardHook
+  ResourceGuardHookArn:
+    Value: !Ref ResourceGuardHook

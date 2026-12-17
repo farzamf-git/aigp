@@ -1,0 +1,36 @@
+[project]
+name = "aigp-agentic-harness-delivery"
+version = "1.0.0"
+description = "AWS-native deployment, IAM, CI, and CD SDK for AIGP consumers"
+readme = "README.md"
+requires-python = ">=3.12"
+license = "Apache-2.0"
+license-files = ["LICENSE", "NOTICE"]
+dependencies = [
+  "aigp-agentic-harness==1.0.0",
+  "boto3==1.44.3",
+  "botocore==1.44.3",
+  "pydantic==2.13.5",
+  "pyyaml==6.0.3",
+]
+
+[project.scripts]
+agentic-harness-codeartifact = "agentic_harness_delivery.cli.deploy_codeartifact:main"
+agentic-harness-packages = "agentic_harness_delivery.cli.manage_harness_packages:main"
+
+[tool.uv.sources]
+aigp-agentic-harness = { workspace = true }
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.hooks.custom]
+path = "hatch_build.py"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/agentic_harness_delivery"]
+
+[tool.hatch.build.targets.sdist.force-include]
+"../../infra/cloudformation/delivery/codeartifact.yaml" = "src/agentic_harness_delivery/templates/codeartifact.yaml"
+"../../infra/cloudformation/rag/managed-knowledge-base.yaml" = "src/agentic_harness_delivery/templates/managed-rag.yaml"

@@ -1,0 +1,51 @@
+{
+  "schema_version": "1",
+  "capability": "contracts",
+  "owner": "aigp-agentic-harness",
+  "catalog_ref": "contracts",
+  "fingerprint_paths": [
+    "blueprints/shared/contracts/**",
+    "sdk/runtime/src/agentic_harness/shared/contracts/**"
+  ],
+  "probes": [
+    {
+      "probe_id": "shared.contracts.local",
+      "title": "Contracts deterministic local behavior",
+      "owner": "aigp-agentic-harness",
+      "phase": "local",
+      "runner_kind": "adapter",
+      "runner_ref": "blueprints.shared.contracts.certification.adapters:local"
+    },
+    {
+      "probe_id": "shared.contracts.architecture",
+      "title": "Contracts architecture boundaries",
+      "owner": "aigp-agentic-harness",
+      "phase": "architecture",
+      "dependencies": [
+        "shared.contracts.local"
+      ],
+      "runner_kind": "adapter",
+      "runner_ref": "blueprints.shared.contracts.certification.adapters:architecture"
+    },
+    {
+      "probe_id": "shared.contracts.contracts",
+      "title": "Contracts public contract conformance",
+      "owner": "aigp-agentic-harness",
+      "phase": "contracts",
+      "dependencies": [
+        "shared.contracts.local"
+      ],
+      "runner_kind": "adapter",
+      "runner_ref": "blueprints.shared.contracts.certification.adapters:contracts"
+    }
+  ],
+  "integration_edges": [],
+  "provider_live_requirements": [
+    {
+      "requirement_id": "provider-live.contracts",
+      "evidence_contract": "agentic.testing.provider-live-evidence@v1",
+      "description": "The adopting workload must prove contracts behavior against its selected live provider through content-bound certification evidence.",
+      "required": true
+    }
+  ]
+}

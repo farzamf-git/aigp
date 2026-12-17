@@ -1,0 +1,999 @@
+AWSTemplateFormatVersion: "2010-09-09"
+Description: >-
+  AIGP use-case dedicated-services fragment (plan BLD-1), composed by the hook-up kit generator.
+  AgentCore Runtime and Memory, one Knowledge Base on one S3 Vectors index, the Guardrail, the
+  model inference targets on the AIGP demo Gateway and the runtime, Knowledge Base and CloudFormation
+  service roles, all encrypted with the use case's one key (UseCaseKeyArn: use-case-key.yaml, created
+  once per use case and shared by every stage). No key, no agent logic, no use-case code.
+Parameters:
+  PermissionsBoundaryArn:
+    Type: String
+    AllowedPattern: "^arn:aws[a-z-]*:iam::[0-9]{12}:policy/[A-Za-z0-9+=,.@_/-]+$"
+    Description: The Control permissions boundary from the bundle; the kit generator sets it.
+  ResourcePrefix:
+    Type: String
+    AllowedPattern: "^[a-z][a-z0-9]{2,15}$"
+    Description: Short name prefix of every resource (probe for the probe kit).
+  UseCaseRef:
+    Type: String
+    AllowedPattern: "^[A-Za-z0-9:._-]+$"
+  AigpEnvironment:
+    Type: String
+    AllowedPattern: "^[a-z][a-z0-9-]{1,15}$"
+    Description: The aigp:environment tag (AIGP tag policy); probe_kit.py fills it from the environment data.
+  AigpStage:
+    Type: String
+    AllowedPattern: "^[a-z][a-z0-9-]{1,15}$"
+    Description: The aigp:stage tag (AIGP tag policy); probe_kit.py fills it with the stage name.
+  RuntimeImageUri:
+    Type: String
+    AllowedPattern: "^[0-9]{12}\\.dkr\\.ecr\\.[a-z0-9-]+\\.amazonaws\\.com/[a-z0-9._/-]+(:[A-Za-z0-9._-]+|@sha256:[0-9a-f]{64})$"
+    Description: The Build-owned runtime image (the reference worker for the probe kit).
+  RuntimeRepositoryArn:
+    Type: String
+    AllowedPattern: "^arn:aws[a-z-]*:ecr:[a-z0-9-]+:[0-9]{12}:repository/[a-z0-9._/-]+$"
+  UseCaseKeyArn:
+    Type: String
+    AllowedPattern: "^arn:aws[a-z-]*:kms:[a-z0-9-]+:[0-9]{12}:key/[0-9a-f-]{36}$"
+    Description: >-
+      The use case's one key (use-case-key.yaml output UseCaseKeyArn). probe_kit.py hookup-request sets it in every
+      stage from the live-state register; the Control bundle approves it (keys_storage.kms_key_arns).
+  PoolIssuer:
+    Type: AWS::SSM::Parameter::Value<String>
+    Description: SSM parameter with the shared pool issuer URL (the np identity stack output).
+  RuntimeAllowedClientId:
+    Type: AWS::SSM::Parameter::Value<String>
+    Description: >-
+      SSM parameter with the Gateway's runtime machine client ID (the np identity stack output GatewayRuntimeClientId,
+      Runtime allowedClients): the Gateway's Runtime target calls with that client's token (OAUTH CLIENT_CREDENTIALS).
+  RuntimeAllowedScope:
+    Type: AWS::SSM::Parameter::Value<String>
+    Description: SSM parameter with the runtime scope (the np identity stack output GatewayRuntimeScope, Runtime allowedScopes).
+  GatewayIdentifier:
+    Type: AWS::SSM::Parameter::Value<String>
+    Description: SSM parameter with the AIGP demo Gateway ID (aigp-np-gw).
+  AgentCredentialProviderName:
+    Type: AWS::SSM::Parameter::Value<String>
+    Description: >-
+      SSM parameter with the Token Vault OAuth2 credential provider of the agent's own Gateway machine client (the np
+      identity stack output). The Gateway is CUSTOM_JWT only, so the agent calls it with that client's M2M token.
+  AgentGatewayScope:
+    Type: AWS::SSM::Parameter::Value<String>
+    Description: SSM parameter with the Gateway invoke scope the agent's M2M token requests (the np identity stack output).
+  SourceBucketName:
+    Type: AWS::SSM::Parameter::Value<String>
+    Description: SSM parameter with the Build-owned retained source bucket name.
+  SourceBucketKeyArn:
+    Type: AWS::SSM::Parameter::Value<String>
+    Description: SSM parameter with the key ARN of the source bucket.
+  EmbeddingModelId:
+    Type: String
+    AllowedPattern: "^[a-z0-9.-]+:[0-9]+$"
+  PrimaryModelId:
+    Type: String
+    # A system profile ID or an application profile ARN: Bedrock takes an application profile only by its ARN.
+    AllowedPattern: "^([a-z0-9.-]+|arn:aws:bedrock:[a-z0-9-]+:[0-9]{12}:application-inference-profile/[a-z0-9]+)$"
+  SecondaryModelId:
+    Type: String
+    # A system profile ID or an application profile ARN: Bedrock takes an application profile only by its ARN.
+    AllowedPattern: "^([a-z0-9.-]+|arn:aws:bedrock:[a-z0-9-]+:[0-9]{12}:application-inference-profile/[a-z0-9]+)$"
+  # The native Gateway model fallback (GatewayRule): probe_kit.py hookup-request fills these from the published hub
+  # catalog (the primary route's gateway_fallback and its np-only fallback drill) and the rule priorities from the
+  # live-state register (derived per use case and stage; unique per Gateway). The kit names none of them.
+  ModelAlias:
+    Type: String
+    AllowedPattern: "^[a-zA-Z0-9][a-zA-Z0-9._:-]*$"
+    Description: >-
+      This stage's model alias (the hub catalog's model_alias_pattern): the only model string this stage's agent
+      requests and its rule matches, so no other stage's rule ever routes its traffic.
+  ModelRulePriority:
+    Type: Number
+    MinValue: 1
+    MaxValue: 1000000
+  FallbackStatusCodes:
+    Type: CommaDelimitedList
+  FallbackErrors:
+    Type: CommaDelimitedList
+  FallbackFirstByteTimeoutMs:
+    Type: Number
+    MinValue: 50
+    MaxValue: 900000
+  FallbackCircuitBreaker:
+    Type: String
+    AllowedValues: [ENABLED, DISABLED]
+  DrillModelAlias:
+    Type: String
+    Default: ""
+    AllowedPattern: "^$|^[a-zA-Z0-9][a-zA-Z0-9._:-]*$"
+    Description: Empty in production (no drill in its hub catalog); np names this stage's drill alias.
+  DrillUnservableModel:
+    Type: String
+    Default: ""
+    AllowedPattern: "^$|^[a-zA-Z0-9][a-zA-Z0-9._:-]*$"
+  DrillRulePriority:
+    Type: Number
+    Default: 1
+    MinValue: 1
+    MaxValue: 1000000
+  DrillStatusCodes:
+    Type: CommaDelimitedList
+    Default: ""
+  DrillErrors:
+    Type: CommaDelimitedList
+    Default: ""
+  DrillCircuitBreaker:
+    Type: String
+    Default: DISABLED
+    AllowedValues: [ENABLED, DISABLED]
+  DrillFirstByteTimeoutMs:
+    Type: Number
+    Default: 50
+    MinValue: 50
+    MaxValue: 900000
+  # Control policy from the published bundle (probe_kit.py hookup-request); the kit and this template name neither.
+  MemoryExpiryDays:
+    Type: Number
+    MinValue: 3
+    MaxValue: 365
+    Description: The Control bundle's retention_days (keys_storage), the Memory event expiry.
+  GuardrailPromptAttackStrength:
+    Type: String
+    AllowedValues: [LOW, MEDIUM, HIGH]
+    Description: The hub catalog's guardrail prompt_attack_input_strength.
+  GuardrailContentFilterStrength:
+    Type: String
+    AllowedValues: [NONE, LOW, MEDIUM, HIGH]
+    Description: The hub catalog's guardrail content_filter_strength (NONE when the hub sets none).
+  NamedDataDeletionPolicy:
+    Type: String
+    Default: RetainExceptOnCreate
+    AllowedValues: [RetainExceptOnCreate, Delete]
+  DataDeletionPolicy:
+    Type: String
+    Default: Retain
+    AllowedValues: [Retain, Delete]
+  LogRetentionDays:
+    Type: Number
+    AllowedValues: [7, 30]
+    Description: Edition switch (production/hardening.toml owns it; use_case_kit.py passes it from the verified bundle).
+Conditions:
+  HasFallbackDrill: !Not [!Equals [!Ref DrillModelAlias, ""]]
+  HasContentFilters: !Not [!Equals [!Ref GuardrailContentFilterStrength, NONE]]
+Resources:
+  VectorBucket:
+    Type: AWS::S3Vectors::VectorBucket
+    DeletionPolicy: !Ref NamedDataDeletionPolicy
+    UpdateReplacePolicy: !Ref DataDeletionPolicy
+    Properties:
+      VectorBucketName: !Sub "${ResourcePrefix}-vectors-${AWS::AccountId}"
+      EncryptionConfiguration: {SseType: "aws:kms", KmsKeyArn: !Ref UseCaseKeyArn}
+      Tags:
+        - {Key: aigp:project, Value: AIGP}
+        - {Key: aigp:owner, Value: AIGP}
+        - {Key: aigp:managed-by, Value: cloudformation}
+        - {Key: aigp:capability, Value: use-case}
+        - {Key: aigp:environment, Value: !Ref AigpEnvironment}
+        - {Key: aigp:stage, Value: !Ref AigpStage}
+        - {Key: aigp:use-case-ref, Value: !Ref UseCaseRef}
+  VectorIndex:
+    Type: AWS::S3Vectors::Index
+    DeletionPolicy: !Ref NamedDataDeletionPolicy
+    UpdateReplacePolicy: !Ref DataDeletionPolicy
+    Properties:
+      VectorBucketArn: !GetAtt VectorBucket.VectorBucketArn
+      IndexName: !Sub "${ResourcePrefix}-index"
+      DataType: float32
+      Dimension: 1024
+      DistanceMetric: cosine
+      MetadataConfiguration:
+        NonFilterableMetadataKeys: [AMAZON_BEDROCK_TEXT, AMAZON_BEDROCK_METADATA]
+      Tags:
+        - {Key: aigp:project, Value: AIGP}
+        - {Key: aigp:owner, Value: AIGP}
+        - {Key: aigp:managed-by, Value: cloudformation}
+        - {Key: aigp:capability, Value: use-case}
+        - {Key: aigp:environment, Value: !Ref AigpEnvironment}
+        - {Key: aigp:stage, Value: !Ref AigpStage}
+        - {Key: aigp:use-case-ref, Value: !Ref UseCaseRef}
+  KnowledgeBaseRole:
+    Type: AWS::IAM::Role
+    Properties:
+      RoleName: !Sub "${ResourcePrefix}-kb"
+      PermissionsBoundary: !Ref PermissionsBoundaryArn
+      AssumeRolePolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Effect: Allow
+            Principal: {Service: bedrock.amazonaws.com}
+            Action: sts:AssumeRole
+            Condition:
+              StringEquals: {aws:SourceAccount: !Ref AWS::AccountId}
+              ArnLike: {aws:SourceArn: !Sub "arn:${AWS::Partition}:bedrock:${AWS::Region}:${AWS::AccountId}:knowledge-base/*"}
+      Policies:
+        - PolicyName: knowledge-base
+          PolicyDocument:
+            Version: "2012-10-17"
+            Statement:
+              # Ingestion embeddings run as the Bedrock service; agents never hold InvokeModel (v23).
+              - Sid: Embeddings
+                Effect: Allow
+                Action: bedrock:InvokeModel
+                Resource: !Sub "arn:${AWS::Partition}:bedrock:${AWS::Region}::foundation-model/${EmbeddingModelId}"
+              - Sid: SourceDocuments
+                Effect: Allow
+                Action: [s3:GetObject, s3:ListBucket]
+                Resource:
+                  - !Sub "arn:${AWS::Partition}:s3:::${SourceBucketName}"
+                  - !Sub "arn:${AWS::Partition}:s3:::${SourceBucketName}/*"
+              - Sid: VectorIndex
+                Effect: Allow
+                Action: [s3vectors:PutVectors, s3vectors:GetVectors, s3vectors:DeleteVectors, s3vectors:QueryVectors, s3vectors:GetIndex]
+                Resource: !GetAtt VectorIndex.IndexArn
+              - Sid: Keys
+                Effect: Allow
+                Action: [kms:Decrypt, kms:GenerateDataKey]
+                Resource: [!Ref UseCaseKeyArn, !Ref SourceBucketKeyArn]
+      Tags:
+        - {Key: aigp:system, Value: aigp}
+        - {Key: aigp:component, Value: knowledge-base}
+        - {Key: aigp:use-case-ref, Value: !Ref UseCaseRef}
+        - {Key: aigp:project, Value: AIGP}
+        - {Key: aigp:owner, Value: AIGP}
+        - {Key: aigp:managed-by, Value: cloudformation}
+        - {Key: aigp:capability, Value: use-case}
+        - {Key: aigp:environment, Value: !Ref AigpEnvironment}
+        - {Key: aigp:stage, Value: !Ref AigpStage}
+  KnowledgeBase:
+    Type: AWS::Bedrock::KnowledgeBase
+    DeletionPolicy: !Ref NamedDataDeletionPolicy
+    UpdateReplacePolicy: !Ref DataDeletionPolicy
+    Properties:
+      Name: !Sub "${ResourcePrefix}-kb"
+      RoleArn: !GetAtt KnowledgeBaseRole.Arn
+      KnowledgeBaseConfiguration:
+        Type: VECTOR
+        VectorKnowledgeBaseConfiguration:
+          EmbeddingModelArn: !Sub "arn:${AWS::Partition}:bedrock:${AWS::Region}::foundation-model/${EmbeddingModelId}"
+      StorageConfiguration:
+        Type: S3_VECTORS
+        S3VectorsConfiguration: {IndexArn: !GetAtt VectorIndex.IndexArn}
+      Tags:
+        aigp:system: aigp
+        aigp:component: knowledge-base
+        aigp:project: AIGP
+        aigp:owner: AIGP
+        aigp:managed-by: cloudformation
+        aigp:capability: use-case
+        aigp:environment: !Ref AigpEnvironment
+        aigp:stage: !Ref AigpStage
+        aigp:use-case-ref: !Ref UseCaseRef
+  KnowledgeBaseSource:
+    Type: AWS::Bedrock::DataSource
+    Properties:
+      KnowledgeBaseId: !Ref KnowledgeBase
+      Name: !Sub "${ResourcePrefix}-source"
+      DataDeletionPolicy: RETAIN
+      DataSourceConfiguration:
+        Type: S3
+        # Documents only: the same bucket holds the signed hook-up kits under hookup-kits/ (never ingested).
+        S3Configuration:
+          BucketArn: !Sub "arn:${AWS::Partition}:s3:::${SourceBucketName}"
+          InclusionPrefixes: [docs/]
+  Memory:
+    Type: AWS::BedrockAgentCore::Memory
+    DeletionPolicy: !Ref NamedDataDeletionPolicy
+    UpdateReplacePolicy: !Ref DataDeletionPolicy
+    Properties:
+      Name: !Sub "${ResourcePrefix}_memory"
+      Description: Short-term memory per user and session; strategies come from the hub memory rules (CTL-8).
+      EventExpiryDuration: !Ref MemoryExpiryDays
+      EncryptionKeyArn: !Ref UseCaseKeyArn
+      Tags:
+        aigp:system: aigp
+        aigp:component: memory
+        aigp:project: AIGP
+        aigp:owner: AIGP
+        aigp:managed-by: cloudformation
+        aigp:capability: use-case
+        aigp:environment: !Ref AigpEnvironment
+        aigp:stage: !Ref AigpStage
+        aigp:use-case-ref: !Ref UseCaseRef
+  RuntimeRole:
+    Type: AWS::IAM::Role
+    Properties:
+      RoleName: !Sub "${ResourcePrefix}-runtime"
+      PermissionsBoundary: !Ref PermissionsBoundaryArn
+      AssumeRolePolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Effect: Allow
+            Principal: {Service: bedrock-agentcore.amazonaws.com}
+            Action: sts:AssumeRole
+            Condition:
+              StringEquals: {aws:SourceAccount: !Ref AWS::AccountId}
+              ArnLike: {aws:SourceArn: !Sub "arn:${AWS::Partition}:bedrock-agentcore:${AWS::Region}:${AWS::AccountId}:*"}
+      Policies:
+        - PolicyName: runtime
+          PolicyDocument:
+            Version: "2012-10-17"
+            Statement:
+              # No bedrock:InvokeModel*: every model call goes through the Gateway inference target (v23).
+              - Sid: Image
+                Effect: Allow
+                Action: [ecr:BatchGetImage, ecr:GetDownloadUrlForLayer]
+                Resource: !Ref RuntimeRepositoryArn
+              - Sid: ImageToken
+                Effect: Allow
+                Action: ecr:GetAuthorizationToken
+                Resource: "*"
+              - Sid: Logs
+                Effect: Allow
+                Action: [logs:CreateLogGroup, logs:CreateLogStream, logs:PutLogEvents, logs:DescribeLogStreams]
+                Resource: !Sub "arn:${AWS::Partition}:logs:${AWS::Region}:${AWS::AccountId}:log-group:/aws/bedrock-agentcore/runtimes/*"
+              - Sid: Traces
+                Effect: Allow
+                Action: [xray:PutTraceSegments, xray:PutTelemetryRecords]
+                Resource: "*"
+              - Sid: Metrics
+                Effect: Allow
+                Action: cloudwatch:PutMetricData
+                Resource: "*"
+                Condition: {StringEquals: {cloudwatch:namespace: bedrock-agentcore}}
+              - Sid: Memory
+                Effect: Allow
+                Action: [bedrock-agentcore:CreateEvent, bedrock-agentcore:GetEvent, bedrock-agentcore:ListEvents, bedrock-agentcore:ListSessions]
+                Resource: !GetAtt Memory.MemoryArn
+              - Sid: WorkloadIdentity
+                Effect: Allow
+                Action: bedrock-agentcore:GetWorkloadAccessToken
+                # AWS authorizes these on the directory AND the workload identity (service reference)
+                Resource:
+                  - !Sub "arn:${AWS::Partition}:bedrock-agentcore:${AWS::Region}:${AWS::AccountId}:workload-identity-directory/default"
+                  - !Sub "arn:${AWS::Partition}:bedrock-agentcore:${AWS::Region}:${AWS::AccountId}:workload-identity-directory/default/workload-identity/*"
+              # Only a JWT the shared pool issued may mint the workload access token (the Runtime's inbound issuer).
+              - Sid: WorkloadIdentityForPoolJwt
+                Effect: Allow
+                Action: bedrock-agentcore:GetWorkloadAccessTokenForJWT
+                Resource:
+                  - !Sub "arn:${AWS::Partition}:bedrock-agentcore:${AWS::Region}:${AWS::AccountId}:workload-identity-directory/default"
+                  - !Sub "arn:${AWS::Partition}:bedrock-agentcore:${AWS::Region}:${AWS::AccountId}:workload-identity-directory/default/workload-identity/*"
+                Condition:
+                  StringEquals:
+                    bedrock-agentcore:InboundJwtClaim/iss: !Ref PoolIssuer
+              # The Runtime never invokes a Runtime for a caller-asserted user ID (X-Amzn-Bedrock-AgentCore-Runtime-User-Id).
+              - Sid: DenyInvokeForUser
+                Effect: Deny
+                Action: bedrock-agentcore:InvokeAgentRuntimeForUser
+                Resource: "*"
+              # The Gateway is CUSTOM_JWT only: the agent's own M2M token from the Token Vault, minted with the
+              # invocation's workload access token (harness-security.html, OAuth2 credential provider).
+              - Sid: GatewayToken
+                Effect: Allow
+                Action: bedrock-agentcore:GetResourceOauth2Token
+                Resource:
+                  - !Sub "arn:${AWS::Partition}:bedrock-agentcore:${AWS::Region}:${AWS::AccountId}:token-vault/default"
+                  - !Sub "arn:${AWS::Partition}:bedrock-agentcore:${AWS::Region}:${AWS::AccountId}:token-vault/default/oauth2credentialprovider/${AgentCredentialProviderName}"
+                  - !Sub "arn:${AWS::Partition}:bedrock-agentcore:${AWS::Region}:${AWS::AccountId}:workload-identity-directory/default"
+                  - !Sub "arn:${AWS::Partition}:bedrock-agentcore:${AWS::Region}:${AWS::AccountId}:workload-identity-directory/default/workload-identity/*"
+              - Sid: GatewayTokenSecret
+                Effect: Allow
+                Action: secretsmanager:GetSecretValue
+                Resource: !Sub "arn:${AWS::Partition}:secretsmanager:${AWS::Region}:${AWS::AccountId}:secret:bedrock-agentcore-identity!default/oauth2/${AgentCredentialProviderName}-*"
+              - Sid: MemoryKey
+                Effect: Allow
+                Action: [kms:Decrypt, kms:GenerateDataKey]
+                Resource: !Ref UseCaseKeyArn
+      Tags:
+        - {Key: aigp:system, Value: aigp}
+        - {Key: aigp:component, Value: runtime}
+        - {Key: aigp:use-case-ref, Value: !Ref UseCaseRef}
+        - {Key: aigp:project, Value: AIGP}
+        - {Key: aigp:owner, Value: AIGP}
+        - {Key: aigp:managed-by, Value: cloudformation}
+        - {Key: aigp:capability, Value: use-case}
+        - {Key: aigp:environment, Value: !Ref AigpEnvironment}
+        - {Key: aigp:stage, Value: !Ref AigpStage}
+  Runtime:
+    Type: AWS::BedrockAgentCore::Runtime
+    Properties:
+      AgentRuntimeName: !Sub "${ResourcePrefix}_runtime"
+      Description: The use case's runtime; the probe kit runs the reference worker image.
+      RoleArn: !GetAtt RuntimeRole.Arn
+      AgentRuntimeArtifact:
+        ContainerConfiguration: {ContainerUri: !Ref RuntimeImageUri}
+      NetworkConfiguration: {NetworkMode: PUBLIC}
+      ProtocolConfiguration: HTTP
+      RequestHeaderConfiguration:
+        RequestHeaderAllowlist:
+          - X-Amzn-Bedrock-AgentCore-Runtime-Custom-Policy-Session-Id
+          - X-Amzn-Bedrock-AgentCore-Runtime-Custom-User-Id
+          - X-Amzn-Bedrock-AgentCore-Runtime-Custom-Client-Id
+          - X-Amzn-Bedrock-AgentCore-Runtime-Custom-Job-Id
+          - traceparent
+          - baggage
+      AuthorizerConfiguration:
+        CustomJWTAuthorizer:
+          DiscoveryUrl: !Sub "${PoolIssuer}/.well-known/openid-configuration"
+          # Cognito access tokens carry client_id and no aud, so AllowedAudience would refuse every call (401).
+          AllowedClients: [!Ref RuntimeAllowedClientId]
+          AllowedScopes: [!Ref RuntimeAllowedScope]
+          # Only through the use case's Gateway: the Runtime accepts a request whose identity chain includes it, so no
+          # caller bypasses the Gateway's interceptors and policies (runtime-oauth.html allowedWorkloadConfiguration).
+          AllowedWorkloadConfiguration:
+            HostingEnvironments:
+              - Arn: !Sub "arn:${AWS::Partition}:bedrock-agentcore:${AWS::Region}:${AWS::AccountId}:gateway/${GatewayIdentifier}"
+      EnvironmentVariables:
+        AIGP_MEMORY_ID: !GetAtt Memory.MemoryId
+        AIGP_KNOWLEDGE_BASE_ID: !Ref KnowledgeBase
+        # The agent picks this stage's model aliases from the one signed bundle by it.
+        AIGP_RESOURCE_PREFIX: !Ref ResourcePrefix
+        # References only (a provider name and a scope): the secret and the token stay in the Token Vault.
+        AIGP_GATEWAY_CREDENTIAL_PROVIDER: !Ref AgentCredentialProviderName
+        AIGP_GATEWAY_SCOPE: !Ref AgentGatewayScope
+      Tags:
+        aigp:system: aigp
+        aigp:component: runtime
+        aigp:project: AIGP
+        aigp:owner: AIGP
+        aigp:managed-by: cloudformation
+        aigp:capability: use-case
+        aigp:environment: !Ref AigpEnvironment
+        aigp:stage: !Ref AigpStage
+        aigp:use-case-ref: !Ref UseCaseRef
+  # The e2e observability mandate (target-observability.yaml, Runtime): the Runtime's vended APPLICATION_LOGS and
+  # TRACES delivery (AgentCore observability, CloudWatch Logs vended delivery), its log group on the use-case key,
+  # with the edition's retention and PII masking. The DR16 conversation query reads it by session.id.
+  RuntimeLogGroup:
+    Type: AWS::Logs::LogGroup
+    DeletionPolicy: !Ref NamedDataDeletionPolicy
+    UpdateReplacePolicy: !Ref DataDeletionPolicy
+    Properties:
+      LogGroupName: !Sub "/aws/vendedlogs/bedrock-agentcore/runtime/APPLICATION_LOGS/${ResourcePrefix}_runtime"
+      RetentionInDays: !Ref LogRetentionDays
+      KmsKeyId: !Ref UseCaseKeyArn
+      # Masks PII in prompts and answers with managed identifiers; the audit finds, the deidentify masks.
+      DataProtectionPolicy:
+        Name: aigp-runtime-log-masking
+        Version: "2021-06-01"
+        Statement:
+          - Sid: audit
+            DataIdentifier:
+              - arn:aws:dataprotection::aws:data-identifier/EmailAddress
+              - arn:aws:dataprotection::aws:data-identifier/Name
+              - arn:aws:dataprotection::aws:data-identifier/Address
+            Operation: {Audit: {FindingsDestination: {}}}
+          - Sid: mask
+            DataIdentifier:
+              - arn:aws:dataprotection::aws:data-identifier/EmailAddress
+              - arn:aws:dataprotection::aws:data-identifier/Name
+              - arn:aws:dataprotection::aws:data-identifier/Address
+            Operation: {Deidentify: {MaskConfig: {}}}
+      Tags:
+        - {Key: aigp:system, Value: aigp}
+        - {Key: aigp:component, Value: observability}
+        - {Key: aigp:project, Value: AIGP}
+        - {Key: aigp:owner, Value: AIGP}
+        - {Key: aigp:managed-by, Value: cloudformation}
+        - {Key: aigp:capability, Value: use-case}
+        - {Key: aigp:environment, Value: !Ref AigpEnvironment}
+        - {Key: aigp:stage, Value: !Ref AigpStage}
+        - {Key: aigp:use-case-ref, Value: !Ref UseCaseRef}
+  RuntimeLogSource:
+    Type: AWS::Logs::DeliverySource
+    Properties:
+      Name: !Sub "${ResourcePrefix}-runtime-logs"
+      LogType: APPLICATION_LOGS
+      ResourceArn: !GetAtt Runtime.AgentRuntimeArn
+      Tags:
+        - {Key: aigp:system, Value: aigp}
+        - {Key: aigp:component, Value: observability}
+        - {Key: aigp:project, Value: AIGP}
+        - {Key: aigp:owner, Value: AIGP}
+        - {Key: aigp:managed-by, Value: cloudformation}
+        - {Key: aigp:capability, Value: use-case}
+        - {Key: aigp:environment, Value: !Ref AigpEnvironment}
+        - {Key: aigp:stage, Value: !Ref AigpStage}
+        - {Key: aigp:use-case-ref, Value: !Ref UseCaseRef}
+  RuntimeTraceSource:
+    Type: AWS::Logs::DeliverySource
+    Properties:
+      Name: !Sub "${ResourcePrefix}-runtime-traces"
+      LogType: TRACES
+      ResourceArn: !GetAtt Runtime.AgentRuntimeArn
+      Tags:
+        - {Key: aigp:system, Value: aigp}
+        - {Key: aigp:component, Value: observability}
+        - {Key: aigp:project, Value: AIGP}
+        - {Key: aigp:owner, Value: AIGP}
+        - {Key: aigp:managed-by, Value: cloudformation}
+        - {Key: aigp:capability, Value: use-case}
+        - {Key: aigp:environment, Value: !Ref AigpEnvironment}
+        - {Key: aigp:stage, Value: !Ref AigpStage}
+        - {Key: aigp:use-case-ref, Value: !Ref UseCaseRef}
+  RuntimeLogDestination:
+    Type: AWS::Logs::DeliveryDestination
+    Properties:
+      Name: !Sub "${ResourcePrefix}-runtime-logs"
+      DestinationResourceArn: !GetAtt RuntimeLogGroup.Arn
+      Tags:
+        - {Key: aigp:system, Value: aigp}
+        - {Key: aigp:component, Value: observability}
+        - {Key: aigp:project, Value: AIGP}
+        - {Key: aigp:owner, Value: AIGP}
+        - {Key: aigp:managed-by, Value: cloudformation}
+        - {Key: aigp:capability, Value: use-case}
+        - {Key: aigp:environment, Value: !Ref AigpEnvironment}
+        - {Key: aigp:stage, Value: !Ref AigpStage}
+        - {Key: aigp:use-case-ref, Value: !Ref UseCaseRef}
+  RuntimeTraceDestination:
+    Type: AWS::Logs::DeliveryDestination
+    Properties:
+      Name: !Sub "${ResourcePrefix}-runtime-traces"
+      DeliveryDestinationType: XRAY
+      Tags:
+        - {Key: aigp:system, Value: aigp}
+        - {Key: aigp:component, Value: observability}
+        - {Key: aigp:project, Value: AIGP}
+        - {Key: aigp:owner, Value: AIGP}
+        - {Key: aigp:managed-by, Value: cloudformation}
+        - {Key: aigp:capability, Value: use-case}
+        - {Key: aigp:environment, Value: !Ref AigpEnvironment}
+        - {Key: aigp:stage, Value: !Ref AigpStage}
+        - {Key: aigp:use-case-ref, Value: !Ref UseCaseRef}
+  RuntimeLogDelivery:
+    Type: AWS::Logs::Delivery
+    Properties:
+      DeliverySourceName: !Ref RuntimeLogSource
+      DeliveryDestinationArn: !GetAtt RuntimeLogDestination.Arn
+      Tags:
+        - {Key: aigp:system, Value: aigp}
+        - {Key: aigp:component, Value: observability}
+        - {Key: aigp:project, Value: AIGP}
+        - {Key: aigp:owner, Value: AIGP}
+        - {Key: aigp:managed-by, Value: cloudformation}
+        - {Key: aigp:capability, Value: use-case}
+        - {Key: aigp:environment, Value: !Ref AigpEnvironment}
+        - {Key: aigp:stage, Value: !Ref AigpStage}
+        - {Key: aigp:use-case-ref, Value: !Ref UseCaseRef}
+  RuntimeTraceDelivery:
+    Type: AWS::Logs::Delivery
+    Properties:
+      DeliverySourceName: !Ref RuntimeTraceSource
+      DeliveryDestinationArn: !GetAtt RuntimeTraceDestination.Arn
+      Tags:
+        - {Key: aigp:system, Value: aigp}
+        - {Key: aigp:component, Value: observability}
+        - {Key: aigp:project, Value: AIGP}
+        - {Key: aigp:owner, Value: AIGP}
+        - {Key: aigp:managed-by, Value: cloudformation}
+        - {Key: aigp:capability, Value: use-case}
+        - {Key: aigp:environment, Value: !Ref AigpEnvironment}
+        - {Key: aigp:stage, Value: !Ref AigpStage}
+        - {Key: aigp:use-case-ref, Value: !Ref UseCaseRef}
+  # T-obs-4: the Memory's vended APPLICATION_LOGS (AgentCore observability, CloudWatch Logs vended delivery). Its
+  # log group sits under /aigp/use-case/<prefix>/, the name the use-case key policy already lets CloudWatch Logs use.
+  MemoryLogGroup:
+    Type: AWS::Logs::LogGroup
+    DeletionPolicy: !Ref NamedDataDeletionPolicy
+    UpdateReplacePolicy: !Ref DataDeletionPolicy
+    Properties:
+      LogGroupName: !Sub "/aigp/use-case/${ResourcePrefix}/memory"
+      RetentionInDays: !Ref LogRetentionDays
+      KmsKeyId: !Ref UseCaseKeyArn
+      DataProtectionPolicy:
+        Name: aigp-memory-log-masking
+        Version: "2021-06-01"
+        Statement:
+          - Sid: audit
+            DataIdentifier:
+              - arn:aws:dataprotection::aws:data-identifier/EmailAddress
+              - arn:aws:dataprotection::aws:data-identifier/Name
+              - arn:aws:dataprotection::aws:data-identifier/Address
+            Operation: {Audit: {FindingsDestination: {}}}
+          - Sid: mask
+            DataIdentifier:
+              - arn:aws:dataprotection::aws:data-identifier/EmailAddress
+              - arn:aws:dataprotection::aws:data-identifier/Name
+              - arn:aws:dataprotection::aws:data-identifier/Address
+            Operation: {Deidentify: {MaskConfig: {}}}
+      Tags:
+        - {Key: aigp:system, Value: aigp}
+        - {Key: aigp:component, Value: observability}
+        - {Key: aigp:project, Value: AIGP}
+        - {Key: aigp:owner, Value: AIGP}
+        - {Key: aigp:managed-by, Value: cloudformation}
+        - {Key: aigp:capability, Value: use-case}
+        - {Key: aigp:environment, Value: !Ref AigpEnvironment}
+        - {Key: aigp:stage, Value: !Ref AigpStage}
+        - {Key: aigp:use-case-ref, Value: !Ref UseCaseRef}
+  MemoryLogSource:
+    Type: AWS::Logs::DeliverySource
+    Properties:
+      Name: !Sub "${ResourcePrefix}-memory-logs"
+      LogType: APPLICATION_LOGS
+      ResourceArn: !GetAtt Memory.MemoryArn
+      Tags:
+        - {Key: aigp:system, Value: aigp}
+        - {Key: aigp:component, Value: observability}
+        - {Key: aigp:project, Value: AIGP}
+        - {Key: aigp:owner, Value: AIGP}
+        - {Key: aigp:managed-by, Value: cloudformation}
+        - {Key: aigp:capability, Value: use-case}
+        - {Key: aigp:environment, Value: !Ref AigpEnvironment}
+        - {Key: aigp:stage, Value: !Ref AigpStage}
+        - {Key: aigp:use-case-ref, Value: !Ref UseCaseRef}
+  MemoryLogDestination:
+    Type: AWS::Logs::DeliveryDestination
+    Properties:
+      Name: !Sub "${ResourcePrefix}-memory-logs"
+      DestinationResourceArn: !GetAtt MemoryLogGroup.Arn
+      Tags:
+        - {Key: aigp:system, Value: aigp}
+        - {Key: aigp:component, Value: observability}
+        - {Key: aigp:project, Value: AIGP}
+        - {Key: aigp:owner, Value: AIGP}
+        - {Key: aigp:managed-by, Value: cloudformation}
+        - {Key: aigp:capability, Value: use-case}
+        - {Key: aigp:environment, Value: !Ref AigpEnvironment}
+        - {Key: aigp:stage, Value: !Ref AigpStage}
+        - {Key: aigp:use-case-ref, Value: !Ref UseCaseRef}
+  MemoryLogDelivery:
+    Type: AWS::Logs::Delivery
+    Properties:
+      DeliverySourceName: !Ref MemoryLogSource
+      DeliveryDestinationArn: !GetAtt MemoryLogDestination.Arn
+      Tags:
+        - {Key: aigp:system, Value: aigp}
+        - {Key: aigp:component, Value: observability}
+        - {Key: aigp:project, Value: AIGP}
+        - {Key: aigp:owner, Value: AIGP}
+        - {Key: aigp:managed-by, Value: cloudformation}
+        - {Key: aigp:capability, Value: use-case}
+        - {Key: aigp:environment, Value: !Ref AigpEnvironment}
+        - {Key: aigp:stage, Value: !Ref AigpStage}
+        - {Key: aigp:use-case-ref, Value: !Ref UseCaseRef}
+  Guardrail:
+    Type: AWS::Bedrock::Guardrail
+    Properties:
+      Name: !Sub "${ResourcePrefix}-guardrail"
+      Description: The use case's Guardrail; the Gateway ApplyGuardrail step applies it (EXE-2).
+      KmsKeyArn: !Ref UseCaseKeyArn
+      BlockedInputMessaging: The request was blocked by the platform Guardrail.
+      BlockedOutputsMessaging: The response was blocked by the platform Guardrail.
+      ContentPolicyConfig:
+        FiltersConfig: !If
+          - HasContentFilters
+          - - {Type: PROMPT_ATTACK, InputStrength: !Ref GuardrailPromptAttackStrength, OutputStrength: NONE}
+            - {Type: HATE, InputStrength: !Ref GuardrailContentFilterStrength, OutputStrength: !Ref GuardrailContentFilterStrength}
+            - {Type: INSULTS, InputStrength: !Ref GuardrailContentFilterStrength, OutputStrength: !Ref GuardrailContentFilterStrength}
+            - {Type: SEXUAL, InputStrength: !Ref GuardrailContentFilterStrength, OutputStrength: !Ref GuardrailContentFilterStrength}
+            - {Type: VIOLENCE, InputStrength: !Ref GuardrailContentFilterStrength, OutputStrength: !Ref GuardrailContentFilterStrength}
+            - {Type: MISCONDUCT, InputStrength: !Ref GuardrailContentFilterStrength, OutputStrength: !Ref GuardrailContentFilterStrength}
+          - - {Type: PROMPT_ATTACK, InputStrength: !Ref GuardrailPromptAttackStrength, OutputStrength: NONE}
+      Tags:
+        - {Key: aigp:system, Value: aigp}
+        - {Key: aigp:component, Value: guardrail}
+        - {Key: aigp:project, Value: AIGP}
+        - {Key: aigp:owner, Value: AIGP}
+        - {Key: aigp:managed-by, Value: cloudformation}
+        - {Key: aigp:capability, Value: use-case}
+        - {Key: aigp:environment, Value: !Ref AigpEnvironment}
+        - {Key: aigp:stage, Value: !Ref AigpStage}
+        - {Key: aigp:use-case-ref, Value: !Ref UseCaseRef}
+  # The numbered version Control pins (POST /v1/control/guardrails; the bundle refuses DRAFT). The Description names
+  # the hub's filter strengths, so a hub change replaces it with the next number (re-pin it; the old one is retained).
+  GuardrailVersion:
+    Type: AWS::Bedrock::GuardrailVersion
+    DeletionPolicy: Retain
+    UpdateReplacePolicy: Retain
+    Properties:
+      GuardrailIdentifier: !GetAtt Guardrail.GuardrailId
+      Description: !Sub "prompt attack ${GuardrailPromptAttackStrength}, content ${GuardrailContentFilterStrength}"
+  # Every model call goes through a Gateway inference target on the AIGP demo Gateway (v23). The path is the
+  # Bedrock InvokeModel operation, the one the SDK client calls (INFERENCE_TARGET_PATHS in the SDK).
+  # [Inference: the D1 live batch probes the native target; the fallback is a Gateway Lambda target.]
+  PrimaryModelTarget:
+    Type: AWS::BedrockAgentCore::GatewayTarget
+    Properties:
+      GatewayIdentifier: !Ref GatewayIdentifier
+      Name: !Sub "${ResourcePrefix}-model-primary"
+      Description: Primary catalog model through the Gateway inference target.
+      CredentialProviderConfigurations: [{CredentialProviderType: GATEWAY_IAM_ROLE}]
+      TargetConfiguration:
+        Inference:
+          Provider:
+            Endpoint: !Sub "https://bedrock-runtime.${AWS::Region}.amazonaws.com"
+            Operations: [{Path: "/model/{model}/invoke", Models: [{Model: !Ref PrimaryModelId}]}]
+  SecondaryModelTarget:
+    Type: AWS::BedrockAgentCore::GatewayTarget
+    Properties:
+      GatewayIdentifier: !Ref GatewayIdentifier
+      Name: !Sub "${ResourcePrefix}-model-secondary"
+      Description: Secondary catalog model through the Gateway inference target.
+      CredentialProviderConfigurations: [{CredentialProviderType: GATEWAY_IAM_ROLE}]
+      TargetConfiguration:
+        Inference:
+          Provider:
+            Endpoint: !Sub "https://bedrock-runtime.${AWS::Region}.amazonaws.com"
+            Operations: [{Path: "/model/{model}/invoke", Models: [{Model: !Ref SecondaryModelId}]}]
+  # Rule R4 on the Gateway (native model fallback): the agent requests only its stage alias; this rule matches that
+  # alias alone, pins the primary target and the real model, and the Gateway walks the fallback chain to the
+  # secondary target and model, so nothing retries twice and no stage's rule matches another stage's traffic.
+  # https://docs.aws.amazon.com/bedrock-agentcore/latest/devguide/gateway-rules-fallback.html
+  ModelFallbackRule:
+    Type: AWS::BedrockAgentCore::GatewayRule
+    DependsOn: [PrimaryModelTarget, SecondaryModelTarget]
+    Properties:
+      GatewayIdentifier: !Ref GatewayIdentifier
+      Priority: !Ref ModelRulePriority
+      Description: !Sub "${ResourcePrefix}: primary model, Gateway fallback to the secondary target (R4)"
+      Conditions:
+        - MatchModels: {AnyOf: [{Value: !Ref ModelAlias, Operator: StringEquals}]}
+      Actions:
+        - RouteToTarget:
+            StaticRoute:
+              TargetName: !Sub "${ResourcePrefix}-model-primary"
+              Model: !Ref PrimaryModelId
+              Fallback:
+                TriggerOn: {StatusCodes: !Ref FallbackStatusCodes, Errors: !Ref FallbackErrors}
+                FirstByteTimeoutMilliseconds: !Ref FallbackFirstByteTimeoutMs
+                CircuitBreaker: {Mode: !Ref FallbackCircuitBreaker}
+                TargetFallback:
+                  - {TargetName: !Sub "${ResourcePrefix}-model-secondary", Model: !Ref SecondaryModelId}
+  # np only (acceptance E5): the drill alias goes to the primary target pinned to a model it cannot serve, so the
+  # primary attempt fails and the same fallback chain serves. Production has no drill alias, so no rule.
+  ModelFallbackDrillRule:
+    Type: AWS::BedrockAgentCore::GatewayRule
+    Condition: HasFallbackDrill
+    DependsOn: [PrimaryModelTarget, SecondaryModelTarget]
+    Properties:
+      GatewayIdentifier: !Ref GatewayIdentifier
+      Priority: !Ref DrillRulePriority
+      Description: !Sub "${ResourcePrefix}: np fallback drill (the primary cannot serve the pinned model)"
+      Conditions:
+        - MatchModels: {AnyOf: [{Value: !Ref DrillModelAlias, Operator: StringEquals}]}
+      Actions:
+        - RouteToTarget:
+            StaticRoute:
+              TargetName: !Sub "${ResourcePrefix}-model-primary"
+              Model: !Ref DrillUnservableModel
+              Fallback:
+                TriggerOn: {StatusCodes: !Ref DrillStatusCodes, Errors: !Ref DrillErrors}
+                FirstByteTimeoutMilliseconds: !Ref DrillFirstByteTimeoutMs
+                CircuitBreaker: {Mode: !Ref DrillCircuitBreaker}
+                TargetFallback:
+                  - {TargetName: !Sub "${ResourcePrefix}-model-secondary", Model: !Ref SecondaryModelId}
+  # The per-stage CloudFormation service role the D2 hook-up flow switches to (an UPDATE on this stack).
+  CloudFormationServiceRole:
+    Type: AWS::IAM::Role
+    Properties:
+      RoleName: !Sub "${ResourcePrefix}-cfn"
+      PermissionsBoundary: !Ref PermissionsBoundaryArn
+      AssumeRolePolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Effect: Allow
+            Principal: {Service: cloudformation.amazonaws.com}
+            Action: sts:AssumeRole
+            Condition: {StringEquals: {aws:SourceAccount: !Ref AWS::AccountId}}
+      Policies:
+        - PolicyName: deploy
+          PolicyDocument:
+            Version: "2012-10-17"
+            Statement:
+              # v23: every role this stack creates carries the Control permissions boundary.
+              - Sid: RolesWithBoundary
+                Effect: Allow
+                Action: [iam:CreateRole, iam:PutRolePolicy, iam:AttachRolePolicy]
+                Resource: !Sub "arn:${AWS::Partition}:iam::${AWS::AccountId}:role/${ResourcePrefix}-*"
+                Condition: {StringEquals: {iam:PermissionsBoundary: !Ref PermissionsBoundaryArn}}
+              # Rollback deletes carry no boundary condition: a role whose create was cancelled has no boundary to match.
+              - Sid: RoleLifecycle
+                Effect: Allow
+                Action: [iam:GetRole, iam:GetRolePolicy, iam:ListAttachedRolePolicies, iam:ListRolePolicies, iam:UpdateRole, iam:UpdateRoleDescription, iam:DeleteRole, iam:DeleteRolePolicy, iam:DetachRolePolicy, iam:TagRole, iam:UntagRole, iam:UpdateAssumeRolePolicy]
+                Resource: !Sub "arn:${AWS::Partition}:iam::${AWS::AccountId}:role/${ResourcePrefix}-*"
+              - Sid: PassOwnRoles
+                Effect: Allow
+                Action: iam:PassRole
+                Resource: !Sub "arn:${AWS::Partition}:iam::${AWS::AccountId}:role/${ResourcePrefix}-*"
+                Condition: {StringEquals: {iam:PassedToService: [bedrock.amazonaws.com, bedrock-agentcore.amazonaws.com, lambda.amazonaws.com]}}
+              # Use-case tool functions (Gateway Lambda targets): own name prefix only; reads are the CloudFormation handler reads.
+              - Sid: OwnFunctions
+                Effect: Allow
+                Action:
+                  - lambda:CreateFunction
+                  - lambda:UpdateFunctionCode
+                  - lambda:UpdateFunctionConfiguration
+                  - lambda:DeleteFunction
+                  - lambda:GetFunction
+                  - lambda:GetFunctionCodeSigningConfig
+                  - lambda:GetFunctionRecursionConfig
+                  - lambda:GetRuntimeManagementConfig
+                  - lambda:GetFunctionScalingConfig
+                  - lambda:PutFunctionConcurrency
+                  - lambda:DeleteFunctionConcurrency
+                  - lambda:PutFunctionRecursionConfig
+                  - lambda:PutFunctionScalingConfig
+                  - lambda:PutRuntimeManagementConfig
+                  - lambda:PublishVersion
+                  - lambda:AddPermission
+                  - lambda:RemovePermission
+                  - lambda:GetPolicy
+                  - lambda:TagResource
+                  - lambda:UntagResource
+                  - lambda:ListTags
+                Resource: !Sub "arn:${AWS::Partition}:lambda:${AWS::Region}:${AWS::AccountId}:function:${ResourcePrefix}-*"
+              # The use case's one key: used for the stage's encrypted resources, never created or administered here.
+              # Exactly the kms-access-matrix row (use-case-key.UseCaseKey, consumes), derived from resource-requirements.
+              - Sid: UseCaseKey
+                Effect: Allow
+                Action: [kms:CreateGrant, kms:Decrypt, kms:DescribeKey, kms:GenerateDataKey, kms:GenerateDataKeyWithoutPlaintext, kms:ReEncryptFrom, kms:ReEncryptTo, kms:RetireGrant]
+                Resource: !Ref UseCaseKeyArn
+              - Sid: UseCaseResources
+                Effect: Allow
+                Action:
+                  - bedrock-agentcore:CreateAgentRuntime
+                  - bedrock-agentcore:CreateAgentRuntimeEndpoint
+                  - bedrock-agentcore:UpdateAgentRuntimeEndpoint
+                  - bedrock-agentcore:DeleteAgentRuntimeEndpoint
+                  - bedrock-agentcore:GetAgentRuntimeEndpoint
+                  - bedrock-agentcore:UpdateMemoryRecordExpirySpecification
+                  - bedrock-agentcore:SynchronizeGatewayTargets
+                  - bedrock-agentcore:ListTagsForResource
+                  - bedrock-agentcore:UpdateAgentRuntime
+                  - bedrock-agentcore:DeleteAgentRuntime
+                  - bedrock-agentcore:GetAgentRuntime
+                  - bedrock-agentcore:CreateMemory
+                  - bedrock-agentcore:UpdateMemory
+                  - bedrock-agentcore:DeleteMemory
+                  - bedrock-agentcore:GetMemory
+                  - bedrock-agentcore:CreateGatewayTarget
+                  - bedrock-agentcore:UpdateGatewayTarget
+                  - bedrock-agentcore:DeleteGatewayTarget
+                  - bedrock-agentcore:GetGatewayTarget
+                  - bedrock-agentcore:CreateGatewayRule
+                  - bedrock-agentcore:UpdateGatewayRule
+                  - bedrock-agentcore:DeleteGatewayRule
+                  - bedrock-agentcore:GetGatewayRule
+                  - bedrock-agentcore:TagResource
+                  - bedrock-agentcore:UntagResource
+                  - bedrock-agentcore:CreateWorkloadIdentity
+                  - bedrock-agentcore:DeleteWorkloadIdentity
+                  - bedrock:CreateKnowledgeBase
+                  - bedrock:UpdateKnowledgeBase
+                  - bedrock:DeleteKnowledgeBase
+                  - bedrock:GetKnowledgeBase
+                  - bedrock:CreateDataSource
+                  - bedrock:UpdateDataSource
+                  - bedrock:DeleteDataSource
+                  - bedrock:GetDataSource
+                  - bedrock:CreateGuardrail
+                  - bedrock:CreateGuardrailVersion
+                  - bedrock:UpdateGuardrail
+                  - bedrock:DeleteGuardrail
+                  - bedrock:GetGuardrail
+                  - bedrock:TagResource
+                  - bedrock:UntagResource
+                  - bedrock:ListTagsForResource
+                  - bedrock:ListDataSources
+                  # Gateway inference targets: the target handler reads the model catalog (registry, read-only).
+                  - bedrock:ListFoundationModels
+                  - bedrock:ListInferenceProfiles
+                  - bedrock:ListCustomModelDeployments
+                  - bedrock:ListImportedModels
+                  - bedrock:ListMarketplaceModelEndpoints
+                  - bedrock:ListPromptRouters
+                  - bedrock:ListProvisionedModelThroughputs
+                  - bedrock-mantle:GetModel
+                  - bedrock-mantle:ListModels
+                  - s3vectors:CreateVectorBucket
+                  - s3vectors:DeleteVectorBucket
+                  - s3vectors:GetVectorBucket
+                  - s3vectors:CreateIndex
+                  - s3vectors:DeleteIndex
+                  - s3vectors:GetIndex
+                  - s3vectors:TagResource
+                  - s3vectors:UntagResource
+                  - s3vectors:ListTagsForResource
+                Resource: "*"
+              # The e2e observability mandate: the kit's log groups (the Runtime's vended APPLICATION_LOGS, its Lambda
+              # tools'), their vended delivery sources, destinations and deliveries (AWS::Logs::* registry handlers).
+              - Sid: ObservabilityResources
+                Effect: Allow
+                Action:
+                  - logs:CreateLogGroup
+                  - logs:DeleteLogGroup
+                  - logs:PutRetentionPolicy
+                  - logs:DeleteRetentionPolicy
+                  - logs:PutDataProtectionPolicy
+                  - logs:GetDataProtectionPolicy
+                  - logs:DeleteDataProtectionPolicy
+                  - logs:AssociateKmsKey
+                  - logs:DisassociateKmsKey
+                  - logs:PutLogGroupDeletionProtection
+                  - logs:PutBearerTokenAuthentication
+                  - logs:PutDeliverySource
+                  - logs:GetDeliverySource
+                  - logs:DeleteDeliverySource
+                  - logs:PutDeliveryDestination
+                  - logs:GetDeliveryDestination
+                  - logs:DeleteDeliveryDestination
+                  - logs:PutDeliveryDestinationPolicy
+                  - logs:GetDeliveryDestinationPolicy
+                  - logs:DeleteDeliveryDestinationPolicy
+                  - logs:CreateDelivery
+                  - logs:GetDelivery
+                  - logs:DeleteDelivery
+                  - logs:UpdateDeliveryConfiguration
+                  - logs:TagResource
+                  - logs:UntagResource
+                  - logs:ListTagsForResource
+                Resource:
+                  - !Sub "arn:${AWS::Partition}:logs:${AWS::Region}:${AWS::AccountId}:log-group:/aws/vendedlogs/bedrock-agentcore/runtime/APPLICATION_LOGS/${ResourcePrefix}_*"
+                  - !Sub "arn:${AWS::Partition}:logs:${AWS::Region}:${AWS::AccountId}:log-group:/aigp/use-case/${ResourcePrefix}/*"
+                  - !Sub "arn:${AWS::Partition}:logs:${AWS::Region}:${AWS::AccountId}:delivery-source:${ResourcePrefix}-*"
+                  - !Sub "arn:${AWS::Partition}:logs:${AWS::Region}:${AWS::AccountId}:delivery-destination:${ResourcePrefix}-*"
+                  - !Sub "arn:${AWS::Partition}:logs:${AWS::Region}:${AWS::AccountId}:delivery:*"
+              # The Runtime's and Memory's vended delivery sources: CloudWatch Logs authorizes PutDeliverySource as
+              # the source service's action on the resource ARN (np hook-up use-case-probe-dev-24 was denied it; the
+              # service reference lists this action for memory and payment-manager only).
+              - Sid: RuntimeVendedLogDelivery
+                Effect: Allow
+                Action: bedrock-agentcore:AllowVendedLogDeliveryForResource
+                Resource:
+                  - !Sub "arn:${AWS::Partition}:bedrock-agentcore:${AWS::Region}:${AWS::AccountId}:runtime/${ResourcePrefix}_*"
+                  - !Sub "arn:${AWS::Partition}:bedrock-agentcore:${AWS::Region}:${AWS::AccountId}:memory/${ResourcePrefix}_*"
+              # Account-level reads and the vended-delivery log-group resource policy (no resource-level scope).
+              - Sid: ObservabilityAccount
+                Effect: Allow
+                Action:
+                  - logs:DescribeLogGroups
+                  - logs:DescribeIndexPolicies
+                  # No resource type in the service reference: these match only Resource "*" (np 15 Nov, #526).
+                  - logs:PutIndexPolicy
+                  - logs:DeleteIndexPolicy
+                  - logs:DescribeDeliveries
+                  - logs:DescribeResourcePolicies
+                  - logs:PutResourcePolicy
+                  - logs:DeleteResourcePolicy
+                  - logs:CreateLogDelivery
+                  - logs:DeleteLogDelivery
+                Resource: "*"
+              # CreateDelivery to the XRAY trace destination: CloudWatch Logs calls these as the caller (CloudTrail
+              # 2026-11-06T08:19:14Z, invokedBy logs.amazonaws.com); no resource type in the service reference.
+              - Sid: TraceDeliveryXRay
+                Effect: Allow
+                Action:
+                  - xray:GetTraceSegmentDestination
+                  - xray:ListResourcePolicies
+                  - xray:PutResourcePolicy
+                Resource: "*"
+              - Sid: ParameterReads
+                Effect: Allow
+                Action: ssm:GetParameters
+                Resource: !Sub "arn:${AWS::Partition}:ssm:${AWS::Region}:${AWS::AccountId}:parameter/aigp/*"
+      Tags:
+        - {Key: aigp:system, Value: aigp}
+        - {Key: aigp:component, Value: deploy-role}
+        - {Key: aigp:use-case-ref, Value: !Ref UseCaseRef}
+        - {Key: aigp:project, Value: AIGP}
+        - {Key: aigp:owner, Value: AIGP}
+        - {Key: aigp:managed-by, Value: cloudformation}
+        - {Key: aigp:capability, Value: use-case}
+        - {Key: aigp:environment, Value: !Ref AigpEnvironment}
+        - {Key: aigp:stage, Value: !Ref AigpStage}
+Outputs:
+  RuntimeArn: {Value: !GetAtt Runtime.AgentRuntimeArn}
+  RuntimeLogGroupName: {Value: !Ref RuntimeLogGroup}
+  MemoryId: {Value: !GetAtt Memory.MemoryId}
+  KnowledgeBaseId: {Value: !Ref KnowledgeBase}
+  KnowledgeBaseSourceId: {Value: !GetAtt KnowledgeBaseSource.DataSourceId}
+  VectorIndexArn: {Value: !GetAtt VectorIndex.IndexArn}
+  GuardrailId: {Value: !GetAtt Guardrail.GuardrailId}
+  GuardrailVersion: {Value: !GetAtt GuardrailVersion.Version}
+  UseCaseKeyArn: {Value: !Ref UseCaseKeyArn}
+  RuntimeRoleArn: {Value: !GetAtt RuntimeRole.Arn}
+  CloudFormationServiceRoleArn: {Value: !GetAtt CloudFormationServiceRole.Arn}
+  PrimaryModelTargetId: {Value: !GetAtt PrimaryModelTarget.TargetId}
+  SecondaryModelTargetId: {Value: !GetAtt SecondaryModelTarget.TargetId}
+  ModelFallbackRuleId: {Value: !GetAtt ModelFallbackRule.RuleId}

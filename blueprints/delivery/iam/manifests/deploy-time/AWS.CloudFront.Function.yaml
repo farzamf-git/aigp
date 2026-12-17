@@ -1,0 +1,12 @@
+# AWS::CloudFront::Function: deploy-time permissions (registry handlers + overlay), IAM module (README.md).
+type: AWS::CloudFront::Function
+doc: https://docs.aws.amazon.com/AWSCloudFormation/latest/TemplateReference/aws-resource-cloudfront-function.html
+registry: {schema_sha256: 348d37e8a45ca6ce554abfcf85c4a83d7dc1b4c9628feb8b388ba7d1e0c6cd9c, time_created: '2021-04-22T23:12:23.127000+00:00',
+  fetched: '2026-11-11'}
+deploy:
+  create: ['cloudfront:CreateFunction', 'cloudfront:DescribeFunction', 'cloudfront:PublishFunction', 'cloudfront:TagResource']
+  read: ['cloudfront:DescribeFunction', 'cloudfront:GetFunction', 'cloudfront:ListTagsForResource']
+  update: ['cloudfront:DescribeFunction', 'cloudfront:PublishFunction', 'cloudfront:TagResource', 'cloudfront:UntagResource',
+    'cloudfront:UpdateFunction']
+  delete: ['cloudfront:DeleteFunction', 'cloudfront:DescribeFunction']
+  list: ['cloudfront:ListFunctions']

@@ -1,0 +1,24 @@
+# Hook-up test call (EXE-1): one bounded Lambda role that only reads the configured stage stacks.
+let roles = Resources.*[ Type == 'AWS::IAM::Role' ]
+
+rule the_test_call_role_is_bounded_and_read_only {
+    %roles !empty
+    %roles[*] {
+        Properties.PermissionsBoundary.Ref == 'PermissionsBoundaryArn'
+        Properties.AssumeRolePolicyDocument.Statement[*].Principal.Service == 'lambda.amazonaws.com'
+        Properties.AssumeRolePolicyDocument.Statement[*].Condition.StringEquals."aws:SourceAccount".Ref == 'AWS::AccountId'
+        Properties.Policies[*].PolicyDocument.Statement[*].Action[*] in ['cloudformation:DescribeStacks', 'logs:CreateLogStream', 'logs:PutLogEvents', 'xray:PutTraceSegments', 'xray:PutTelemetryRecords', 'dynamodb:Query', 'kms:Decrypt']
+    }
+}
+
+# T1.4: the flow names the live alias on the published version, so a code change moves only the alias.
+rule the_flow_gets_the_live_alias {
+    Resources.TestCallVersion.Type == 'AWS::Lambda::Version'
+    Resources.TestCallAlias.Type == 'AWS::Lambda::Alias'
+    Resources.TestCallAlias.Properties.Name == 'live'
+    Resources.TestCallAlias.Properties.FunctionVersion.'Fn::GetAtt' == 'TestCallVersion.Version'
+    Outputs.TestCallFunctionArn.Value.Ref == 'TestCallAlias'
+    Resources.TestCallVersion.DeletionPolicy == 'Retain'
+    Resources.TestCallVersion.UpdateReplacePolicy == 'Retain'
+    Resources.TestCallFunction.Properties.TracingConfig.Mode == 'Active'
+}

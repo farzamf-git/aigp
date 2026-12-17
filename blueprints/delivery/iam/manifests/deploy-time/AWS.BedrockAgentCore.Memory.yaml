@@ -1,0 +1,13 @@
+# AWS::BedrockAgentCore::Memory: deploy-time permissions (registry handlers + overlay), IAM module (README.md).
+type: AWS::BedrockAgentCore::Memory
+doc: https://docs.aws.amazon.com/AWSCloudFormation/latest/TemplateReference/aws-resource-bedrockagentcore-memory.html
+registry: {schema_sha256: ef0f41d87bf8d16f959f8626019a64d74c2b53d5689642f7f92d15cf2afbef10, time_created: '2025-10-09T00:58:36.899000+00:00',
+  fetched: '2026-11-11'}
+deploy:
+  create: ['bedrock-agentcore:CreateMemory', 'bedrock-agentcore:GetMemory', 'bedrock-agentcore:TagResource', 'bedrock-agentcore:UpdateMemoryRecordExpirySpecification',
+    'iam:PassRole']
+  read: ['bedrock-agentcore:GetMemory', 'bedrock-agentcore:ListTagsForResource']
+  update: ['bedrock-agentcore:GetMemory', 'bedrock-agentcore:ListTagsForResource', 'bedrock-agentcore:TagResource', 'bedrock-agentcore:UntagResource',
+    'bedrock-agentcore:UpdateMemory', 'bedrock-agentcore:UpdateMemoryRecordExpirySpecification', 'iam:PassRole']
+  delete: ['bedrock-agentcore:DeleteMemory', 'bedrock-agentcore:GetMemory']
+  list: ['bedrock-agentcore:ListMemories']

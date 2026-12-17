@@ -1,0 +1,64 @@
+# Reviewed exceptions to the resource-type gate (tests/unit/test_iam_resource_types.py): a granted action must name an
+# ARN of every resource type the Service Authorization Reference marks required for it (iam-catalog/
+# service-reference.json). A stale row fails the gate (ratchet).
+# one_of: actions whose required types are alternatives, not all authorized on one call: one named type is enough.
+one_of:
+  - action: bedrock:InvokeModel
+    doc: https://docs.aws.amazon.com/bedrock/latest/userguide/inference-prereq.html
+    reason: One call invokes one model, profile, router or deployment (an inference profile call also checks its
+      destination models, which the grants name); the other required types are other things one can invoke.
+  - action: bedrock:InvokeModelWithResponseStream
+    doc: https://docs.aws.amazon.com/bedrock/latest/userguide/inference-prereq.html
+    reason: As bedrock:InvokeModel.
+  - action: bedrock:ListTagsForResource
+    doc: https://docs.aws.amazon.com/bedrock/latest/APIReference/API_ListTagsForResource.html
+    reason: One call lists the tags of the one resource it names; each required type is a resource that can be named.
+  - action: states:DescribeExecution
+    doc: https://docs.aws.amazon.com/step-functions/latest/apireference/API_DescribeExecution.html
+    reason: One call describes a Standard execution or an Express one; HookupFlow is a Standard state machine.
+  - action: bedrock:GetInferenceProfile
+    doc: https://docs.aws.amazon.com/bedrock/latest/APIReference/API_GetInferenceProfile.html
+    reason: One call reads the one profile it names; the provisioning service role reads only the binding's
+      application profiles (T8.13), never a system profile.
+exceptions:
+  - template: provisioning-flow
+    role: ProvisioningServiceRole
+    action: bedrock-agentcore:CreateTokenVault
+    resource_type: unknown-action
+    reason: Not an IAM action (absent from the service reference); the OAuth2CredentialProvider create handler lists
+      it, as for np-live-check-role IdentityServiceRole (T8.13).
+  - template: provisioning-flow
+    role: ProvisioningServiceRole
+    action: kms:ListAliases
+    resource_type: resourceless
+    reason: The DynamoDB::Table handlers list it (console.ConsoleKey matrix row ClientStateTableKey, consumes); on the
+      key ARN it allows nothing. The binding's tables name the Console key by ARN, so no alias is resolved; pending live
+      check (scratch use case create, T8.13).
+  - template: console
+    role: ControlBundleOutboxRole
+    action: dynamodb:ListStreams
+    resource_type: resourceless
+    reason: No resource type in the service reference, so the stream-ARN scope never matches; the outbox's event
+      source mapping works without it (live since 12 Nov). Drop it or grant it on "*" in the next Console change.
+  - template: np-live-check-role
+    role: IdentityServiceRole
+    action: bedrock-agentcore:CreateTokenVault
+    resource_type: unknown-action
+    reason: Not an IAM action (absent from the service reference); the OAuth2CredentialProvider create handler lists
+      it, see blueprints/delivery/iam/manifests/deploy-time/action-names.yaml.
+  - template: np-live-check-role
+    role: LiveCheckRole
+    action: access-analyzer:ListFindingsV2
+    resource_type: unknown-action
+    reason: Absent from the service reference slice (refreshed 2026-11-15) and from cfn-lint 1.59; the live_runner call
+      site uses it (iam-catalog/live-check-actions.yaml call_sites; W3037 suppressed on aigp-live-check-work-a).
+# boundary_by_design: run-time grants the np boundary denies on purpose. The live preflight (tools/deploy_preflight.py
+# runtime_role_failures) lists them in facts["runtime_skipped"] instead of failing; a row whose role does not grant
+# the action in a template fails tests/unit/test_iam_resource_types.py.
+boundary_by_design:
+  - role: ConsoleApiRole
+    action: cognito-idp:AdminRemoveUserFromGroup
+    reason: The np shared pool is add-only (aigp-np-boundary); the grant serves the built-in-pool edition.
+  - role: ConsoleApiRole
+    action: cognito-idp:DeleteGroup
+    reason: The np shared pool is add-only (aigp-np-boundary DenySharedPoolWrites); the grant serves the built-in-pool edition.

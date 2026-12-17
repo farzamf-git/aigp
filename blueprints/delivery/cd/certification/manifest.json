@@ -1,0 +1,196 @@
+{
+  "schema_version": "1",
+  "capability": "cd",
+  "owner": "aigp-agentic-harness-delivery",
+  "catalog_ref": "cd",
+  "fingerprint_paths": [
+    "blueprints/delivery/cd/**",
+    "sdk/delivery/src/agentic_harness_delivery/cd/**"
+  ],
+  "probes": [
+    {
+      "probe_id": "cd.contracts",
+      "title": "CD promotion, deployable, gate, and rollback contracts",
+      "owner": "aigp-agentic-harness-delivery",
+      "phase": "contracts",
+      "runner_kind": "adapter",
+      "runner_ref": "blueprints.delivery.cd.certification.adapters:contracts"
+    },
+    {
+      "probe_id": "cd.architecture",
+      "title": "CD ownership and dependency-direction architecture",
+      "owner": "aigp-agentic-harness-delivery",
+      "phase": "architecture",
+      "dependencies": [
+        "cd.contracts"
+      ],
+      "runner_kind": "adapter",
+      "runner_ref": "blueprints.delivery.cd.certification.adapters:architecture"
+    },
+    {
+      "probe_id": "cd.local",
+      "title": "CD promotion policy, state machine, and rollback behavior",
+      "owner": "aigp-agentic-harness-delivery",
+      "phase": "local",
+      "dependencies": [
+        "cd.architecture"
+      ],
+      "runner_kind": "adapter",
+      "runner_ref": "blueprints.delivery.cd.certification.adapters:local"
+    },
+    {
+      "probe_id": "cd.artifact-binding",
+      "title": "CD enforces exact certification and CI-approved deployable binding",
+      "owner": "aigp-agentic-harness-delivery",
+      "phase": "local",
+      "dependencies": [
+        "cd.architecture"
+      ],
+      "runner_kind": "adapter",
+      "runner_ref": "blueprints.delivery.cd.certification.adapters:artifact_binding"
+    },
+    {
+      "probe_id": "cd.ci.edge",
+      "title": "CD consumes signed CI release and certification evidence",
+      "owner": "aigp-agentic-harness-delivery",
+      "phase": "local",
+      "dependencies": [
+        "cd.artifact-binding"
+      ],
+      "runner_kind": "adapter",
+      "runner_ref": "blueprints.delivery.cd.certification.adapters:integration_ci"
+    },
+    {
+      "probe_id": "cd.deployment.edge",
+      "title": "CD delegates provider lifecycle to Deployment",
+      "owner": "aigp-agentic-harness-delivery",
+      "phase": "local",
+      "dependencies": [
+        "cd.architecture"
+      ],
+      "runner_kind": "adapter",
+      "runner_ref": "blueprints.delivery.cd.certification.adapters:integration_deployment"
+    },
+    {
+      "probe_id": "cd.evaluation.edge",
+      "title": "CD consumes deployment Evaluation gates",
+      "owner": "aigp-agentic-harness-delivery",
+      "phase": "local",
+      "dependencies": [
+        "cd.architecture"
+      ],
+      "runner_kind": "adapter",
+      "runner_ref": "blueprints.delivery.cd.certification.adapters:integration_evaluation"
+    },
+    {
+      "probe_id": "cd.health.edge",
+      "title": "CD consumes Health readiness and observation gates",
+      "owner": "aigp-agentic-harness-delivery",
+      "phase": "local",
+      "dependencies": [
+        "cd.architecture"
+      ],
+      "runner_kind": "adapter",
+      "runner_ref": "blueprints.delivery.cd.certification.adapters:integration_health"
+    },
+    {
+      "probe_id": "cd.identity.edge",
+      "title": "CD consumes trusted promotion identity",
+      "owner": "aigp-agentic-harness-delivery",
+      "phase": "local",
+      "dependencies": [
+        "cd.architecture"
+      ],
+      "runner_kind": "adapter",
+      "runner_ref": "blueprints.delivery.cd.certification.adapters:integration_identity"
+    },
+    {
+      "probe_id": "cd.observability.edge",
+      "title": "CD emits privacy-safe promotion evidence",
+      "owner": "aigp-agentic-harness-delivery",
+      "phase": "local",
+      "dependencies": [
+        "cd.architecture"
+      ],
+      "runner_kind": "adapter",
+      "runner_ref": "blueprints.delivery.cd.certification.adapters:integration_observability"
+    },
+    {
+      "probe_id": "cd.policies.edge",
+      "title": "CD consumes governed promotion authorization",
+      "owner": "aigp-agentic-harness-delivery",
+      "phase": "local",
+      "dependencies": [
+        "cd.local"
+      ],
+      "runner_kind": "adapter",
+      "runner_ref": "blueprints.delivery.cd.certification.adapters:integration_policies"
+    }
+  ],
+  "integration_edges": [
+    {
+      "edge_id": "cd.ci.signed-release",
+      "provider": "ci",
+      "consumer": "cd",
+      "contract": "agentic.ci.signed-release@v1",
+      "probe_id": "cd.ci.edge",
+      "required": true
+    },
+    {
+      "edge_id": "cd.deployment.lifecycle",
+      "provider": "deployment",
+      "consumer": "cd",
+      "contract": "agentic.deployment.candidate-lifecycle@v1",
+      "probe_id": "cd.deployment.edge",
+      "required": true
+    },
+    {
+      "edge_id": "cd.evaluation.promotion-gate",
+      "provider": "evaluation",
+      "consumer": "cd",
+      "contract": "agentic.evaluation.promotion-gate@v1",
+      "probe_id": "cd.evaluation.edge",
+      "required": true
+    },
+    {
+      "edge_id": "cd.health.observation",
+      "provider": "health",
+      "consumer": "cd",
+      "contract": "agentic.health.promotion-observation@v1",
+      "probe_id": "cd.health.edge",
+      "required": true
+    },
+    {
+      "edge_id": "cd.identity.promotion",
+      "provider": "identity",
+      "consumer": "cd",
+      "contract": "agentic.identity.promotion-context@v1",
+      "probe_id": "cd.identity.edge",
+      "required": true
+    },
+    {
+      "edge_id": "cd.observability.promotion-evidence",
+      "provider": "observability",
+      "consumer": "cd",
+      "contract": "agentic.observability.promotion-evidence@v1",
+      "probe_id": "cd.observability.edge",
+      "required": true
+    },
+    {
+      "edge_id": "cd.policies.authorization",
+      "provider": "policies",
+      "consumer": "cd",
+      "contract": "agentic.policies.promotion-authorization@v1",
+      "probe_id": "cd.policies.edge",
+      "required": true
+    }
+  ],
+  "provider_live_requirements": [
+    {
+      "requirement_id": "provider-live.cd",
+      "evidence_contract": "agentic.testing.provider-live-evidence@v1",
+      "description": "The adopting workload must prove cd behavior against its selected live provider through content-bound certification evidence.",
+      "required": true
+    }
+  ]
+}

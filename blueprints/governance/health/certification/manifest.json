@@ -1,0 +1,161 @@
+{
+  "schema_version": "1",
+  "capability": "health",
+  "owner": "aigp-agentic-harness",
+  "catalog_ref": "health",
+  "fingerprint_paths": [
+    "blueprints/governance/health/**",
+    "sdk/runtime/src/agentic_harness/governance/health/**",
+    "tests/unit/agentic_health/**/*.py"
+  ],
+  "probes": [
+    {
+      "probe_id": "health.local",
+      "title": "Health deterministic local behavior",
+      "owner": "aigp-agentic-harness",
+      "phase": "local",
+      "runner_kind": "adapter",
+      "runner_ref": "blueprints.governance.health.certification.adapters:local"
+    },
+    {
+      "probe_id": "health.architecture",
+      "title": "Health ownership and import boundaries",
+      "owner": "aigp-agentic-harness",
+      "phase": "architecture",
+      "dependencies": [
+        "health.local"
+      ],
+      "runner_kind": "adapter",
+      "runner_ref": "blueprints.governance.health.certification.adapters:architecture"
+    },
+    {
+      "probe_id": "health.contracts",
+      "title": "Health public contract compatibility",
+      "owner": "aigp-agentic-harness",
+      "phase": "contracts",
+      "dependencies": [
+        "health.architecture"
+      ],
+      "runner_kind": "adapter",
+      "runner_ref": "blueprints.governance.health.certification.adapters:contracts"
+    },
+    {
+      "probe_id": "health.integration.config",
+      "title": "Health consumes reusable configuration contracts",
+      "owner": "aigp-agentic-harness",
+      "phase": "integration",
+      "dependencies": [
+        "health.contracts"
+      ],
+      "runner_kind": "adapter",
+      "runner_ref": "blueprints.governance.health.certification.adapters:integration_config"
+    },
+    {
+      "probe_id": "health.integration.contracts",
+      "title": "Health consumes immutable references and evidence ports",
+      "owner": "aigp-agentic-harness",
+      "phase": "integration",
+      "dependencies": [
+        "health.contracts"
+      ],
+      "runner_kind": "adapter",
+      "runner_ref": "blueprints.governance.health.certification.adapters:integration_contracts"
+    },
+    {
+      "probe_id": "health.integration.observability",
+      "title": "Health emits bounded events and metrics",
+      "owner": "aigp-agentic-harness",
+      "phase": "integration",
+      "dependencies": [
+        "health.contracts"
+      ],
+      "runner_kind": "adapter",
+      "runner_ref": "blueprints.governance.health.certification.adapters:integration_observability"
+    },
+    {
+      "probe_id": "health.integration.registry",
+      "title": "Health consumes stable component inventory",
+      "owner": "aigp-agentic-harness",
+      "phase": "integration",
+      "dependencies": [
+        "health.contracts"
+      ],
+      "runner_kind": "adapter",
+      "runner_ref": "blueprints.governance.health.certification.adapters:integration_registry"
+    },
+    {
+      "probe_id": "health.integration.durable",
+      "title": "Health consumes durable worker and backlog facts",
+      "owner": "aigp-agentic-harness",
+      "phase": "integration",
+      "dependencies": [
+        "health.contracts"
+      ],
+      "runner_kind": "adapter",
+      "runner_ref": "blueprints.governance.health.certification.adapters:integration_durable"
+    },
+    {
+      "probe_id": "health.integration.finops",
+      "title": "Health consumes advisory budget pressure",
+      "owner": "aigp-agentic-harness",
+      "phase": "integration",
+      "dependencies": [
+        "health.contracts"
+      ],
+      "runner_kind": "adapter",
+      "runner_ref": "blueprints.governance.health.certification.adapters:integration_finops"
+    }
+  ],
+  "integration_edges": [
+    {
+      "edge_id": "health.config.settings",
+      "provider": "config",
+      "consumer": "health",
+      "contract": "agentic_config.ConfigModel",
+      "probe_id": "health.integration.config"
+    },
+    {
+      "edge_id": "health.contracts.references",
+      "provider": "contracts",
+      "consumer": "health",
+      "contract": "agentic_contracts.SafeReference",
+      "probe_id": "health.integration.contracts"
+    },
+    {
+      "edge_id": "health.observability.telemetry",
+      "provider": "observability",
+      "consumer": "health",
+      "contract": "agentic_health.HealthObservabilityHook",
+      "probe_id": "health.integration.observability"
+    },
+    {
+      "edge_id": "health.registry.inventory",
+      "provider": "registry",
+      "consumer": "health",
+      "contract": "agentic_registry.RegistryRecord",
+      "probe_id": "health.integration.registry"
+    },
+    {
+      "edge_id": "health.durable.signal",
+      "provider": "durable",
+      "consumer": "health",
+      "contract": "agentic_health.durable_signal",
+      "probe_id": "health.integration.durable"
+    },
+    {
+      "edge_id": "health.finops.advisory",
+      "provider": "finops",
+      "consumer": "health",
+      "contract": "agentic_health.finops_advisory_signal",
+      "probe_id": "health.integration.finops"
+    }
+  ],
+  "provider_live_requirements": [
+    {
+      "requirement_id": "provider-live.health",
+      "evidence_contract": "agentic.testing.provider-live-evidence@v1",
+      "description": "The adopting workload must prove health behavior against its selected live provider through content-bound certification evidence.",
+      "required": true
+    }
+  ]
+}

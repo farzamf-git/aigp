@@ -1,0 +1,4 @@
+# AWS::Serverless::HttpApi: a SAM transform type (console.yaml ConsoleHttpApi with a JWT authorizer).
+type: AWS::Serverless::HttpApi
+transform: AWS::Serverless-2016-10-31
+expands_to: ['AWS::ApiGatewayV2::Api', 'AWS::ApiGatewayV2::Stage', 'AWS::ApiGatewayV2::Authorizer']

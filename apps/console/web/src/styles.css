@@ -1,0 +1,23 @@
+:root { font-family: "Open Sans", system-ui, sans-serif; font-synthesis: none; text-rendering: optimizeLegibility; }
+body { margin: 0; min-width: 320px; background: #f2f3f3; color: #161d26; }
+* { box-sizing: border-box; }
+.console-content, .console-content > div { min-width: 0; max-width: 100%; }
+.scope-bar { display: grid; grid-template-columns: auto minmax(0, 360px); align-items: center; gap: 16px; padding-bottom: 18px; border-bottom: 1px solid #d5dbdb; }
+.adoption-path { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 220px), 1fr)); gap: 24px; padding: 12px 0; }
+.adoption-path a { display: grid; grid-template-columns: 40px minmax(0, 1fr); gap: 6px 16px; text-decoration: none; color: #161d26; border-left: 3px solid #0972d3; padding: 8px 16px; }
+.adoption-path b { grid-row: 1 / 3; font-size: 30px; color: #0972d3; line-height: 1.2; }
+.adoption-path strong { font-size: 20px; }
+.adoption-path span { line-height: 1.65; color: #5f6b7a; }
+.adoption-path a:hover strong { text-decoration: underline; }
+.reference { display: inline-block; overflow-wrap: anywhere; word-break: break-word; font-size: 12px; line-height: 1.7; max-width: 100%; color: inherit; }
+pre { overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; font-size: 12px; line-height: 1.7; margin: 0; }
+.event-timeline { list-style: none; padding: 0; margin: 0; }
+.event-timeline li { display: grid; grid-template-columns: 95px 1fr; gap: 14px; padding: 12px 0; border-bottom: 1px solid #e9ebed; }
+.event-timeline time { color: #5f6b7a; font-size: 12px; }
+.event-timeline code { display: block; }
+.topology { height: 320px; background: #fafbfc; }
+.react-flow__controls-button { width: 44px; height: 44px; }
+.sign-in-page { width: min(640px, calc(100% - 32px)); margin: 12vh auto; }
+.sign-in-brand { font-size: 32px; font-weight: 700; margin-bottom: 32px; color: #0972d3; }
+@media (max-width: 700px) { .adoption-path { grid-template-columns: 1fr; gap: 14px; } .scope-bar { grid-template-columns: 1fr; gap: 8px; } .event-timeline li { grid-template-columns: 1fr; gap: 4px; } textarea { font-size: 16px !important; } }
+@media (prefers-reduced-motion: reduce) { .adoption-path a { transition: none; } .react-flow__edge-path { animation: none; } }

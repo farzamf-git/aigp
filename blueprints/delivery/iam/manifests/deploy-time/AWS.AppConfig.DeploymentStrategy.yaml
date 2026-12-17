@@ -1,0 +1,11 @@
+# AWS::AppConfig::DeploymentStrategy: deploy-time permissions (registry handlers + overlay), IAM module (README.md).
+type: AWS::AppConfig::DeploymentStrategy
+doc: https://docs.aws.amazon.com/AWSCloudFormation/latest/TemplateReference/aws-resource-appconfig-deploymentstrategy.html
+registry: {schema_sha256: 40e5e783ec5c982e3330f6d87ed18abe28d224e1815f1b458a3bbd70f6268741, time_created: '2024-09-03T17:51:32.476000+00:00',
+  fetched: '2026-11-11'}
+deploy:
+  create: ['appconfig:CreateDeploymentStrategy', 'appconfig:TagResource']
+  read: ['appconfig:GetDeploymentStrategy', 'appconfig:ListTagsForResource']
+  update: ['appconfig:TagResource', 'appconfig:UntagResource', 'appconfig:UpdateDeploymentStrategy']
+  delete: ['appconfig:DeleteDeploymentStrategy']
+  list: ['appconfig:ListDeploymentStrategies']

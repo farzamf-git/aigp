@@ -1,0 +1,38 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "AWS Agent Registry record (GetRegistryRecord): AIGP's CreateRegistryRecord parameters plus the service's fields",
+  "description": "Producer: descriptors.aws_create_record_params (AIGP); the service adds recordId and status. Consumer: hookup_flow._registry_refusal (the Execution gate).",
+  "type": "object",
+  "required": ["registryId", "name", "recordType", "descriptors", "recordVersion", "customMetadata", "recordId", "status"],
+  "additionalProperties": false,
+  "properties": {
+    "registryId": {"type": "string"},
+    "recordId": {"type": "string"},
+    "name": {"type": "string"},
+    "recordType": {"enum": ["AGENT", "MCP", "SKILL", "CUSTOM"]},
+    "descriptors": {"type": "object"},
+    "recordVersion": {"type": "string"},
+    "displayName": {"type": "string"},
+    "description": {"type": "string", "maxLength": 4096},
+    "tags": {"type": "object", "additionalProperties": {"type": "string"}},
+    "provenance": {"type": "array"},
+    "status": {"enum": ["DRAFT", "PENDING_APPROVAL", "APPROVED", "REJECTED", "DEPRECATED", "CREATING"]},
+    "customMetadata": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["owner", "owner_contact", "use_case", "risk_tier", "data_classification", "keywords",
+                   "artifact_digest", "source_revision", "publisher"],
+      "properties": {
+        "owner": {"type": "string", "maxLength": 128},
+        "owner_contact": {"type": "string", "maxLength": 128},
+        "use_case": {"type": "string", "maxLength": 128},
+        "risk_tier": {"enum": ["low", "medium", "high", "critical"]},
+        "data_classification": {"enum": ["public", "internal", "confidential", "restricted"]},
+        "keywords": {"type": "string", "maxLength": 128},
+        "artifact_digest": {"type": "string", "pattern": "^sha256:[0-9a-f]{64}$"},
+        "source_revision": {"type": "string", "maxLength": 128},
+        "publisher": {"type": "string", "maxLength": 128}
+      }
+    }
+  }
+}

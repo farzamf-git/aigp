@@ -1,0 +1,10 @@
+# AWS::Cognito::UserPoolDomain: deploy-time permissions (registry handlers + overlay), IAM module (README.md).
+type: AWS::Cognito::UserPoolDomain
+doc: https://docs.aws.amazon.com/AWSCloudFormation/latest/TemplateReference/aws-resource-cognito-userpooldomain.html
+registry: {schema_sha256: 88daccf501a2a74cf94727fdc39f135d0d5a22493e5d6bc68b2cbf5713d418b8, time_created: '2024-01-18T23:36:21.067000+00:00',
+  fetched: '2026-11-11'}
+deploy:
+  create: ['cloudfront:updateDistribution', 'cognito-idp:CreateUserPoolDomain', 'cognito-idp:DescribeUserPoolDomain']
+  read: ['cognito-idp:DescribeUserPoolDomain']
+  update: ['cloudfront:updateDistribution', 'cognito-idp:DescribeUserPoolDomain', 'cognito-idp:UpdateUserPoolDomain']
+  delete: ['cognito-idp:DeleteUserPoolDomain', 'cognito-idp:DescribeUserPoolDomain']

@@ -1,0 +1,11 @@
+# AWS::ApiGatewayV2::Authorizer: deploy-time permissions (registry handlers + overlay), IAM module (README.md).
+type: AWS::ApiGatewayV2::Authorizer
+doc: https://docs.aws.amazon.com/AWSCloudFormation/latest/TemplateReference/aws-resource-apigatewayv2-authorizer.html
+registry: {schema_sha256: 3108482fd07de8acb26c98fb01aab7a2e4432ca7bdd331de81adcbc09e4f8b2d, time_created: '2022-08-11T03:27:09.005000+00:00',
+  fetched: '2026-11-11'}
+deploy:
+  create: ['apigateway:POST', 'iam:PassRole']
+  read: ['apigateway:GET']
+  update: ['apigateway:GET', 'apigateway:PATCH', 'apigateway:PUT', 'iam:PassRole']
+  delete: ['apigateway:DELETE', 'apigateway:GET']
+  list: ['apigateway:GET']

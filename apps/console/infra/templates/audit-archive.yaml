@@ -1,0 +1,83 @@
+AWSTemplateFormatVersion: "2010-09-09"
+Description: >-
+  AIGP audit archive (plan CTL-6, gap 7): one new S3 bucket with Object Lock set at creation, never added
+  to an existing bucket. GOVERNANCE in np (COMPLIANCE retention cannot be shortened by anyone, so a wrong
+  value would lock the np bucket); COMPLIANCE only for a real production account. Retention is the bundle's
+  keys_storage.retention_days (1 day in np). SSE-S3, so the archive adds no KMS key (owner rule: keys to a
+  minimum). Nobody may bypass GOVERNANCE retention through this bucket's policy.
+Parameters:
+  ResourcePrefix:
+    Type: String
+    AllowedPattern: "^aigp-[a-z0-9]+(-[a-z0-9]+)*$"
+    Description: Stack-family prefix, for example aigp-np.
+  ObjectLockMode:
+    Type: String
+    Default: GOVERNANCE
+    AllowedValues: [GOVERNANCE, COMPLIANCE]
+  RetentionDays:
+    Type: Number
+    MinValue: 1
+    MaxValue: 3653
+    Description: The bundle's keys_storage.retention_days.
+Resources:
+  AuditArchiveBucket:
+    Type: AWS::S3::Bucket
+    DeletionPolicy: RetainExceptOnCreate
+    UpdateReplacePolicy: Retain
+    Properties:
+      BucketName: !Sub "${ResourcePrefix}-audit-archive-${AWS::AccountId}"
+      ObjectLockEnabled: true
+      ObjectLockConfiguration:
+        ObjectLockEnabled: Enabled
+        Rule:
+          DefaultRetention:
+            Mode: !Ref ObjectLockMode
+            Days: !Ref RetentionDays
+      VersioningConfiguration:
+        Status: Enabled
+      BucketEncryption:
+        ServerSideEncryptionConfiguration:
+          - ServerSideEncryptionByDefault:
+              SSEAlgorithm: AES256
+      OwnershipControls:
+        Rules:
+          - ObjectOwnership: BucketOwnerEnforced
+      PublicAccessBlockConfiguration:
+        BlockPublicAcls: true
+        BlockPublicPolicy: true
+        IgnorePublicAcls: true
+        RestrictPublicBuckets: true
+      Tags:
+        - {Key: aigp:system, Value: aigp}
+        - {Key: aigp:component, Value: audit-archive}
+  AuditArchiveBucketPolicy:
+    Type: AWS::S3::BucketPolicy
+    Properties:
+      Bucket: !Ref AuditArchiveBucket
+      PolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Sid: DenyInsecureTransport
+            Effect: Deny
+            Principal: "*"
+            Action: "s3:*"
+            Resource:
+              - !GetAtt AuditArchiveBucket.Arn
+              - !Sub "${AuditArchiveBucket.Arn}/*"
+            Condition:
+              Bool: {aws:SecureTransport: "false"}
+          # Withheld from every principal, the live-check role included; X-9 waits for the earliest delete date.
+          - Sid: DenyGovernanceBypass
+            Effect: Deny
+            Principal: "*"
+            Action: s3:BypassGovernanceRetention
+            Resource: !Sub "${AuditArchiveBucket.Arn}/*"
+Outputs:
+  AuditArchiveBucketName:
+    Value: !Ref AuditArchiveBucket
+  AuditArchiveBucketArn:
+    Value: !GetAtt AuditArchiveBucket.Arn
+  AuditArchiveObjectLockMode:
+    Value: !Ref ObjectLockMode
+  AuditArchiveRetentionDays:
+    Value: !Ref RetentionDays

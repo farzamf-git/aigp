@@ -1,0 +1,22 @@
+rule one_small_owned_validation_compute {
+    Resources.ValidationInstance.Type == 'AWS::EC2::Instance'
+    Resources.ValidationInstance.Properties.InstanceType == 't3.medium'
+    Resources.ValidationInstance.Properties.MetadataOptions.HttpTokens == 'required'
+    Resources.ValidationInstance.Properties.MetadataOptions.HttpPutResponseHopLimit == 1
+    Resources.ValidationInstance.Properties.BlockDeviceMappings[*].Ebs.Encrypted == true
+    Resources.ValidationInstance.Properties.BlockDeviceMappings[*].Ebs.DeleteOnTermination == true
+}
+
+rule initial_ingress_closed {
+    Parameters.ExposeIngress.Default == 'false'
+    Resources.ValidatedTlsIngress.Condition == 'OpenValidatedTls'
+    Resources.ValidatedTlsIngress.Properties.IpProtocol == 'tcp'
+    Resources.ValidatedTlsIngress.Properties.FromPort == 443
+    Resources.ValidatedTlsIngress.Properties.ToPort == 443
+    Resources.ValidationSecurityGroup.Properties.SecurityGroupIngress !exists
+}
+
+rule private_pinned_bootstrap_reference {
+    Parameters.BundleUrl.NoEcho == true
+    Parameters.BundleSha256.AllowedPattern == '^[a-f0-9]{64}$'
+}

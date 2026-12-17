@@ -1,0 +1,28 @@
+# F1.2: properties that cannot change on an existing stack without replacing or breaking the
+# resource. tools/check_cfn.py --change-set fails on a change set that modifies one of them, and
+# on any replacement (True or Conditional) of a resource whose type starts with a protected prefix.
+properties:
+  AWS::BedrockAgentCore::Gateway: [KmsKeyArn, Name]
+  AWS::KMS::Key: [KeySpec, KeyUsage, MultiRegion]
+  AWS::Cognito::UserPool: [UsernameAttributes, AliasAttributes, Schema]
+  AWS::Cognito::UserPoolDomain: [Domain]
+  AWS::Cognito::UserPoolClient: [GenerateSecret]
+  AWS::Cognito::UserPoolResourceServer: [Identifier]
+  AWS::Cognito::UserPoolGroup: [GroupName]
+  AWS::DynamoDB::Table: [KeySchema, TableName]
+  AWS::S3::Bucket: [BucketName, ObjectLockEnabled]
+  AWS::Bedrock::KnowledgeBase: [StorageConfiguration, KnowledgeBaseConfiguration]
+  AWS::S3Vectors::Index: [Dimension, DistanceMetric]
+  AWS::BedrockAgentCore::Runtime: [AgentRuntimeName]
+  AWS::BedrockAgentCore::Memory: [Name]
+  AWS::StepFunctions::StateMachine: [StateMachineType, StateMachineName]
+no_replacement_prefixes:
+  - "AWS::Cognito::"
+  - "AWS::KMS::"
+  - "AWS::DynamoDB::"
+  - "AWS::S3::Bucket"
+  - "AWS::S3Vectors::"
+  - "AWS::SecretsManager::"
+  - "AWS::Logs::LogGroup"
+  - "AWS::RDS::"
+  - "AWS::Bedrock::KnowledgeBase"

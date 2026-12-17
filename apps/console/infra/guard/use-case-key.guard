@@ -1,0 +1,24 @@
+# Use-case key (owner rule, prod option A): one symmetric customer managed key per use case, rotation on, shared by
+# every CD stage. Deleted only with its stack (the use-case teardown), never on a stack update, and recoverable for
+# the full pending window. The key policy itself is rendered from kms-access-matrix/use-case-key.UseCaseKey.yaml.
+let keys = Resources.*[ Type == 'AWS::KMS::Key' ]
+
+rule one_rotating_use_case_key {
+    %keys !empty
+    Resources.UseCaseKey.Type == 'AWS::KMS::Key'
+    %keys[*] {
+        Properties.KeySpec == 'SYMMETRIC_DEFAULT'
+        Properties.KeyUsage == 'ENCRYPT_DECRYPT'
+        Properties.EnableKeyRotation == true
+        Properties.PendingWindowInDays == 30
+        UpdateReplacePolicy == 'Retain'
+        Properties.Tags[ Key == 'aigp:component' ] !empty  # its value: the matrix file's tags (iam_render)
+    }
+}
+
+# Each stage's statements are bound to that stage's prefix: a Deny for its roles outside its own vectors.
+rule every_stage_is_separated {
+    Resources.UseCaseKey.Properties.KeyPolicy.Statement[ Sid == 'StageSeparationDev' ].Effect == 'Deny'
+    Resources.UseCaseKey.Properties.KeyPolicy.Statement[ Sid == 'StageSeparationTest' ].Effect == 'Deny'
+    Resources.UseCaseKey.Properties.KeyPolicy.Statement[ Sid == 'StageSeparationProd' ].Effect == 'Deny'
+}

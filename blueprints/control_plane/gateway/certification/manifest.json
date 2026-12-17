@@ -1,0 +1,81 @@
+{
+  "schema_version": "1",
+  "capability": "gateway",
+  "owner": "aigp-agentic-harness",
+  "catalog_ref": "gateway",
+  "fingerprint_paths": [
+    "blueprints/control_plane/gateway/**",
+    "sdk/runtime/src/agentic_harness/control_plane/gateway/**",
+    "tests/unit/agentic_gateway/**"
+  ],
+  "probes": [
+    {
+      "probe_id": "control_plane.gateway.local",
+      "title": "Gateway deterministic local behavior",
+      "owner": "aigp-agentic-harness",
+      "phase": "local",
+      "runner_kind": "adapter",
+      "runner_ref": "blueprints.control_plane.gateway.certification.adapters:local"
+    },
+    {
+      "probe_id": "control_plane.gateway.architecture",
+      "title": "Gateway transport-boundary architecture",
+      "owner": "aigp-agentic-harness",
+      "phase": "architecture",
+      "dependencies": [
+        "control_plane.gateway.local"
+      ],
+      "runner_kind": "adapter",
+      "runner_ref": "blueprints.control_plane.gateway.certification.adapters:architecture"
+    },
+    {
+      "probe_id": "control_plane.gateway.contracts",
+      "title": "Gateway target, identity, policy, and evidence contracts",
+      "owner": "aigp-agentic-harness",
+      "phase": "contracts",
+      "dependencies": [
+        "control_plane.gateway.local"
+      ],
+      "runner_kind": "adapter",
+      "runner_ref": "blueprints.control_plane.gateway.certification.adapters:contracts"
+    }
+  ],
+  "integration_edges": [
+    {
+      "edge_id": "gateway.contracts.target-definitions",
+      "provider": "contracts",
+      "consumer": "gateway",
+      "contract": "agentic.contracts.component-contract@v1",
+      "probe_id": "control_plane.gateway.contracts"
+    },
+    {
+      "edge_id": "gateway.identity.authorization",
+      "provider": "identity",
+      "consumer": "gateway",
+      "contract": "agentic.identity.authorization-request@v1",
+      "probe_id": "control_plane.gateway.contracts"
+    },
+    {
+      "edge_id": "gateway.observability.instrumentation",
+      "provider": "observability",
+      "consumer": "gateway",
+      "contract": "agentic.observability.instrumentation@v1",
+      "probe_id": "control_plane.gateway.contracts"
+    },
+    {
+      "edge_id": "gateway.policies.governance-binding",
+      "provider": "policies",
+      "consumer": "gateway",
+      "contract": "agentic.policies.gateway-governance-binding@v1",
+      "probe_id": "control_plane.gateway.contracts"
+    }
+  ],
+  "provider_live_requirements": [
+    {
+      "requirement_id": "provider-live.gateway",
+      "evidence_contract": "agentic.testing.provider-live-evidence@v1",
+      "description": "The adopting workload must prove gateway behavior against its selected live provider through content-bound certification evidence.",
+      "required": true
+    }
+  ]
+}

@@ -1,0 +1,36 @@
+AWSTemplateFormatVersion: "2010-09-09"
+Description: >-
+  AIGP ECR managed signing (plan X-4, native first): ECR signs every image pushed to an AIGP
+  repository with an AWS Signer Notation profile, so the pipeline never signs images itself.
+  The signing configuration is registry-wide (one per account and Region): deploy this stack only
+  where no other signing configuration exists, and keep the repository filter to AIGP repositories.
+  AWS Signer holds the signing key; no KMS key is created (owner rule: keys to a minimum).
+Parameters:
+  RepositoryFilter:
+    Type: String
+    Default: "aigp-*"
+    AllowedPattern: "^aigp-[a-z0-9*-]*$"
+Resources:
+  SigningProfile:
+    Type: AWS::Signer::SigningProfile
+    DeletionPolicy: Retain
+    UpdateReplacePolicy: Retain
+    Properties:
+      PlatformId: Notation-OCI-SHA384-ECDSA
+      SignatureValidityPeriod: {Type: MONTHS, Value: 135}
+      Tags:
+        - {Key: aigp:system, Value: aigp}
+        - {Key: aigp:owner, Value: build}
+        - {Key: aigp:component, Value: image-signing}
+  SigningConfiguration:
+    Type: AWS::ECR::SigningConfiguration
+    DeletionPolicy: Retain
+    UpdateReplacePolicy: Retain
+    Properties:
+      Rules:
+        - SigningProfileArn: !GetAtt SigningProfile.Arn
+          RepositoryFilters:
+            - {Filter: !Ref RepositoryFilter, FilterType: WILDCARD_MATCH}
+Outputs:
+  SigningProfileArn:
+    Value: !GetAtt SigningProfile.Arn

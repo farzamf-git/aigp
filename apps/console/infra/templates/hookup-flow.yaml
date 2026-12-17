@@ -1,0 +1,1825 @@
+AWSTemplateFormatVersion: "2010-09-09"
+Description: >-
+  AIGP per-stage hook-up flow (plan WP EXE-1). One Step Functions Standard workflow runs lease,
+  read-only preflight, approval read, change set, approval read, execute, approval read, spoke MCP
+  targets, Gateway rate limits (CTL-7), read back, test call and doctor. Every mutating state is preceded by an approval read from
+  DynamoDB; on expiry the run waits on a task token for a re-approval of the same digest.
+Parameters:
+  CodeBucket:
+    Type: String
+    AllowedPattern: "^[a-z0-9][a-z0-9.-]{1,61}[a-z0-9]$"
+  CodeKey:
+    Type: String
+    # The Console Lambda artifact holds the hook-up handler: host.py plan uploads it as lambda/<sha256>.zip.
+    AllowedPattern: "^(console/[a-f0-9]{40}|lambda)/[a-f0-9]{64}\\.zip$"
+  CodeObjectVersion:
+    Type: String
+    AllowedPattern: "^(?!null$)[A-Za-z0-9._~+/=-]{1,1024}$"
+  KitBucket:
+    Type: String
+    AllowedPattern: "^[a-z0-9][a-z0-9.-]{1,61}[a-z0-9]$"
+    Description: Build-owned bucket of signed hook-up kits; read by exact object version only.
+  KitKeyArn:
+    Type: String
+    AllowedPattern: "^arn:aws[a-z-]*:kms:[a-z0-9-]+:[0-9]{12}:key/[a-f0-9-]{36}$"
+    Description: The Build kit signing key (never the Control bundle key, T5).
+  KeysByArtifactType:
+    Type: String
+    MinLength: 2
+    Description: JSON map of artifact type to its own KMS key ARN, for example {"hookup-kit":"arn:..."}.
+  PlatformEncryptionKeyArn:
+    Type: String
+    AllowedPattern: "^arn:aws[a-z-]*:kms:[a-z0-9-]+:[0-9]{12}:key/[a-f0-9-]{36}$"
+  ConsoleStateTableName:
+    Type: String
+    MinLength: 3
+    # T8.5: the approved use-case records (kind use_cases) name each use case's stage service roles,
+    # aigp-np-stage-[<use case>-]<stage>-*; the task Lambda maps each to its stage by that name and to its use case and
+    # ResourcePrefix by its tags, and refuses a (use case, stage) without one or a kit of another prefix (hookup_lambda).
+    Description: The Console state table, read only for the approved use-case records.
+  ConsoleKeyArn:
+    Type: String
+    AllowedPattern: "^arn:aws[a-z-]*:kms:[a-z0-9-]+:[0-9]{12}:key/[a-f0-9-]{36}$"
+    Description: The Console state table's key (decrypt through DynamoDB only).
+  StageRegistryArns:
+    Type: CommaDelimitedList
+    Default: ""
+    # One Agent Registry per stage (owner decision: registry approval is the approval). The task Lambda maps each to
+    # its stage by its aigp:stage tag; a stage without one refuses every preflight (hookup_flow.registry_result).
+    Description: The per-stage Agent Registry ARNs whose APPROVED records alone may deploy to Execution.
+  StageRegistryKeyArn:
+    Type: String
+    Default: ""
+    AllowedPattern: "^$|^arn:aws[a-z-]*:kms:[a-z0-9-]+:[0-9]{12}:key/[a-f0-9-]{36}$"
+    Description: The stage registries' CMK (agent-registry.yaml PlatformEncryptionKeyArn); required with StageRegistryArns.
+  PermissionsBoundaryArn:
+    Type: String
+    AllowedPattern: "^arn:aws[a-z-]*:iam::[0-9]{12}:policy/[A-Za-z0-9+=,.@_/-]{1,128}$"
+  TestCallFunctionArn:
+    Type: String
+    # T1.4: an alias only (a qualifier that is not all digits), so a numeric version pin is refused.
+    AllowedPattern: "^arn:aws[a-z-]*:lambda:[a-z0-9-]+:[0-9]{12}:function:[A-Za-z0-9_-]+:[A-Za-z0-9_-]*[A-Za-z_-][A-Za-z0-9_-]*$"
+    Description: The test-call function's live alias (the native acceptance probe).
+  GatewayId:
+    Type: String
+    AllowedPattern: "^[a-z0-9-]{1,100}$"
+  OutputParameterPrefix:
+    Type: String
+    AllowedPattern: "^/[a-z0-9/-]+/$"
+    Description: Where host.py publishes stack outputs (np.toml ssm_prefix); a record's Gateway client is read here.
+  # T10.4: the TaskFunction reads OnboardingWindowHours and IamAnalysis from the verified hub head's edition
+  # (control_bundles.hub_edition_value), so they are no parameters here: the head is their one owner.
+  ControlHubScopeRef:
+    Type: String
+    MinLength: 1
+    Description: The hub scope whose committed head (Console state table) carries the edition switches.
+  ControlBundleBucketName:
+    Type: String
+    AllowedPattern: "^[a-z0-9][a-z0-9.-]{1,61}[a-z0-9]$"
+    Description: The Console's SSE-S3 bucket of signed Control bundles the hub head pins.
+  # Hardening parameters: defaults are production; host.py passes production/hardening.toml values.
+  DataDeletionPolicy:
+    Type: String
+    Default: Retain
+    AllowedValues: [Retain, Delete]
+  PointInTimeRecovery:
+    Type: String
+    Default: "true"
+    AllowedValues: ["true", "false"]
+  LogRetentionDays:
+    Type: Number
+    Default: 30
+    AllowedValues: [7, 30]
+Rules:
+  PairedStageRegistries:
+    Assertions:
+      - Assert:
+          Fn::Or:
+            - Fn::EachMemberEquals: [!Ref StageRegistryArns, ""]
+            - Fn::Not:
+                - Fn::Equals: [!Ref StageRegistryKeyArn, ""]
+        AssertDescription: Supply the stage registries' CMK with the stage registry ARNs (record reads decrypt under it).
+
+Mappings:
+  # T9.1: the one run bound. It is the state machine's TimeoutSeconds and the TaskFunction's lease bound, so a
+  # parked run keeps its stage lease for as long as it can run; a timed-out run frees it through the reconciler.
+  Flow:
+    Limits: {ExecutionTimeoutSeconds: 604800}
+Conditions:
+  RecoverPointInTime: !Equals [!Ref PointInTimeRecovery, "true"]
+  HasStageRegistries: !Not [!Equals [!Join [",", !Ref StageRegistryArns], ""]]
+Resources:
+  HookupTable:
+    Type: AWS::DynamoDB::Table
+    DeletionPolicy: !Ref DataDeletionPolicy
+    UpdateReplacePolicy: !Ref DataDeletionPolicy
+    Properties:
+      BillingMode: PAY_PER_REQUEST
+      AttributeDefinitions:
+        - {AttributeName: pk, AttributeType: S}
+        - {AttributeName: sk, AttributeType: S}
+      KeySchema:
+        - {AttributeName: pk, KeyType: HASH}
+        - {AttributeName: sk, KeyType: RANGE}
+      SSESpecification:
+        SSEEnabled: true
+        SSEType: KMS
+        KMSMasterKeyId: !Ref PlatformEncryptionKeyArn
+      PointInTimeRecoverySpecification:
+        PointInTimeRecoveryEnabled: !If [RecoverPointInTime, true, false]
+      Tags:
+        - {Key: aigp:project, Value: AIGP}
+        - {Key: aigp:owner, Value: AIGP}
+        - {Key: aigp:layer, Value: platform}
+        - {Key: aigp:capability, Value: deployment}
+        - {Key: aigp:component, Value: history}
+        - {Key: aigp:managed-by, Value: cloudformation}
+  FlowLog:
+    Type: AWS::Logs::LogGroup
+    DeletionPolicy: !Ref DataDeletionPolicy
+    UpdateReplacePolicy: !Ref DataDeletionPolicy
+    Properties:
+      RetentionInDays: !Ref LogRetentionDays
+      KmsKeyId: !Ref PlatformEncryptionKeyArn
+      Tags:
+        - {Key: aigp:project, Value: AIGP}
+        - {Key: aigp:capability, Value: deployment}
+        - {Key: aigp:managed-by, Value: cloudformation}
+  TaskLog:
+    Type: AWS::Logs::LogGroup
+    DeletionPolicy: !Ref DataDeletionPolicy
+    UpdateReplacePolicy: !Ref DataDeletionPolicy
+    Properties:
+      RetentionInDays: !Ref LogRetentionDays
+      KmsKeyId: !Ref PlatformEncryptionKeyArn
+      Tags:
+        - {Key: aigp:project, Value: AIGP}
+        - {Key: aigp:capability, Value: deployment}
+        - {Key: aigp:managed-by, Value: cloudformation}
+  TaskRole:
+    Type: AWS::IAM::Role
+    Properties:
+      AssumeRolePolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Effect: Allow
+            Principal: {Service: lambda.amazonaws.com}
+            Action: sts:AssumeRole
+            Condition:
+              StringEquals:
+                aws:SourceAccount: !Ref AWS::AccountId
+      PermissionsBoundary: !Ref PermissionsBoundaryArn
+      Policies:
+        - PolicyName: HookupTask
+      Tags:
+        - {Key: aigp:project, Value: AIGP}
+        - {Key: aigp:capability, Value: deployment}
+        - {Key: aigp:managed-by, Value: cloudformation}
+  # Only APPROVED Agent Registry records deploy to Execution (hookup_flow.registry_result, spoke_mcp_targets): read-only,
+  # on the stage registries' records and the registries' own aigp:stage tags.
+  StageRegistryRecordsPolicy:
+    Type: AWS::IAM::Policy
+    Condition: HasStageRegistries
+    Properties:
+      PolicyName: StageRegistryRecords
+      Roles: [!Ref TaskRole]
+  TaskFunction:
+    Type: AWS::Lambda::Function
+    Properties:
+      Runtime: python3.12
+      Architectures: [arm64]
+      Handler: aigp_console_api.onboarding.hookup_lambda.handler
+      Role: !GetAtt TaskRole.Arn
+      Timeout: 300  # the rate-limit step waits up to 30 s per limit for ACTIVE
+      MemorySize: 512
+      ReservedConcurrentExecutions: 5
+      TracingConfig: {Mode: Active}
+      Code:
+        S3Bucket: !Ref CodeBucket
+        S3Key: !Ref CodeKey
+        S3ObjectVersion: !Ref CodeObjectVersion
+      Environment:
+        Variables:
+          AIGP_CONSOLE_AUTH_MODE: oidc  # S4: every function packaging aigp_console_api (check_cfn A1)
+          AIGP_HOOKUP_APPROVAL_TABLE: !Ref HookupTable
+          AIGP_HOOKUP_STATE_TABLE: !Ref HookupTable
+          AIGP_HOOKUP_KIT_KEY_ARN: !Ref KitKeyArn
+          AIGP_HOOKUP_KEYS_BY_ARTIFACT_TYPE: !Ref KeysByArtifactType
+          AIGP_CONTROL_PERMISSIONS_BOUNDARY_ARN: !Ref PermissionsBoundaryArn
+          AIGP_GATEWAY_ID: !Ref GatewayId
+          AIGP_GUARDRAILS: !Ref ControlHubScopeRef  # the hub scope ref (control_bundles.hub_pair)
+          AIGP_CONSOLE_STATE_TABLE: !Ref ConsoleStateTableName  # the hub head item (committed_hub_head)
+          AIGP_CONTROL_BUNDLE_BUCKET: !Ref ControlBundleBucketName  # the bundle the head pins
+          AIGP_HOOKUP_CONSOLE_STATE_TABLE: !Ref ConsoleStateTableName
+          AIGP_HOOKUP_STAGE_REGISTRIES: !Join [",", !Ref StageRegistryArns]
+          AIGP_HOOKUP_EXECUTION_TIMEOUT_SECONDS: !FindInMap [Flow, Limits, ExecutionTimeoutSeconds]
+      LoggingConfig:
+        LogGroup: !Ref TaskLog
+        LogFormat: JSON
+        ApplicationLogLevel: WARN
+        SystemLogLevel: WARN
+      Tags:
+        - {Key: aigp:project, Value: AIGP}
+        - {Key: aigp:capability, Value: deployment}
+        - {Key: aigp:managed-by, Value: cloudformation}
+  # T10.7: applies one approved use-case record's requests per minute to the shared Gateway limit, as the TaskRole.
+  # Its own handler runs only that step, so its invoker (host.py use-case-rate-limit) reaches no hook-up step.
+  RateLimitFunction:
+    Type: AWS::Lambda::Function
+    Properties:
+      Runtime: python3.12
+      Architectures: [arm64]
+      Handler: aigp_console_api.onboarding.hookup_lambda.rate_limit_handler
+      Role: !GetAtt TaskRole.Arn
+      Timeout: 120  # up to 30 s for ACTIVE
+      MemorySize: 512
+      ReservedConcurrentExecutions: 1  # one writer of the shared limit; the lease guards the hook-up step too
+      TracingConfig: {Mode: Active}
+      Code:
+        S3Bucket: !Ref CodeBucket
+        S3Key: !Ref CodeKey
+        S3ObjectVersion: !Ref CodeObjectVersion
+      Environment:
+        Variables:
+          AIGP_CONSOLE_AUTH_MODE: oidc  # S4: every function packaging aigp_console_api (check_cfn A1)
+          AIGP_HOOKUP_STATE_TABLE: !Ref HookupTable
+          AIGP_GATEWAY_ID: !Ref GatewayId
+          AIGP_HOOKUP_CONSOLE_STATE_TABLE: !Ref ConsoleStateTableName
+          AIGP_OUTPUT_PARAMETER_PREFIX: !Ref OutputParameterPrefix
+      LoggingConfig:
+        LogGroup: !Ref TaskLog
+        LogFormat: JSON
+        ApplicationLogLevel: WARN
+        SystemLogLevel: WARN
+      Tags:
+        - {Key: aigp:project, Value: AIGP}
+        - {Key: aigp:capability, Value: deployment}
+        - {Key: aigp:managed-by, Value: cloudformation}
+  FlowRole:
+    Type: AWS::IAM::Role
+    Properties:
+      AssumeRolePolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Effect: Allow
+            Principal: {Service: states.amazonaws.com}
+            Action: sts:AssumeRole
+            Condition:
+              StringEquals:
+                aws:SourceAccount: !Ref AWS::AccountId
+      PermissionsBoundary: !Ref PermissionsBoundaryArn
+      Policies:
+        - PolicyName: HookupFlow
+      Tags:
+        - {Key: aigp:project, Value: AIGP}
+        - {Key: aigp:capability, Value: deployment}
+        - {Key: aigp:managed-by, Value: cloudformation}
+  HookupFlow:
+    Type: AWS::StepFunctions::StateMachine
+    Properties:
+      StateMachineType: STANDARD
+      RoleArn: !GetAtt FlowRole.Arn
+      TracingConfiguration: {Enabled: true}
+      LoggingConfiguration:
+        Level: ERROR
+        IncludeExecutionData: false
+        Destinations:
+          - CloudWatchLogsLogGroup: {LogGroupArn: !GetAtt FlowLog.Arn}
+      DefinitionSubstitutions:
+        TaskFunctionArn: !GetAtt TaskFunction.Arn
+        TestCallFunctionArn: !Ref TestCallFunctionArn
+        ExecutionTimeoutSeconds: !FindInMap [Flow, Limits, ExecutionTimeoutSeconds]
+      # DefinitionString, not Definition: ASL's "ResultPath": null (discard the result, keep the input)
+      # is a null, and CloudFormation rejects null anywhere in a template. Notes on the states:
+      # - TimeoutSeconds: the Flow mapping's 7-day cap (also the lease bound), never derived from the stage window.
+      # - CreateChangeSet catches CloudFormation.AlreadyExistsException: a lost response, the same change set.
+      # - ChangeSetReady and StackReady cap polls at NumericGreaterThan 1700, sized under the 25,000 history-event limit.
+      # - ExecuteChangeSet catches CloudFormation.InvalidChangeSetStatusException: already executing after a lost response.
+      # - WriteRateLimits (CTL-7): the bundle's Gateway rate limits; the step reads the approval and reads back.
+      # - Every failure after AcquireLease records $.failure (the original Error/Cause) and goes through
+      #   ReleaseLeaseOnFailure to Failed. After ExecuteChangeSet a failure first waits for a settled stack
+      #   (SettleStack); a stack that may still be changing ends in FailedLeaseHeld and the next AcquireLease
+      #   takes the lease over once this run is terminal and the stack is not in progress.
+      # - Every failure first runs CleanupOnFailure: the cleanup step (approval read, this hook-up's stack only)
+      #   waits while resources sit in async states (GatewayTarget CREATING), then DeleteFailedStack removes a
+      #   REVIEW_IN_PROGRESS, ROLLBACK_FAILED or ROLLBACK_COMPLETE stack; WaitCleanup polls at most 90 times.
+      #   Diagnose writes the failure, failed stack events and the stage role's CloudTrail errors into the
+      #   attempt receipt; then ReleaseLeaseOnFailure. DeadStack runs the same cleanup before a new change set,
+      #   then reads the approval and detects the stack again.
+      # - Ingest (after ReadBack) starts one Knowledge Base ingestion job per attempt and retries on IngestionPending
+      #   every 20 s, at most 45 times (15 minutes); a job that failed a document or scanned none fails the run.
+      # - Doctor ends a successful run: stack status and one call per dependency, into the attempt receipt.
+      # - StageEvidence lifts the read-back receipt digest to the top of the output: the Console's prepare of the
+      #   next stage (promotion.stage_evidence) reads "receipt_digest" there, and refuses a run without it.
+      DefinitionString: |
+        {
+          "Comment": "AIGP per-stage hook-up flow (EXE-1). Same signed kit digest at every stage.",
+          "QueryLanguage": "JSONPath",
+          "TimeoutSeconds": ${ExecutionTimeoutSeconds},
+          "StartAt": "Init",
+          "States": {
+            "Init": {
+              "Type": "Pass",
+              "Result": {
+                "value": 0
+              },
+              "ResultPath": "$.polls",
+              "Next": "AcquireLease"
+            },
+            "AcquireLease": {
+              "Type": "Task",
+              "Resource": "arn:aws:states:::lambda:invoke",
+              "Parameters": {
+                "FunctionName": "${TaskFunctionArn}",
+                "Payload": {
+                  "step": "lease",
+                  "use_case_ref.$": "$.use_case_ref",
+                  "stage.$": "$.stage",
+                  "kit_digest.$": "$.kit_digest",
+                  "release_seq.$": "$.release_seq",
+                  "attempt_seq.$": "$.attempt_seq",
+                  "execution_arn.$": "$$.Execution.Id"
+                }
+              },
+              "ResultSelector": {
+                "lease.$": "$.Payload"
+              },
+              "ResultPath": "$.lease",
+              "Retry": [
+                {
+                  "ErrorEquals": [
+                    "Lambda.ServiceException",
+                    "Lambda.TooManyRequestsException",
+                    "Lambda.SdkClientException"
+                  ],
+                  "IntervalSeconds": 2,
+                  "MaxAttempts": 4,
+                  "BackoffRate": 2
+                }
+              ],
+              "Catch": [
+                {
+                  "ErrorEquals": [
+                    "LeaseRefused"
+                  ],
+                  "ResultPath": "$.error",
+                  "Next": "LeaseRefused"
+                }
+              ],
+              "Next": "Preflight"
+            },
+            "Preflight": {
+              "Type": "Task",
+              "Resource": "arn:aws:states:::lambda:invoke",
+              "Parameters": {
+                "FunctionName": "${TaskFunctionArn}",
+                "Payload": {
+                  "step": "preflight",
+                  "use_case_ref.$": "$.use_case_ref",
+                  "stage.$": "$.stage",
+                  "kit_digest.$": "$.kit_digest",
+                  "attempt_seq.$": "$.attempt_seq",
+                  "inputs.$": "$.inputs"
+                }
+              },
+              "ResultSelector": {
+                "report.$": "$.Payload"
+              },
+              "ResultPath": "$.preflight",
+              "Retry": [
+                {
+                  "ErrorEquals": [
+                    "Lambda.ServiceException",
+                    "Lambda.TooManyRequestsException",
+                    "Lambda.SdkClientException"
+                  ],
+                  "IntervalSeconds": 2,
+                  "MaxAttempts": 4,
+                  "BackoffRate": 2
+                }
+              ],
+              "Catch": [
+                {
+                  "ErrorEquals": [
+                    "PreflightFailed",
+                    "KitVerificationError"
+                  ],
+                  "ResultPath": "$.error",
+                  "Next": "PreflightFailed"
+                },
+                {
+                  "ErrorEquals": [
+                    "States.ALL"
+                  ],
+                  "ResultPath": "$.failure",
+                  "Next": "CleanupOnFailure"
+                }
+              ],
+              "Next": "ApproveChangeSet"
+            },
+            "ApproveChangeSet": {
+              "Type": "Task",
+              "Resource": "arn:aws:states:::lambda:invoke",
+              "Parameters": {
+                "FunctionName": "${TaskFunctionArn}",
+                "Payload": {
+                  "step": "approval",
+                  "use_case_ref.$": "$.use_case_ref",
+                  "stage.$": "$.stage",
+                  "kit_digest.$": "$.kit_digest"
+                }
+              },
+              "ResultPath": null,
+              "Retry": [
+                {
+                  "ErrorEquals": [
+                    "Lambda.ServiceException",
+                    "Lambda.TooManyRequestsException",
+                    "Lambda.SdkClientException"
+                  ],
+                  "IntervalSeconds": 2,
+                  "MaxAttempts": 4,
+                  "BackoffRate": 2
+                }
+              ],
+              "Catch": [
+                {
+                  "ErrorEquals": [
+                    "ApprovalExpired"
+                  ],
+                  "ResultPath": "$.error",
+                  "Next": "AwaitReapprovalChangeSet"
+                },
+                {
+                  "ErrorEquals": [
+                    "ApprovalMissing"
+                  ],
+                  "ResultPath": "$.error",
+                  "Next": "ApprovalMissing"
+                },
+                {
+                  "ErrorEquals": [
+                    "States.ALL"
+                  ],
+                  "ResultPath": "$.failure",
+                  "Next": "CleanupOnFailure"
+                }
+              ],
+              "Next": "DetectStack"
+            },
+            "AwaitReapprovalChangeSet": {
+              "Type": "Task",
+              "Resource": "arn:aws:states:::lambda:invoke.waitForTaskToken",
+              "Parameters": {
+                "FunctionName": "${TaskFunctionArn}",
+                "Payload": {
+                  "step": "park",
+                  "task_token.$": "$$.Task.Token",
+                  "use_case_ref.$": "$.use_case_ref",
+                  "stage.$": "$.stage",
+                  "kit_digest.$": "$.kit_digest"
+                }
+              },
+              "TimeoutSeconds": 518400,
+              "ResultPath": null,
+              "Catch": [
+                {
+                  "ErrorEquals": [
+                    "States.Timeout"
+                  ],
+                  "ResultPath": "$.error",
+                  "Next": "ReapprovalTimedOut"
+                },
+                {
+                  "ErrorEquals": [
+                    "States.ALL"
+                  ],
+                  "ResultPath": "$.failure",
+                  "Next": "CleanupOnFailure"
+                }
+              ],
+              "Next": "ApproveChangeSet"
+            },
+            "DetectStack": {
+              "Type": "Task",
+              "Resource": "arn:aws:states:::aws-sdk:cloudformation:describeStacks",
+              "Parameters": {
+                "StackName.$": "$.preflight.report.stack_name"
+              },
+              "ResultPath": "$.detected",
+              "Catch": [
+                {
+                  "ErrorEquals": [
+                    "States.ALL"
+                  ],
+                  "ResultPath": null,
+                  "Next": "NewStack"
+                }
+              ],
+              "Next": "DeadStack"
+            },
+            "DeadStack": {
+              "Type": "Choice",
+              "Choices": [
+                {
+                  "Or": [
+                    {
+                      "Variable": "$.detected.Stacks[0].StackStatus",
+                      "StringEquals": "REVIEW_IN_PROGRESS"
+                    },
+                    {
+                      "Variable": "$.detected.Stacks[0].StackStatus",
+                      "StringEquals": "ROLLBACK_FAILED"
+                    },
+                    {
+                      "Variable": "$.detected.Stacks[0].StackStatus",
+                      "StringEquals": "ROLLBACK_COMPLETE"
+                    }
+                  ],
+                  "Next": "CleanupBeforeCreate"
+                }
+              ],
+              "Default": "ExistingStack"
+            },
+            "NewStack": {
+              "Type": "Pass",
+              "Result": "CREATE",
+              "ResultPath": "$.change_set_type",
+              "Next": "PolicyTags"
+            },
+            "PolicyTags": {
+              "Comment": "Tags are set at CREATE only: an UPDATE that changes stack tags re-evaluates tagged resources (S3 Vectors, the KB storage) as Conditional replacement.",
+              "Type": "Pass",
+              "InputPath": "$.preflight.report.stack_tags",
+              "ResultPath": "$.change_set_tags",
+              "Next": "CreateChangeSet"
+            },
+            "ExistingStack": {
+              "Type": "Pass",
+              "Result": "UPDATE",
+              "ResultPath": "$.change_set_type",
+              "Next": "HasCurrentTags"
+            },
+            "HasCurrentTags": {
+              "Type": "Choice",
+              "Choices": [
+                {
+                  "Variable": "$.detected.Stacks[0].Tags",
+                  "IsPresent": true,
+                  "Next": "CurrentTags"
+                }
+              ],
+              "Default": "NoCurrentTags"
+            },
+            "CurrentTags": {
+              "Comment": "An UPDATE passes the stack's current tags, so its tags never change.",
+              "Type": "Pass",
+              "InputPath": "$.detected.Stacks[0].Tags",
+              "ResultPath": "$.change_set_tags",
+              "Next": "CreateChangeSet"
+            },
+            "NoCurrentTags": {
+              "Type": "Pass",
+              "Result": [],
+              "ResultPath": "$.change_set_tags",
+              "Next": "CreateChangeSet"
+            },
+            "CleanupBeforeCreate": {
+              "Type": "Pass",
+              "Result": {
+                "Error": "StackNotCleaned",
+                "Cause": "The hook-up's failed stack from an earlier attempt was not deleted; see the attempt receipt."
+              },
+              "ResultPath": "$.failure",
+              "Next": "CleanupBeforeCreateLoop"
+            },
+            "CleanupBeforeCreateLoop": {
+              "Type": "Pass",
+              "Result": {
+                "then": "create",
+                "polls": 0
+              },
+              "ResultPath": "$.cleanup_loop",
+              "Next": "Cleanup"
+            },
+            "CreateChangeSet": {
+              "Type": "Task",
+              "Resource": "arn:aws:states:::aws-sdk:cloudformation:createChangeSet",
+              "Parameters": {
+                "StackName.$": "$.preflight.report.stack_name",
+                "ChangeSetName.$": "$.preflight.report.change_set_name",
+                "ChangeSetType.$": "$.change_set_type",
+                "TemplateURL.$": "$.preflight.report.template_url",
+                "Parameters.$": "$.preflight.report.cfn_parameters",
+                "Tags.$": "$.change_set_tags",
+                "RoleARN.$": "$.preflight.report.role_arn",
+                "Capabilities": [
+                  "CAPABILITY_NAMED_IAM"
+                ],
+                "ClientToken.$": "$.preflight.report.change_set_name"
+              },
+              "ResultPath": null,
+              "Retry": [
+                {
+                  "ErrorEquals": [
+                    "CloudFormation.CloudFormationException"
+                  ],
+                  "IntervalSeconds": 5,
+                  "MaxAttempts": 3,
+                  "BackoffRate": 2
+                }
+              ],
+              "Catch": [
+                {
+                  "ErrorEquals": [
+                    "CloudFormation.AlreadyExistsException"
+                  ],
+                  "ResultPath": null,
+                  "Next": "WaitChangeSet"
+                },
+                {
+                  "ErrorEquals": [
+                    "States.ALL"
+                  ],
+                  "ResultPath": "$.failure",
+                  "Next": "CleanupOnFailure"
+                }
+              ],
+              "Next": "WaitChangeSet"
+            },
+            "WaitChangeSet": {
+              "Type": "Wait",
+              "Seconds": 10,
+              "Next": "DescribeChangeSet"
+            },
+            "DescribeChangeSet": {
+              "Type": "Task",
+              "Resource": "arn:aws:states:::aws-sdk:cloudformation:describeChangeSet",
+              "Parameters": {
+                "StackName.$": "$.preflight.report.stack_name",
+                "ChangeSetName.$": "$.preflight.report.change_set_name"
+              },
+              "ResultPath": "$.change_set",
+              "Next": "CountChangeSetPoll",
+              "Catch": [
+                {
+                  "ErrorEquals": [
+                    "States.ALL"
+                  ],
+                  "ResultPath": "$.failure",
+                  "Next": "CleanupOnFailure"
+                }
+              ]
+            },
+            "CountChangeSetPoll": {
+              "Type": "Pass",
+              "Parameters": {
+                "value.$": "States.MathAdd($.polls.value, 1)"
+              },
+              "ResultPath": "$.polls",
+              "Next": "ChangeSetReady"
+            },
+            "ChangeSetReady": {
+              "Type": "Choice",
+              "Choices": [
+                {
+                  "Variable": "$.change_set.Status",
+                  "StringEquals": "CREATE_COMPLETE",
+                  "Next": "ReviewChangeSet"
+                },
+                {
+                  "Variable": "$.change_set.Status",
+                  "StringEquals": "FAILED",
+                  "Next": "ChangeSetNoChanges"
+                },
+                {
+                  "Variable": "$.polls.value",
+                  "NumericGreaterThan": 1700,
+                  "Next": "PollBudgetExceeded"
+                }
+              ],
+              "Default": "WaitChangeSet"
+            },
+            "ChangeSetNoChanges": {
+              "Type": "Task",
+              "Resource": "arn:aws:states:::lambda:invoke",
+              "Parameters": {
+                "FunctionName": "${TaskFunctionArn}",
+                "Payload": {
+                  "step": "change_set_failed",
+                  "change_set.$": "$.change_set"
+                }
+              },
+              "ResultPath": null,
+              "Retry": [
+                {
+                  "ErrorEquals": [
+                    "Lambda.ServiceException",
+                    "Lambda.TooManyRequestsException",
+                    "Lambda.SdkClientException"
+                  ],
+                  "IntervalSeconds": 2,
+                  "MaxAttempts": 4,
+                  "BackoffRate": 2
+                }
+              ],
+              "Catch": [
+                {
+                  "ErrorEquals": [
+                    "ChangeSetFailed"
+                  ],
+                  "ResultPath": "$.error",
+                  "Next": "ChangeSetFailed"
+                },
+                {
+                  "ErrorEquals": [
+                    "States.ALL"
+                  ],
+                  "ResultPath": "$.failure",
+                  "Next": "CleanupOnFailure"
+                }
+              ],
+              "Next": "DescribeStack"
+            },
+            "ReviewChangeSet": {
+              "Type": "Task",
+              "Resource": "arn:aws:states:::lambda:invoke",
+              "Parameters": {
+                "FunctionName": "${TaskFunctionArn}",
+                "Payload": {
+                  "step": "change_set",
+                  "change_set.$": "$.change_set"
+                }
+              },
+              "ResultPath": null,
+              "Retry": [
+                {
+                  "ErrorEquals": [
+                    "Lambda.ServiceException",
+                    "Lambda.TooManyRequestsException",
+                    "Lambda.SdkClientException"
+                  ],
+                  "IntervalSeconds": 2,
+                  "MaxAttempts": 4,
+                  "BackoffRate": 2
+                }
+              ],
+              "Catch": [
+                {
+                  "ErrorEquals": [
+                    "PreflightFailed"
+                  ],
+                  "ResultPath": "$.error",
+                  "Next": "PreflightFailed"
+                },
+                {
+                  "ErrorEquals": [
+                    "States.ALL"
+                  ],
+                  "ResultPath": "$.failure",
+                  "Next": "CleanupOnFailure"
+                }
+              ],
+              "Next": "ApproveExecute"
+            },
+            "ApproveExecute": {
+              "Type": "Task",
+              "Resource": "arn:aws:states:::lambda:invoke",
+              "Parameters": {
+                "FunctionName": "${TaskFunctionArn}",
+                "Payload": {
+                  "step": "approval",
+                  "use_case_ref.$": "$.use_case_ref",
+                  "stage.$": "$.stage",
+                  "kit_digest.$": "$.kit_digest"
+                }
+              },
+              "ResultPath": null,
+              "Retry": [
+                {
+                  "ErrorEquals": [
+                    "Lambda.ServiceException",
+                    "Lambda.TooManyRequestsException",
+                    "Lambda.SdkClientException"
+                  ],
+                  "IntervalSeconds": 2,
+                  "MaxAttempts": 4,
+                  "BackoffRate": 2
+                }
+              ],
+              "Catch": [
+                {
+                  "ErrorEquals": [
+                    "ApprovalExpired"
+                  ],
+                  "ResultPath": "$.error",
+                  "Next": "AwaitReapprovalExecute"
+                },
+                {
+                  "ErrorEquals": [
+                    "ApprovalMissing"
+                  ],
+                  "ResultPath": "$.error",
+                  "Next": "ApprovalMissing"
+                },
+                {
+                  "ErrorEquals": [
+                    "States.ALL"
+                  ],
+                  "ResultPath": "$.failure",
+                  "Next": "CleanupOnFailure"
+                }
+              ],
+              "Next": "ExecuteChangeSet"
+            },
+            "AwaitReapprovalExecute": {
+              "Type": "Task",
+              "Resource": "arn:aws:states:::lambda:invoke.waitForTaskToken",
+              "Parameters": {
+                "FunctionName": "${TaskFunctionArn}",
+                "Payload": {
+                  "step": "park",
+                  "task_token.$": "$$.Task.Token",
+                  "use_case_ref.$": "$.use_case_ref",
+                  "stage.$": "$.stage",
+                  "kit_digest.$": "$.kit_digest"
+                }
+              },
+              "TimeoutSeconds": 518400,
+              "ResultPath": null,
+              "Catch": [
+                {
+                  "ErrorEquals": [
+                    "States.Timeout"
+                  ],
+                  "ResultPath": "$.error",
+                  "Next": "ReapprovalTimedOut"
+                },
+                {
+                  "ErrorEquals": [
+                    "States.ALL"
+                  ],
+                  "ResultPath": "$.failure",
+                  "Next": "CleanupOnFailure"
+                }
+              ],
+              "Next": "ApproveExecute"
+            },
+            "ExecuteChangeSet": {
+              "Type": "Task",
+              "Resource": "arn:aws:states:::aws-sdk:cloudformation:executeChangeSet",
+              "Parameters": {
+                "StackName.$": "$.preflight.report.stack_name",
+                "ChangeSetName.$": "$.preflight.report.change_set_name",
+                "ClientRequestToken.$": "$.preflight.report.change_set_name"
+              },
+              "ResultPath": null,
+              "Retry": [
+                {
+                  "ErrorEquals": [
+                    "CloudFormation.CloudFormationException"
+                  ],
+                  "IntervalSeconds": 5,
+                  "MaxAttempts": 3,
+                  "BackoffRate": 2
+                }
+              ],
+              "Catch": [
+                {
+                  "ErrorEquals": [
+                    "CloudFormation.InvalidChangeSetStatusException"
+                  ],
+                  "ResultPath": null,
+                  "Next": "WaitStack"
+                },
+                {
+                  "ErrorEquals": [
+                    "States.ALL"
+                  ],
+                  "ResultPath": "$.failure",
+                  "Next": "SettleStack"
+                }
+              ],
+              "Next": "WaitStack"
+            },
+            "WaitStack": {
+              "Type": "Wait",
+              "Seconds": 15,
+              "Next": "DescribeStack"
+            },
+            "DescribeStack": {
+              "Type": "Task",
+              "Resource": "arn:aws:states:::aws-sdk:cloudformation:describeStacks",
+              "Parameters": {
+                "StackName.$": "$.preflight.report.stack_name"
+              },
+              "ResultPath": "$.stack",
+              "Next": "CountStackPoll",
+              "Catch": [
+                {
+                  "ErrorEquals": [
+                    "States.ALL"
+                  ],
+                  "ResultPath": "$.failure",
+                  "Next": "SettleStack"
+                }
+              ]
+            },
+            "CountStackPoll": {
+              "Type": "Pass",
+              "Parameters": {
+                "value.$": "States.MathAdd($.polls.value, 1)"
+              },
+              "ResultPath": "$.polls",
+              "Next": "StackReady"
+            },
+            "StackReady": {
+              "Type": "Choice",
+              "Choices": [
+                {
+                  "Or": [
+                    {
+                      "Variable": "$.stack.Stacks[0].StackStatus",
+                      "StringEquals": "CREATE_COMPLETE"
+                    },
+                    {
+                      "Variable": "$.stack.Stacks[0].StackStatus",
+                      "StringEquals": "UPDATE_COMPLETE"
+                    }
+                  ],
+                  "Next": "ApproveReadBack"
+                },
+                {
+                  "Or": [
+                    {
+                      "Variable": "$.stack.Stacks[0].StackStatus",
+                      "StringMatches": "*ROLLBACK_COMPLETE"
+                    },
+                    {
+                      "Variable": "$.stack.Stacks[0].StackStatus",
+                      "StringMatches": "*_FAILED"
+                    }
+                  ],
+                  "Next": "StackFailed"
+                },
+                {
+                  "Variable": "$.polls.value",
+                  "NumericGreaterThan": 1700,
+                  "Next": "StackPollBudgetExceeded"
+                }
+              ],
+              "Default": "WaitStack"
+            },
+            "ApproveReadBack": {
+              "Type": "Task",
+              "Resource": "arn:aws:states:::lambda:invoke",
+              "Parameters": {
+                "FunctionName": "${TaskFunctionArn}",
+                "Payload": {
+                  "step": "approval",
+                  "use_case_ref.$": "$.use_case_ref",
+                  "stage.$": "$.stage",
+                  "kit_digest.$": "$.kit_digest"
+                }
+              },
+              "ResultPath": null,
+              "Retry": [
+                {
+                  "ErrorEquals": [
+                    "Lambda.ServiceException",
+                    "Lambda.TooManyRequestsException",
+                    "Lambda.SdkClientException"
+                  ],
+                  "IntervalSeconds": 2,
+                  "MaxAttempts": 4,
+                  "BackoffRate": 2
+                }
+              ],
+              "Catch": [
+                {
+                  "ErrorEquals": [
+                    "ApprovalExpired"
+                  ],
+                  "ResultPath": "$.error",
+                  "Next": "AwaitReapprovalReadBack"
+                },
+                {
+                  "ErrorEquals": [
+                    "ApprovalMissing"
+                  ],
+                  "ResultPath": "$.error",
+                  "Next": "ApprovalMissing"
+                },
+                {
+                  "ErrorEquals": [
+                    "States.ALL"
+                  ],
+                  "ResultPath": "$.failure",
+                  "Next": "CleanupOnFailure"
+                }
+              ],
+              "Next": "AttachSpokeMcpTargets"
+            },
+            "AwaitReapprovalReadBack": {
+              "Type": "Task",
+              "Resource": "arn:aws:states:::lambda:invoke.waitForTaskToken",
+              "Parameters": {
+                "FunctionName": "${TaskFunctionArn}",
+                "Payload": {
+                  "step": "park",
+                  "task_token.$": "$$.Task.Token",
+                  "use_case_ref.$": "$.use_case_ref",
+                  "stage.$": "$.stage",
+                  "kit_digest.$": "$.kit_digest"
+                }
+              },
+              "TimeoutSeconds": 518400,
+              "ResultPath": null,
+              "Catch": [
+                {
+                  "ErrorEquals": [
+                    "States.Timeout"
+                  ],
+                  "ResultPath": "$.error",
+                  "Next": "ReapprovalTimedOut"
+                },
+                {
+                  "ErrorEquals": [
+                    "States.ALL"
+                  ],
+                  "ResultPath": "$.failure",
+                  "Next": "CleanupOnFailure"
+                }
+              ],
+              "Next": "ApproveReadBack"
+            },
+            "AttachSpokeMcpTargets": {
+              "Type": "Task",
+              "Resource": "arn:aws:states:::lambda:invoke",
+              "Parameters": {
+                "FunctionName": "${TaskFunctionArn}",
+                "Payload": {
+                  "step": "mcp_targets",
+                  "use_case_ref.$": "$.use_case_ref",
+                  "stage.$": "$.stage",
+                  "kit_digest.$": "$.kit_digest",
+                  "inputs.$": "$.inputs"
+                }
+              },
+              "ResultSelector": {
+                "targets.$": "$.Payload.targets"
+              },
+              "ResultPath": "$.mcp",
+              "Retry": [
+                {
+                  "ErrorEquals": [
+                    "Lambda.ServiceException",
+                    "Lambda.TooManyRequestsException",
+                    "Lambda.SdkClientException"
+                  ],
+                  "IntervalSeconds": 2,
+                  "MaxAttempts": 4,
+                  "BackoffRate": 2
+                }
+              ],
+              "Catch": [
+                {
+                  "ErrorEquals": [
+                    "ApprovalExpired"
+                  ],
+                  "ResultPath": "$.error",
+                  "Next": "AwaitReapprovalReadBack"
+                },
+                {
+                  "ErrorEquals": [
+                    "ApprovalMissing"
+                  ],
+                  "ResultPath": "$.error",
+                  "Next": "ApprovalMissing"
+                },
+                {
+                  "ErrorEquals": [
+                    "States.ALL"
+                  ],
+                  "ResultPath": "$.failure",
+                  "Next": "CleanupOnFailure"
+                }
+              ],
+              "Next": "WriteRateLimits"
+            },
+            "WriteRateLimits": {
+              "Type": "Task",
+              "Resource": "arn:aws:states:::lambda:invoke",
+              "Parameters": {
+                "FunctionName": "${TaskFunctionArn}",
+                "Payload": {
+                  "step": "rate_limits",
+                  "use_case_ref.$": "$.use_case_ref",
+                  "stage.$": "$.stage",
+                  "kit_digest.$": "$.kit_digest",
+                  "inputs.$": "$.inputs"
+                }
+              },
+              "ResultSelector": {
+                "refs.$": "$.Payload.rate_limits"
+              },
+              "ResultPath": "$.rate_limits",
+              "Retry": [
+                {
+                  "ErrorEquals": [
+                    "Lambda.ServiceException",
+                    "Lambda.TooManyRequestsException",
+                    "Lambda.SdkClientException"
+                  ],
+                  "IntervalSeconds": 2,
+                  "MaxAttempts": 4,
+                  "BackoffRate": 2
+                }
+              ],
+              "Catch": [
+                {
+                  "ErrorEquals": [
+                    "PreflightFailed",
+                    "RateLimitReadBackFailed"
+                  ],
+                  "ResultPath": "$.error",
+                  "Next": "RateLimitsFailed"
+                },
+                {
+                  "ErrorEquals": [
+                    "ApprovalExpired"
+                  ],
+                  "ResultPath": "$.error",
+                  "Next": "AwaitReapprovalReadBack"
+                },
+                {
+                  "ErrorEquals": [
+                    "ApprovalMissing"
+                  ],
+                  "ResultPath": "$.error",
+                  "Next": "ApprovalMissing"
+                },
+                {
+                  "ErrorEquals": [
+                    "States.ALL"
+                  ],
+                  "ResultPath": "$.failure",
+                  "Next": "CleanupOnFailure"
+                }
+              ],
+              "Next": "ReadBack"
+            },
+            "ReadBack": {
+              "Type": "Task",
+              "Resource": "arn:aws:states:::lambda:invoke",
+              "Parameters": {
+                "FunctionName": "${TaskFunctionArn}",
+                "Payload": {
+                  "step": "read_back",
+                  "use_case_ref.$": "$.use_case_ref",
+                  "stage.$": "$.stage",
+                  "kit_digest.$": "$.kit_digest",
+                  "release_seq.$": "$.release_seq",
+                  "attempt_seq.$": "$.attempt_seq",
+                  "account_id.$": "States.ArrayGetItem(States.StringSplit($$.StateMachine.Id, ':'), 4)",
+                  "expected_fact_digests.$": "$.preflight.report.expected_fact_digests",
+                  "stack.$": "$.stack"
+                }
+              },
+              "ResultSelector": {
+                "receipt.$": "$.Payload"
+              },
+              "ResultPath": "$.read_back",
+              "Retry": [
+                {
+                  "ErrorEquals": [
+                    "Lambda.ServiceException",
+                    "Lambda.TooManyRequestsException",
+                    "Lambda.SdkClientException"
+                  ],
+                  "IntervalSeconds": 2,
+                  "MaxAttempts": 4,
+                  "BackoffRate": 2
+                }
+              ],
+              "Catch": [
+                {
+                  "ErrorEquals": [
+                    "PreflightFailed"
+                  ],
+                  "ResultPath": "$.error",
+                  "Next": "ReadBackFailed"
+                },
+                {
+                  "ErrorEquals": [
+                    "ApprovalExpired"
+                  ],
+                  "ResultPath": "$.error",
+                  "Next": "AwaitReapprovalReadBack"
+                },
+                {
+                  "ErrorEquals": [
+                    "ApprovalMissing"
+                  ],
+                  "ResultPath": "$.error",
+                  "Next": "ApprovalMissing"
+                },
+                {
+                  "ErrorEquals": [
+                    "States.ALL"
+                  ],
+                  "ResultPath": "$.failure",
+                  "Next": "CleanupOnFailure"
+                }
+              ],
+              "Next": "Ingest"
+            },
+            "Ingest": {
+              "Type": "Task",
+              "Resource": "arn:aws:states:::lambda:invoke",
+              "Parameters": {
+                "FunctionName": "${TaskFunctionArn}",
+                "Payload": {
+                  "step": "ingest",
+                  "use_case_ref.$": "$.use_case_ref",
+                  "stage.$": "$.stage",
+                  "kit_digest.$": "$.kit_digest",
+                  "attempt_seq.$": "$.attempt_seq",
+                  "docs_manifest.$": "$.preflight.report.docs_manifest"
+                }
+              },
+              "ResultSelector": {
+                "result.$": "$.Payload"
+              },
+              "ResultPath": "$.ingestion",
+              "Retry": [
+                {
+                  "ErrorEquals": [
+                    "Lambda.ServiceException",
+                    "Lambda.TooManyRequestsException",
+                    "Lambda.SdkClientException"
+                  ],
+                  "IntervalSeconds": 2,
+                  "MaxAttempts": 4,
+                  "BackoffRate": 2
+                },
+                {
+                  "ErrorEquals": [
+                    "IngestionPending"
+                  ],
+                  "IntervalSeconds": 20,
+                  "MaxAttempts": 45,
+                  "BackoffRate": 1
+                }
+              ],
+              "Catch": [
+                {
+                  "ErrorEquals": [
+                    "States.ALL"
+                  ],
+                  "ResultPath": "$.failure",
+                  "Next": "CleanupOnFailure"
+                }
+              ],
+              "Next": "TestCall"
+            },
+            "TestCall": {
+              "Type": "Task",
+              "Resource": "arn:aws:states:::lambda:invoke",
+              "Parameters": {
+                "FunctionName": "${TestCallFunctionArn}",
+                "Payload": {
+                  "use_case_ref.$": "$.use_case_ref",
+                  "stage.$": "$.stage",
+                  "kit_digest.$": "$.kit_digest"
+                }
+              },
+              "ResultSelector": {
+                "result.$": "$.Payload"
+              },
+              "ResultPath": "$.test_call",
+              "Retry": [
+                {
+                  "ErrorEquals": [
+                    "Lambda.ServiceException",
+                    "Lambda.TooManyRequestsException",
+                    "Lambda.SdkClientException"
+                  ],
+                  "IntervalSeconds": 2,
+                  "MaxAttempts": 4,
+                  "BackoffRate": 2
+                }
+              ],
+              "Next": "Doctor",
+              "Catch": [
+                {
+                  "ErrorEquals": [
+                    "States.ALL"
+                  ],
+                  "ResultPath": "$.failure",
+                  "Next": "CleanupOnFailure"
+                }
+              ]
+            },
+            "Doctor": {
+              "Type": "Task",
+              "Resource": "arn:aws:states:::lambda:invoke",
+              "Parameters": {
+                "FunctionName": "${TaskFunctionArn}",
+                "Payload": {
+                  "step": "doctor",
+                  "use_case_ref.$": "$.use_case_ref",
+                  "stage.$": "$.stage",
+                  "kit_digest.$": "$.kit_digest",
+                  "attempt_seq.$": "$.attempt_seq",
+                  "docs_manifest.$": "$.preflight.report.docs_manifest",
+                  "registry.$": "$.preflight.report.registry"
+                }
+              },
+              "ResultSelector": {
+                "result.$": "$.Payload"
+              },
+              "ResultPath": "$.doctor",
+              "Retry": [
+                {
+                  "ErrorEquals": [
+                    "Lambda.ServiceException",
+                    "Lambda.TooManyRequestsException",
+                    "Lambda.SdkClientException"
+                  ],
+                  "IntervalSeconds": 2,
+                  "MaxAttempts": 4,
+                  "BackoffRate": 2
+                }
+              ],
+              "Catch": [
+                {
+                  "ErrorEquals": [
+                    "States.ALL"
+                  ],
+                  "ResultPath": "$.failure",
+                  "Next": "CleanupOnFailure"
+                }
+              ],
+              "Next": "ReleaseLease"
+            },
+            "ReleaseLease": {
+              "Type": "Task",
+              "Resource": "arn:aws:states:::lambda:invoke",
+              "Parameters": {
+                "FunctionName": "${TaskFunctionArn}",
+                "Payload": {
+                  "step": "release",
+                  "use_case_ref.$": "$.use_case_ref",
+                  "stage.$": "$.stage",
+                  "owner_token.$": "$.lease.lease.owner_token"
+                }
+              },
+              "ResultPath": null,
+              "Retry": [
+                {
+                  "ErrorEquals": [
+                    "Lambda.ServiceException",
+                    "Lambda.TooManyRequestsException",
+                    "Lambda.SdkClientException"
+                  ],
+                  "IntervalSeconds": 2,
+                  "MaxAttempts": 4,
+                  "BackoffRate": 2
+                }
+              ],
+              "Next": "StageEvidence",
+              "Catch": [
+                {
+                  "ErrorEquals": [
+                    "States.ALL"
+                  ],
+                  "ResultPath": "$.failure",
+                  "Next": "FailedLeaseHeld"
+                }
+              ]
+            },
+            "StageEvidence": {
+              "Type": "Pass",
+              "InputPath": "$.read_back.receipt.receipt_digest",
+              "ResultPath": "$.receipt_digest",
+              "Next": "HookedUp"
+            },
+            "HookedUp": {
+              "Type": "Succeed"
+            },
+            "SettleStack": {
+              "Type": "Wait",
+              "Seconds": 15,
+              "Next": "DescribeSettlingStack"
+            },
+            "DescribeSettlingStack": {
+              "Type": "Task",
+              "Resource": "arn:aws:states:::aws-sdk:cloudformation:describeStacks",
+              "Parameters": {
+                "StackName.$": "$.preflight.report.stack_name"
+              },
+              "ResultPath": "$.settling",
+              "Catch": [
+                {
+                  "ErrorEquals": [
+                    "States.ALL"
+                  ],
+                  "ResultPath": "$.settle_error",
+                  "Next": "FailedLeaseHeld"
+                }
+              ],
+              "Next": "CountSettlePoll"
+            },
+            "CountSettlePoll": {
+              "Type": "Pass",
+              "Parameters": {
+                "value.$": "States.MathAdd($.polls.value, 1)"
+              },
+              "ResultPath": "$.polls",
+              "Next": "StackSettled"
+            },
+            "StackSettled": {
+              "Type": "Choice",
+              "Choices": [
+                {
+                  "Variable": "$.settling.Stacks[0].StackStatus",
+                  "StringEquals": "REVIEW_IN_PROGRESS",
+                  "Next": "CleanupOnFailure"
+                },
+                {
+                  "Variable": "$.settling.Stacks[0].StackStatus",
+                  "StringMatches": "*_IN_PROGRESS",
+                  "Next": "SettleBudget"
+                }
+              ],
+              "Default": "CleanupOnFailure"
+            },
+            "SettleBudget": {
+              "Type": "Choice",
+              "Choices": [
+                {
+                  "Variable": "$.polls.value",
+                  "NumericGreaterThan": 1700,
+                  "Next": "FailedLeaseHeld"
+                }
+              ],
+              "Default": "SettleStack"
+            },
+            "CleanupOnFailure": {
+              "Type": "Pass",
+              "Result": {
+                "then": "fail",
+                "polls": 0
+              },
+              "ResultPath": "$.cleanup_loop",
+              "Next": "Cleanup"
+            },
+            "Cleanup": {
+              "Type": "Task",
+              "Resource": "arn:aws:states:::lambda:invoke",
+              "Parameters": {
+                "FunctionName": "${TaskFunctionArn}",
+                "Payload": {
+                  "step": "cleanup",
+                  "use_case_ref.$": "$.use_case_ref",
+                  "stage.$": "$.stage",
+                  "kit_digest.$": "$.kit_digest",
+                  "attempt_seq.$": "$.attempt_seq",
+                  "polls.$": "$.cleanup_loop.polls"
+                }
+              },
+              "ResultSelector": {
+                "result.$": "$.Payload"
+              },
+              "ResultPath": "$.cleanup",
+              "Retry": [
+                {
+                  "ErrorEquals": [
+                    "Lambda.ServiceException",
+                    "Lambda.TooManyRequestsException",
+                    "Lambda.SdkClientException"
+                  ],
+                  "IntervalSeconds": 2,
+                  "MaxAttempts": 4,
+                  "BackoffRate": 2
+                }
+              ],
+              "Catch": [
+                {
+                  "ErrorEquals": [
+                    "ApprovalExpired",
+                    "ApprovalMissing",
+                    "CleanupRefused"
+                  ],
+                  "ResultPath": "$.cleanup_error",
+                  "Next": "AfterCleanup"
+                },
+                {
+                  "ErrorEquals": [
+                    "States.ALL"
+                  ],
+                  "ResultPath": "$.cleanup_error",
+                  "Next": "FailedLeaseHeld"
+                }
+              ],
+              "Next": "CleanupNext"
+            },
+            "CleanupNext": {
+              "Type": "Choice",
+              "Choices": [
+                {
+                  "Variable": "$.cleanup.result.action",
+                  "StringEquals": "delete",
+                  "Next": "DeleteFailedStack"
+                },
+                {
+                  "Or": [
+                    {
+                      "Variable": "$.cleanup.result.action",
+                      "StringEquals": "wait"
+                    },
+                    {
+                      "Variable": "$.cleanup.result.action",
+                      "StringEquals": "settling"
+                    }
+                  ],
+                  "Next": "CleanupBudget"
+                }
+              ],
+              "Default": "AfterCleanup"
+            },
+            "CleanupBudget": {
+              "Type": "Choice",
+              "Choices": [
+                {
+                  "Variable": "$.cleanup_loop.polls",
+                  "NumericGreaterThan": 90,
+                  "Next": "CleanupTimedOut"
+                }
+              ],
+              "Default": "WaitCleanup"
+            },
+            "CleanupTimedOut": {
+              "Type": "Choice",
+              "Choices": [
+                {
+                  "Variable": "$.cleanup.result.action",
+                  "StringEquals": "settling",
+                  "Next": "FailedLeaseHeld"
+                }
+              ],
+              "Default": "AfterCleanup"
+            },
+            "WaitCleanup": {
+              "Type": "Wait",
+              "Seconds": 20,
+              "Next": "CountCleanupPoll"
+            },
+            "CountCleanupPoll": {
+              "Type": "Pass",
+              "Parameters": {
+                "then.$": "$.cleanup_loop.then",
+                "polls.$": "States.MathAdd($.cleanup_loop.polls, 1)"
+              },
+              "ResultPath": "$.cleanup_loop",
+              "Next": "Cleanup"
+            },
+            "DeleteFailedStack": {
+              "Type": "Task",
+              "Resource": "arn:aws:states:::aws-sdk:cloudformation:deleteStack",
+              "Parameters": {
+                "StackName.$": "$.cleanup.result.stack_id",
+                "RoleARN.$": "$.cleanup.result.role_arn"
+              },
+              "ResultPath": null,
+              "Catch": [
+                {
+                  "ErrorEquals": [
+                    "States.ALL"
+                  ],
+                  "ResultPath": "$.cleanup_error",
+                  "Next": "AfterCleanup"
+                }
+              ],
+              "Next": "WaitCleanup"
+            },
+            "AfterCleanup": {
+              "Type": "Choice",
+              "Choices": [
+                {
+                  "Variable": "$.cleanup_loop.then",
+                  "StringEquals": "create",
+                  "Next": "BeforeCreateCleaned"
+                }
+              ],
+              "Default": "Diagnose"
+            },
+            "BeforeCreateCleaned": {
+              "Type": "Choice",
+              "Choices": [
+                {
+                  "And": [
+                    {
+                      "Variable": "$.cleanup.result.action",
+                      "IsPresent": true
+                    },
+                    {
+                      "Variable": "$.cleanup.result.action",
+                      "StringEquals": "gone"
+                    }
+                  ],
+                  "Next": "ApproveChangeSet"
+                }
+              ],
+              "Default": "Diagnose"
+            },
+            "Diagnose": {
+              "Type": "Task",
+              "Resource": "arn:aws:states:::lambda:invoke",
+              "Parameters": {
+                "FunctionName": "${TaskFunctionArn}",
+                "Payload": {
+                  "step": "diagnose",
+                  "use_case_ref.$": "$.use_case_ref",
+                  "stage.$": "$.stage",
+                  "kit_digest.$": "$.kit_digest",
+                  "attempt_seq.$": "$.attempt_seq",
+                  "started_at.$": "$$.Execution.StartTime",
+                  "failure.$": "$.failure"
+                }
+              },
+              "ResultPath": null,
+              "Retry": [
+                {
+                  "ErrorEquals": [
+                    "Lambda.ServiceException",
+                    "Lambda.TooManyRequestsException",
+                    "Lambda.SdkClientException"
+                  ],
+                  "IntervalSeconds": 2,
+                  "MaxAttempts": 4,
+                  "BackoffRate": 2
+                }
+              ],
+              "Catch": [
+                {
+                  "ErrorEquals": [
+                    "States.ALL"
+                  ],
+                  "ResultPath": "$.diagnose_error",
+                  "Next": "ReleaseLeaseOnFailure"
+                }
+              ],
+              "Next": "ReleaseLeaseOnFailure"
+            },
+            "ReleaseLeaseOnFailure": {
+              "Type": "Task",
+              "Resource": "arn:aws:states:::lambda:invoke",
+              "Parameters": {
+                "FunctionName": "${TaskFunctionArn}",
+                "Payload": {
+                  "step": "release",
+                  "use_case_ref.$": "$.use_case_ref",
+                  "stage.$": "$.stage",
+                  "owner_token.$": "$.lease.lease.owner_token"
+                }
+              },
+              "ResultPath": null,
+              "Retry": [
+                {
+                  "ErrorEquals": [
+                    "Lambda.ServiceException",
+                    "Lambda.TooManyRequestsException",
+                    "Lambda.SdkClientException"
+                  ],
+                  "IntervalSeconds": 2,
+                  "MaxAttempts": 4,
+                  "BackoffRate": 2
+                }
+              ],
+              "Catch": [
+                {
+                  "ErrorEquals": [
+                    "States.ALL"
+                  ],
+                  "ResultPath": "$.release_error",
+                  "Next": "FailedLeaseHeld"
+                }
+              ],
+              "Next": "Failed"
+            },
+            "LeaseRefused": {
+              "Type": "Fail",
+              "Error": "LeaseRefused",
+              "Cause": "Another attempt holds this use case and stage, or the release is stale."
+            },
+            "PreflightFailed": {
+              "Type": "Pass",
+              "Result": {
+                "Error": "PreflightFailed",
+                "Cause": "A blocking preflight or change-set rule failed; nothing was written. See the task output."
+              },
+              "ResultPath": "$.failure",
+              "Next": "CleanupOnFailure"
+            },
+            "ApprovalMissing": {
+              "Type": "Pass",
+              "Result": {
+                "Error": "ApprovalMissing",
+                "Cause": "No approval exists for this use case, stage and kit digest."
+              },
+              "ResultPath": "$.failure",
+              "Next": "CleanupOnFailure"
+            },
+            "ReapprovalTimedOut": {
+              "Type": "Pass",
+              "Result": {
+                "Error": "ReapprovalTimedOut",
+                "Cause": "Nobody re-approved the expired stage window in time."
+              },
+              "ResultPath": "$.failure",
+              "Next": "CleanupOnFailure"
+            },
+            "ChangeSetFailed": {
+              "Type": "Pass",
+              "Result": {
+                "Error": "ChangeSetFailed",
+                "Cause": "CloudFormation could not create the change set."
+              },
+              "ResultPath": "$.failure",
+              "Next": "CleanupOnFailure"
+            },
+            "StackFailed": {
+              "Type": "Pass",
+              "Result": {
+                "Error": "StackFailed",
+                "Cause": "The stack did not reach CREATE_COMPLETE or UPDATE_COMPLETE."
+              },
+              "ResultPath": "$.failure",
+              "Next": "CleanupOnFailure"
+            },
+            "ReadBackFailed": {
+              "Type": "Pass",
+              "Result": {
+                "Error": "ReadBackFailed",
+                "Cause": "Live facts differ from the plan after apply; the binding stays quarantined."
+              },
+              "ResultPath": "$.failure",
+              "Next": "CleanupOnFailure"
+            },
+            "RateLimitsFailed": {
+              "Type": "Pass",
+              "Result": {
+                "Error": "RateLimitsFailed",
+                "Cause": "A rate limit is outside the use case's owned IDs or differs from the pinned Control data on read back."
+              },
+              "ResultPath": "$.failure",
+              "Next": "CleanupOnFailure"
+            },
+            "PollBudgetExceeded": {
+              "Type": "Pass",
+              "Result": {
+                "Error": "PollBudgetExceeded",
+                "Cause": "The polling loops reached their cap under the 25,000 history-event limit."
+              },
+              "ResultPath": "$.failure",
+              "Next": "CleanupOnFailure"
+            },
+            "StackPollBudgetExceeded": {
+              "Type": "Pass",
+              "Result": {
+                "Error": "PollBudgetExceeded",
+                "Cause": "The stack polling loop reached its cap while the stack may still be changing; the lease stays held."
+              },
+              "ResultPath": "$.failure",
+              "Next": "FailedLeaseHeld"
+            },
+            "Failed": {
+              "Type": "Fail",
+              "ErrorPath": "$.failure.Error",
+              "CausePath": "$.failure.Cause"
+            },
+            "FailedLeaseHeld": {
+              "Type": "Fail",
+              "ErrorPath": "$.failure.Error",
+              "CausePath": "$.failure.Cause"
+            }
+          }
+        }
+      Tags:
+        - {Key: aigp:project, Value: AIGP}
+        - {Key: aigp:capability, Value: deployment}
+        - {Key: aigp:managed-by, Value: cloudformation}
+Outputs:
+  HookupFlowArn:
+    Value: !Ref HookupFlow
+  HookupTableName:
+    Value: !Ref HookupTable
+  RateLimitFunctionArn:
+    Value: !GetAtt RateLimitFunction.Arn
+  HookupTaskRoleArn:
+    Value: !GetAtt TaskRole.Arn
+  # T10.12: the Console's model route invokes it (console.yaml HookupTaskFunctionArn).
+  HookupTaskFunctionArn:
+    Value: !GetAtt TaskFunction.Arn

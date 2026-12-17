@@ -1,0 +1,13 @@
+# guard-hook.yaml (plan X-5): the hooks stay scoped to the environment's stacks and never target DELETE.
+let hooks = Resources.*[ Type == 'AWS::CloudFormation::GuardHook' ]
+
+rule guard_hooks_match_only_np_stacks when %hooks !empty {
+    %hooks.Properties.StackFilters.FilteringCriteria == 'ALL'
+    %hooks.Properties.StackFilters.StackNames.Include[*].'Fn::Sub' == 'aigp-${AigpEnvironmentName}-*'
+    %hooks.Properties.StackFilters.StackRoles !exists
+}
+
+rule guard_hooks_never_target_delete when %hooks !empty {
+    %hooks.Properties.TargetFilters.Actions exists
+    %hooks.Properties.TargetFilters.Actions[*] != 'DELETE'
+}

@@ -1,0 +1,44 @@
+# ProvisioningFlowRole grants (provisioning-flow.yaml), rendered by tools/iam_render.py when host.py plans the stack.
+# Owners as in console.ConsoleApiRole.yaml. The state machine runs the CloudFormation calls of aigp-np-uc-* stacks
+# only, reads the pinned binding template version and passes only the provisioning service role.
+role: provisioning-flow.ProvisioningFlowRole
+policies:
+  ProvisioningFlow:
+    - Sid: TaskSteps
+      Requirement: aigp.control.provisioning-flow.flow
+      Action: lambda:InvokeFunction
+      Resource: !GetAtt ProvisioningTaskFunction.Arn
+    - Sid: BindingChangeSets
+      Requirement: aigp.control.provisioning-flow.flow
+      Action: [cloudformation:CreateChangeSet, cloudformation:DescribeChangeSet, cloudformation:ExecuteChangeSet,
+               cloudformation:DescribeStacks,
+               # CreateChangeSet and ExecuteChangeSet with stack Tags need these (service authorization reference).
+               cloudformation:TagResource, cloudformation:UntagResource]
+      Resource: !Sub "arn:${AWS::Partition}:cloudformation:${AWS::Region}:${AWS::AccountId}:stack/aigp-np-uc-*/*"
+    - Sid: PinnedBindingTemplate  # CloudFormation reads TemplateURL with the caller's credentials
+      Requirement: aigp.control.provisioning-flow.flow
+      Action: s3:GetObjectVersion
+      Resource: !Sub "arn:${AWS::Partition}:s3:::${TemplateBucket}/${TemplateKey}"
+    - Sid: PassOnlyTheProvisioningServiceRole
+      Requirement: harness.iam.inspect-and-pass
+      Action: iam:PassRole
+      Resource: !GetAtt ProvisioningServiceRole.Arn
+      Condition:
+        StringEquals:
+          iam:PassedToService: cloudformation.amazonaws.com
+    - Sid: FlowLogDelivery
+      Requirement: aigp.control.provisioning-flow.flow
+      Action:
+        - logs:CreateLogDelivery
+        - logs:GetLogDelivery
+        - logs:UpdateLogDelivery
+        - logs:DeleteLogDelivery
+        - logs:ListLogDeliveries
+        - logs:PutResourcePolicy
+        - logs:DescribeResourcePolicies
+        - logs:DescribeLogGroups
+      Resource: "*"
+    - Sid: Tracing
+      Requirement: harness.observability.emit
+      Action: [xray:PutTraceSegments, xray:PutTelemetryRecords]
+      Resource: "*"

@@ -1,0 +1,109 @@
+{
+  "schema_version": "1",
+  "capability": "policies",
+  "owner": "aigp-agentic-harness",
+  "catalog_ref": "policies",
+  "fingerprint_paths": [
+    "blueprints/governance/policies/**",
+    "sdk/runtime/src/agentic_harness/governance/policies/**",
+    "tests/unit/agentic_policies/**/*.py",
+    "tests/unit/test_agentic_policies.py",
+    "tests/unit/test_temporal_policies.py"
+  ],
+  "probes": [
+    {
+      "probe_id": "policies.local",
+      "title": "Policies deterministic local behavior",
+      "owner": "aigp-agentic-harness",
+      "phase": "local",
+      "runner_kind": "adapter",
+      "runner_ref": "blueprints.governance.policies.certification.adapters:local"
+    },
+    {
+      "probe_id": "policies.architecture",
+      "title": "Policies ownership and import boundaries",
+      "owner": "aigp-agentic-harness",
+      "phase": "architecture",
+      "dependencies": [
+        "policies.local"
+      ],
+      "runner_kind": "adapter",
+      "runner_ref": "blueprints.governance.policies.certification.adapters:architecture"
+    },
+    {
+      "probe_id": "policies.contracts",
+      "title": "Policies public contract compatibility",
+      "owner": "aigp-agentic-harness",
+      "phase": "contracts",
+      "dependencies": [
+        "policies.architecture"
+      ],
+      "runner_kind": "adapter",
+      "runner_ref": "blueprints.governance.policies.certification.adapters:contracts"
+    },
+    {
+      "probe_id": "policies.integration.contracts",
+      "title": "Policies consumes immutable contracts and evidence ports",
+      "owner": "aigp-agentic-harness",
+      "phase": "integration",
+      "dependencies": [
+        "policies.contracts"
+      ],
+      "runner_kind": "adapter",
+      "runner_ref": "blueprints.governance.policies.certification.adapters:integration_contracts"
+    },
+    {
+      "probe_id": "policies.integration.identity",
+      "title": "Policies consumes trusted identity dimensions",
+      "owner": "aigp-agentic-harness",
+      "phase": "integration",
+      "dependencies": [
+        "policies.contracts"
+      ],
+      "runner_kind": "adapter",
+      "runner_ref": "blueprints.governance.policies.certification.adapters:integration_identity"
+    },
+    {
+      "probe_id": "policies.integration.observability",
+      "title": "Policies emits bounded evidence through an injected telemetry sink",
+      "owner": "aigp-agentic-harness",
+      "phase": "integration",
+      "dependencies": [
+        "policies.contracts"
+      ],
+      "runner_kind": "adapter",
+      "runner_ref": "blueprints.governance.policies.certification.adapters:integration_observability"
+    }
+  ],
+  "integration_edges": [
+    {
+      "edge_id": "policies.contracts.evidence",
+      "provider": "contracts",
+      "consumer": "policies",
+      "contract": "agentic_contracts.TelemetrySink",
+      "probe_id": "policies.integration.contracts"
+    },
+    {
+      "edge_id": "policies.identity.dimensions",
+      "provider": "identity",
+      "consumer": "policies",
+      "contract": "agentic_identity.IdentityContext",
+      "probe_id": "policies.integration.identity"
+    },
+    {
+      "edge_id": "policies.observability.telemetry",
+      "provider": "observability",
+      "consumer": "policies",
+      "contract": "agentic_contracts.TelemetrySink",
+      "probe_id": "policies.integration.observability"
+    }
+  ],
+  "provider_live_requirements": [
+    {
+      "requirement_id": "provider-live.policies",
+      "evidence_contract": "agentic.testing.provider-live-evidence@v1",
+      "description": "The adopting workload must prove policies behavior against its selected live provider through content-bound certification evidence.",
+      "required": true
+    }
+  ]
+}

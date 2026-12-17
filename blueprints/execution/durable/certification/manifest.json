@@ -1,0 +1,60 @@
+{
+  "schema_version": "1",
+  "capability": "durable",
+  "owner": "aigp-agentic-harness",
+  "catalog_ref": "durable",
+  "fingerprint_paths": [
+    "blueprints/execution/durable/**",
+    "sdk/runtime/src/agentic_harness/execution/durable/**",
+    "tests/unit/agentic_durable/**"
+  ],
+  "probes": [
+    {
+      "probe_id": "durable.contracts",
+      "title": "Durable authority and continuation contracts",
+      "owner": "aigp-agentic-harness",
+      "phase": "contracts",
+      "runner_kind": "adapter",
+      "runner_ref": "blueprints.execution.durable.certification.adapters:contracts"
+    },
+    {
+      "probe_id": "durable.architecture",
+      "title": "Durable lifecycle, replay, and fencing architecture",
+      "owner": "aigp-agentic-harness",
+      "phase": "architecture",
+      "dependencies": [
+        "durable.contracts"
+      ],
+      "runner_kind": "adapter",
+      "runner_ref": "blueprints.execution.durable.certification.adapters:architecture"
+    },
+    {
+      "probe_id": "durable.local",
+      "title": "Durable local checkpoint and replay engine",
+      "owner": "aigp-agentic-harness",
+      "phase": "local",
+      "dependencies": [
+        "durable.architecture"
+      ],
+      "runner_kind": "adapter",
+      "runner_ref": "blueprints.execution.durable.certification.adapters:local"
+    }
+  ],
+  "integration_edges": [
+    {
+      "edge_id": "durable.observability.continuation",
+      "provider": "observability",
+      "consumer": "durable",
+      "contract": "agentic.observability.journey-continuation@v1",
+      "probe_id": "durable.contracts"
+    }
+  ],
+  "provider_live_requirements": [
+    {
+      "requirement_id": "provider-live.durable",
+      "evidence_contract": "agentic.testing.provider-live-evidence@v1",
+      "description": "The adopting workload must prove durable behavior against its selected live provider through content-bound certification evidence.",
+      "required": true
+    }
+  ]
+}

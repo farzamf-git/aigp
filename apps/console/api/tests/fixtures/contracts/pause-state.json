@@ -1,0 +1,91 @@
+{
+  "capped": {
+    "blocking_target_refs": [],
+    "capped_target_refs": [
+      "budget:use_case"
+    ],
+    "engine_active_without_override": [],
+    "engine_state": {},
+    "expired_target_refs": [],
+    "failed_target_refs": {},
+    "gateway_published": true,
+    "overrides": [
+      {
+        "action": "cap_budget",
+        "authorization_decision_ref": "authorization:11111111-0000-4000-8000-000000000008",
+        "budget_limit_usd": "0.000001",
+        "created_at": "2026-12-11T10:46:55.739681Z",
+        "expires_at": "2026-12-11T11:46:55.738550Z",
+        "override_ref": "override:sha256:f92e8c9798fb10d895d973571d9d27f586a5ef0b9bd240435783e3242c1dc447",
+        "reason_code": "budget_capped",
+        "requested_by_ref": "actor:executor",
+        "routing_scope": "application:spoke-a",
+        "target_ref": "budget:use_case",
+        "version": 1
+      }
+    ],
+    "pending_target_refs": [],
+    "policy_operation_ref": null,
+    "routing_scope": "application:spoke-a"
+  },
+  "paused": {
+    "blocking_target_refs": [
+      "*"
+    ],
+    "capped_target_refs": [],
+    "engine_active_without_override": [],
+    "engine_state": {},
+    "expired_target_refs": [],
+    "failed_target_refs": {},
+    "gateway_published": true,
+    "overrides": [
+      {
+        "action": "disable",
+        "authorization_decision_ref": "authorization:85831d7a-f505-4876-abaf-a6a4652cb959",
+        "created_at": "2026-12-11T10:46:55.730449Z",
+        "expires_at": "2026-12-11T11:46:55.670494Z",
+        "override_ref": "override:sha256:cfd12734009ac830641c9c389752e6fd87c928dd8f8681a69e0307c0e03e946a",
+        "reason_code": "executor_pause",
+        "requested_by_ref": "actor:executor",
+        "routing_scope": "application:spoke-a",
+        "target_ref": "*",
+        "version": 1
+      }
+    ],
+    "pending_target_refs": [],
+    "policy_operation_ref": null,
+    "routing_scope": "application:spoke-a"
+  },
+  "restore_without_version": {
+    "body": {
+      "detail": "resilience override version conflict"
+    },
+    "status": 409
+  },
+  "restored": {
+    "blocking_target_refs": [],
+    "capped_target_refs": [],
+    "engine_active_without_override": [],
+    "engine_state": {},
+    "expired_target_refs": [],
+    "failed_target_refs": {},
+    "gateway_published": true,
+    "overrides": [
+      {
+        "action": "restore",
+        "authorization_decision_ref": "authorization:11111111-0000-4000-8000-000000000009",
+        "created_at": "2026-12-11T10:46:55.737579Z",
+        "expires_at": "2026-12-11T11:46:55.670494Z",
+        "override_ref": "override:sha256:cfd12734009ac830641c9c389752e6fd87c928dd8f8681a69e0307c0e03e946a",
+        "reason_code": "executor_restore",
+        "requested_by_ref": "actor:executor",
+        "routing_scope": "application:spoke-a",
+        "target_ref": "*",
+        "version": 2
+      }
+    ],
+    "pending_target_refs": [],
+    "policy_operation_ref": null,
+    "routing_scope": "application:spoke-a"
+  }
+}

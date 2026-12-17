@@ -1,0 +1,60 @@
+{
+  "schema_version": "1",
+  "capability": "aws",
+  "owner": "aigp-agentic-harness",
+  "catalog_ref": "aws",
+  "fingerprint_paths": [
+    "blueprints/shared/aws/**",
+    "sdk/runtime/src/agentic_harness/shared/aws/**"
+  ],
+  "probes": [
+    {
+      "probe_id": "shared.aws.local",
+      "title": "AWS foundation deterministic local behavior",
+      "owner": "aigp-agentic-harness",
+      "phase": "local",
+      "runner_kind": "adapter",
+      "runner_ref": "blueprints.shared.aws.certification.adapters:local"
+    },
+    {
+      "probe_id": "shared.aws.architecture",
+      "title": "AWS foundation architecture boundaries",
+      "owner": "aigp-agentic-harness",
+      "phase": "architecture",
+      "dependencies": [
+        "shared.aws.local"
+      ],
+      "runner_kind": "adapter",
+      "runner_ref": "blueprints.shared.aws.certification.adapters:architecture"
+    },
+    {
+      "probe_id": "shared.aws.contracts",
+      "title": "AWS foundation and Config integration conformance",
+      "owner": "aigp-agentic-harness",
+      "phase": "contracts",
+      "dependencies": [
+        "shared.aws.local",
+        "shared.config.contracts"
+      ],
+      "runner_kind": "adapter",
+      "runner_ref": "blueprints.shared.aws.certification.adapters:contracts"
+    }
+  ],
+  "integration_edges": [
+    {
+      "edge_id": "shared.aws.consumes-config",
+      "provider": "config",
+      "consumer": "aws",
+      "contract": "agentic-config-aws-environment-v1",
+      "probe_id": "shared.aws.contracts"
+    }
+  ],
+  "provider_live_requirements": [
+    {
+      "requirement_id": "provider-live.aws",
+      "evidence_contract": "agentic.testing.provider-live-evidence@v1",
+      "description": "The adopting workload must prove aws behavior against its selected live provider through content-bound certification evidence.",
+      "required": true
+    }
+  ]
+}

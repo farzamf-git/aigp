@@ -1,0 +1,10 @@
+# AWS::IAM::Role: resource requirements, non-IAM facts only (tools/resource_requirements.py, README.md).
+type: AWS::IAM::Role
+limits:
+  # Read by deploy_preflight.policy_size_failures and the iam_render packer (T3.4).
+  inline_policy_bytes:
+    value: 10240
+    evidence: "IAM quotas: all inline policies of one role together, JSON without whitespace (np 15 Nov rollback at this limit)"
+  managed_policies:
+    value: 20
+    evidence: "IAM quotas: managed policies attached to one role (owner brief, T3.4); an account's own quota can be lower"

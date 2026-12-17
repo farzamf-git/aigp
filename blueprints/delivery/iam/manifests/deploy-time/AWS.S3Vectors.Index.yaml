@@ -1,0 +1,17 @@
+# AWS::S3Vectors::Index: deploy-time permissions (registry handlers + overlay), IAM module (README.md).
+type: AWS::S3Vectors::Index
+doc: https://docs.aws.amazon.com/AWSCloudFormation/latest/TemplateReference/aws-resource-s3vectors-index.html
+registry: {schema_sha256: 9ea257acc5d2e477042f6d657472edd09a3f207764215f3d8b7d241b36aaa413, time_created: '2025-10-28T16:43:56.496000+00:00',
+  fetched: '2026-11-11'}
+deploy:
+  create: ['s3vectors:CreateIndex', 's3vectors:GetIndex', 's3vectors:TagResource']
+  read: ['s3vectors:GetIndex', 's3vectors:ListTagsForResource']
+  update: ['s3vectors:GetIndex', 's3vectors:ListTagsForResource', 's3vectors:TagResource', 's3vectors:UntagResource']
+  delete: ['s3vectors:DeleteIndex', 's3vectors:GetIndex']
+  list: ['s3vectors:ListIndexes']
+overlay:
+- handlers: [create]
+  actions: ['s3vectors:ListTagsForResource']
+  evidence: CloudTrail, np hook-up attempt 5 (probe stack, dev stage service role aigp-np-stage-dev-StageServiceRole-*) 2026-11-11T02:58:06Z
+    s3vectors ListTagsForResource AccessDenied during CREATE (the registry lists it under read only; CloudFormation reads
+    after create)

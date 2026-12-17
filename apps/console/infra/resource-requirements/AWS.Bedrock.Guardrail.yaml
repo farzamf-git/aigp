@@ -1,0 +1,3 @@
+# AWS::Bedrock::Guardrail: resource requirements, non-IAM facts only (tools/resource_requirements.py, README.md).
+type: AWS::Bedrock::Guardrail
+key_property: KmsKeyArn

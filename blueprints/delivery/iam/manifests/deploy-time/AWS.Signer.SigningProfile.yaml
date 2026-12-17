@@ -1,0 +1,11 @@
+# AWS::Signer::SigningProfile: deploy-time permissions (registry handlers + overlay), IAM module (README.md).
+type: AWS::Signer::SigningProfile
+doc: https://docs.aws.amazon.com/AWSCloudFormation/latest/TemplateReference/aws-resource-signer-signingprofile.html
+registry: {schema_sha256: f21fee00572a32be323704cc3afaff641098679cb68f300431091883acb3f03a, time_created: '2020-07-24T15:10:42.261000+00:00',
+  fetched: '2026-11-11'}
+deploy:
+  create: ['signer:PutSigningProfile', 'signer:TagResource']
+  read: ['signer:GetSigningProfile']
+  update: ['signer:GetSigningProfile', 'signer:TagResource', 'signer:UntagResource']
+  delete: ['signer:CancelSigningProfile', 'signer:GetSigningProfile']
+  list: ['signer:ListSigningProfiles']

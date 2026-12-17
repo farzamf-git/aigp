@@ -1,0 +1,12 @@
+# AWS::RDS::DBSubnetGroup: deploy-time permissions (registry handlers + overlay), IAM module (README.md).
+type: AWS::RDS::DBSubnetGroup
+doc: https://docs.aws.amazon.com/AWSCloudFormation/latest/TemplateReference/aws-resource-rds-dbsubnetgroup.html
+registry: {schema_sha256: 1ecc967a015dfab424d8625032c8f5d3499d51fa25e91dbf39e135eb971e419e, time_created: '2021-09-24T10:28:21.839000+00:00',
+  fetched: '2026-11-11'}
+deploy:
+  create: ['iam:CreateServiceLinkedRole', 'rds:AddTagsToResource', 'rds:CreateDBSubnetGroup', 'rds:DescribeDBSubnetGroups',
+    'rds:ListTagsForResource', 'rds:RemoveTagsFromResource']
+  read: ['rds:DescribeDBSubnetGroups', 'rds:ListTagsForResource']
+  update: ['rds:AddTagsToResource', 'rds:DescribeDBSubnetGroups', 'rds:ListTagsForResource', 'rds:ModifyDBSubnetGroup', 'rds:RemoveTagsFromResource']
+  delete: ['rds:DeleteDBSubnetGroup', 'rds:DescribeDBSubnetGroups', 'rds:ListTagsForResource']
+  list: ['rds:DescribeDBSubnetGroups']

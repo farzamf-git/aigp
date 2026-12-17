@@ -1,0 +1,60 @@
+{
+  "schema_version": "1",
+  "capability": "config",
+  "owner": "aigp-agentic-harness",
+  "catalog_ref": "config",
+  "fingerprint_paths": [
+    "blueprints/shared/config/**",
+    "sdk/runtime/src/agentic_harness/shared/config/**"
+  ],
+  "probes": [
+    {
+      "probe_id": "shared.config.local",
+      "title": "Config deterministic local behavior",
+      "owner": "aigp-agentic-harness",
+      "phase": "local",
+      "runner_kind": "adapter",
+      "runner_ref": "blueprints.shared.config.certification.adapters:local"
+    },
+    {
+      "probe_id": "shared.config.architecture",
+      "title": "Config architecture boundaries",
+      "owner": "aigp-agentic-harness",
+      "phase": "architecture",
+      "dependencies": [
+        "shared.config.local"
+      ],
+      "runner_kind": "adapter",
+      "runner_ref": "blueprints.shared.config.certification.adapters:architecture"
+    },
+    {
+      "probe_id": "shared.config.contracts",
+      "title": "Config and Contracts integration conformance",
+      "owner": "aigp-agentic-harness",
+      "phase": "contracts",
+      "dependencies": [
+        "shared.config.local",
+        "shared.contracts.contracts"
+      ],
+      "runner_kind": "adapter",
+      "runner_ref": "blueprints.shared.config.certification.adapters:contracts"
+    }
+  ],
+  "integration_edges": [
+    {
+      "edge_id": "shared.config.consumes-contracts",
+      "provider": "contracts",
+      "consumer": "config",
+      "contract": "agentic-contracts-schema-conventions-v1",
+      "probe_id": "shared.config.contracts"
+    }
+  ],
+  "provider_live_requirements": [
+    {
+      "requirement_id": "provider-live.config",
+      "evidence_contract": "agentic.testing.provider-live-evidence@v1",
+      "description": "The adopting workload must prove config behavior against its selected live provider through content-bound certification evidence.",
+      "required": true
+    }
+  ]
+}

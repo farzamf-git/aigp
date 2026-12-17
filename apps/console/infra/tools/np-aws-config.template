@@ -1,0 +1,14 @@
+# The AWS config file the np tools read (AWS_CONFIG_FILE). No account secret lives here: write it with
+#   uv run --no-sync python apps/console/infra/tools/np_console.py aws-config > /tmp/aigp-np-aws-config
+# which fills the live-check role and its ARN from the environment data file (account, live_runner.live_check_role).
+# [default] is the source credential that may assume the live-check role. Example with ada (replace the account
+# and role with yours; the role is never the owner's Admin for writes):
+#   credential_process = ada credentials print --account <your-account> --role <your-role>
+[default]
+region = {region}
+
+[profile {role}]
+role_arn = {role_arn}
+source_profile = default
+role_session_name = {role}
+region = {region}

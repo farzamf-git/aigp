@@ -1,0 +1,4 @@
+build/
+tabs/*.html
+__pycache__/
+shots/

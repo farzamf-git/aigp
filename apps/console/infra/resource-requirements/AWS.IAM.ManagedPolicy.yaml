@@ -1,0 +1,7 @@
+# AWS::IAM::ManagedPolicy: resource requirements, non-IAM facts only (tools/resource_requirements.py, README.md).
+type: AWS::IAM::ManagedPolicy
+limits:
+  # Read by deploy_preflight.policy_size_failures and the iam_render packer (T3.4).
+  document_chars:
+    value: 6144
+    evidence: "IAM quotas: one customer managed policy document, JSON without whitespace"

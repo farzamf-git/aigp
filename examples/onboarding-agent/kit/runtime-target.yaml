@@ -1,0 +1,63 @@
+# Build-owned fragment: the probe Runtime as an HTTP (A2A) target on the AIGP demo Gateway aigp-np-gw, so
+# Try the agent (BLD-3) calls POST <gateway>/probe-runtime/invocations. Composed after the AIGP use-case
+# dedicated-services template; it reuses that template's Runtime, GatewayIdentifier and RuntimeAllowedScope.
+# OAUTH CLIENT_CREDENTIALS: the Gateway validates the caller (its own CUSTOM_JWT and interceptors), then calls the
+# Runtime with its own token from AgentCore Identity (the AIGP identity stack's Gateway runtime provider). That call
+# carries the Gateway's workload identity chain, which the Runtime's AllowedWorkloadConfiguration requires.
+# JWT_PASSTHROUGH never calls AgentCore Identity: np 2026-11-12 19:10, 401 "Transaction token required"
+# (gateway-outbound-auth.html: Runtime targets support client credentials, not token exchange).
+AWSTemplateFormatVersion: "2010-09-09"
+Parameters:
+  GatewayRuntimeCredentialProviderArn:
+    Type: AWS::SSM::Parameter::Value<String>
+    Description: >-
+      SSM parameter with the Gateway runtime OAuth2 credential provider ARN (the np identity stack output
+      GatewayRuntimeCredentialProviderArn); the AIGP Gateway role may fetch tokens only from it.
+Resources:
+  RuntimeTarget:
+    Type: AWS::BedrockAgentCore::GatewayTarget
+    Properties:
+      GatewayIdentifier: !Ref GatewayIdentifier
+      Name: !Sub "${ResourcePrefix}-runtime"
+      Description: The probe Runtime through the Gateway (Try the agent).
+      CredentialProviderConfigurations:
+        - CredentialProviderType: OAUTH
+          CredentialProvider:
+            OauthCredentialProvider:
+              ProviderArn: !Ref GatewayRuntimeCredentialProviderArn
+              GrantType: CLIENT_CREDENTIALS
+              Scopes: [!Ref RuntimeAllowedScope]
+      # The conversation, user, client and job IDs and the trace context reach the Runtime (6 of at most 10).
+      MetadataConfiguration:
+        AllowedRequestHeaders:
+          - X-Amzn-Bedrock-AgentCore-Runtime-Custom-Policy-Session-Id
+          - X-Amzn-Bedrock-AgentCore-Runtime-Custom-User-Id
+          - X-Amzn-Bedrock-AgentCore-Runtime-Custom-Client-Id
+          - X-Amzn-Bedrock-AgentCore-Runtime-Custom-Job-Id
+          - traceparent
+          - baggage
+      TargetConfiguration:
+        Http:
+          AgentcoreRuntime:
+            Arn: !GetAtt Runtime.AgentRuntimeArn
+            # An HTTP-protocol Runtime target needs a schema (gateway-target-http-runtime.html); without one the
+            # Gateway's policy engine refuses the Runtime-route permit ("dynamic target", np 2026-11-14). One path,
+            # POST /invocations, with the request fields src/onboarding_agent/app.py handle() reads.
+            Schema:
+              Source:
+                InlinePayload: |
+                  {"openapi": "3.0.3",
+                   "info": {"title": "onboarding-agent Runtime", "version": "1"},
+                   "paths": {"/invocations": {"post": {
+                     "operationId": "invokeOnboardingAgent",
+                     "requestBody": {"required": true, "content": {"application/json": {"schema": {
+                       "type": "object", "required": ["prompt"],
+                       "properties": {
+                         "prompt": {"type": "string", "minLength": 1},
+                         "fault": {"type": "string", "enum": ["primary_server_error"]}}}}}},
+                     "responses": {"200": {"description": "The answer, a platform refusal or an input error",
+                       "content": {"application/json": {"schema": {"type": "object"}}}}}}}}}
+Outputs:
+  RuntimeTargetId: {Value: !GetAtt RuntimeTarget.TargetId}
+  # The kit owns this name: agentic-harness np.toml reads it from here (kit:dev/RuntimeTarget.Name), never a copy.
+  RuntimeTargetName: {Value: !Sub "${ResourcePrefix}-runtime"}

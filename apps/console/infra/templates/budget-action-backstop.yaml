@@ -1,0 +1,111 @@
+AWSTemplateFormatVersion: "2010-09-09"
+Description: >-
+  AIGP CTL-7 account backstop. An AWS Budgets action in MANUAL approval mode that, once a human
+  approves it, attaches a deny on model and AgentCore invoke to the listed roles. Budgets data lags
+  (up to three updates a day), so the per-request AIGP hold stays the real limit; this is the backstop.
+Parameters:
+  BudgetName:
+    Type: String
+    AllowedPattern: "^aigp-[a-z0-9-]{1,90}$"
+  MonthlyLimitUsd:
+    Type: Number
+    MinValue: 1
+  ActionThresholdPercent:
+    Type: Number
+    MinValue: 1
+    MaxValue: 1000
+  ApproverEmail:
+    Type: String
+    AllowedPattern: "^[^@\\s]+@[^@\\s]+\\.[^@\\s]+$"
+    Description: Receives the approval request; nothing is applied until this person approves.
+  TargetRoleNames:
+    Type: CommaDelimitedList
+    Description: Names of every role that may sign model or AgentCore invoke calls (np.toml TargetRoleNames).
+  PermissionsBoundaryArn:
+    Type: String
+    AllowedPattern: "^arn:aws[a-z-]*:iam::[0-9]{12}:policy/[A-Za-z0-9+=,.@_/-]{1,128}$"
+Resources:
+  InvokeDenyPolicy:
+    Type: AWS::IAM::ManagedPolicy
+    DeletionPolicy: Retain
+    UpdateReplacePolicy: Retain
+    Properties:
+      Description: AIGP budget backstop; attached only by an approved Budgets action.
+      PolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Sid: DenyModelAndAgentCoreInvoke
+            Effect: Deny
+            Action:
+              - bedrock:InvokeModel*
+              - bedrock-agentcore:InvokeAgentRuntime*
+              - bedrock-agentcore:InvokeGateway
+            Resource: "*"
+  Budget:
+    Type: AWS::Budgets::Budget
+    DeletionPolicy: Retain
+    UpdateReplacePolicy: Retain
+    Properties:
+      Budget:
+        BudgetName: !Ref BudgetName
+        BudgetType: COST
+        TimeUnit: MONTHLY
+        BudgetLimit: {Amount: !Ref MonthlyLimitUsd, Unit: USD}
+      ResourceTags:
+        - {Key: aigp:system, Value: aigp}
+        - {Key: aigp:component, Value: finops}
+  BudgetsActionRole:
+    Type: AWS::IAM::Role
+    DeletionPolicy: Retain
+    UpdateReplacePolicy: Retain
+    Properties:
+      AssumeRolePolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Effect: Allow
+            Principal: {Service: budgets.amazonaws.com}
+            Action: sts:AssumeRole
+            Condition:
+              StringEquals:
+                aws:SourceAccount: !Ref AWS::AccountId
+      PermissionsBoundary: !Ref PermissionsBoundaryArn
+      Policies:
+        - PolicyName: AttachOnlyTheBackstopDeny
+          PolicyDocument:
+            Version: "2012-10-17"
+            Statement:
+              - Effect: Allow
+                Action: [iam:AttachRolePolicy, iam:DetachRolePolicy]
+                Resource: !Sub "arn:${AWS::Partition}:iam::${AWS::AccountId}:role/*"
+                Condition:
+                  ArnEquals:
+                    iam:PolicyARN: !Ref InvokeDenyPolicy
+      Tags:
+        - {Key: aigp:system, Value: aigp}
+        - {Key: aigp:component, Value: finops}
+  BudgetAction:
+    Type: AWS::Budgets::BudgetsAction
+    DeletionPolicy: Retain
+    UpdateReplacePolicy: Retain
+    Properties:
+      BudgetName: !Ref Budget
+      NotificationType: ACTUAL
+      ActionType: APPLY_IAM_POLICY
+      ActionThreshold: {Type: PERCENTAGE, Value: !Ref ActionThresholdPercent}
+      ExecutionRoleArn: !GetAtt BudgetsActionRole.Arn
+      # MANUAL: no automatic deny in the shared demo account; a human approves each run.
+      ApprovalModel: MANUAL
+      Subscribers:
+        - {Type: EMAIL, Address: !Ref ApproverEmail}
+      Definition:
+        IamActionDefinition:
+          PolicyArn: !Ref InvokeDenyPolicy
+          Roles: !Ref TargetRoleNames
+      ResourceTags:
+        - {Key: aigp:system, Value: aigp}
+        - {Key: aigp:component, Value: finops}
+Outputs:
+  BudgetActionId:
+    Value: !GetAtt BudgetAction.ActionId
+  InvokeDenyPolicyArn:
+    Value: !Ref InvokeDenyPolicy

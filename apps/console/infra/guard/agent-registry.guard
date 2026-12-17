@@ -1,0 +1,15 @@
+# Agent registries (Track A): one per CD stage, kept on delete, on the platform key, manual approval (no
+# auto-approval rule: the registry's approval is THE approval), and a required custom metadata schema.
+let registries = Resources.*[ Type == 'AWS::AgentRegistry::Registry' ]
+
+rule three_stage_registries_kept_on_the_platform_key_with_manual_approval {
+    %registries !empty
+    %registries[*] {
+        DeletionPolicy in ['Retain', 'RetainExceptOnCreate']
+        UpdateReplacePolicy == 'Retain'
+        Properties.EncryptionConfiguration.KmsKeyArn.Ref == 'PlatformEncryptionKeyArn'
+        Properties.ApprovalConfiguration exists
+        Properties.ApprovalConfiguration.AutoApprovalRules empty
+        Properties.CustomMetadataSchemaConfiguration.DefaultSchema exists
+    }
+}

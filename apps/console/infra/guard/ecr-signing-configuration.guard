@@ -1,0 +1,23 @@
+# ECR managed signing: one rule, an AWS Signer Notation profile, AIGP repositories only, retained.
+let configurations = Resources.*[ Type == 'AWS::ECR::SigningConfiguration' ]
+let profiles = Resources.*[ Type == 'AWS::Signer::SigningProfile' ]
+
+rule signing_configuration_covers_aigp_repositories_only {
+    %configurations !empty
+    %configurations[*] {
+        DeletionPolicy == 'Retain'
+        Properties.Rules[*] {
+            SigningProfileArn exists
+            RepositoryFilters !empty
+            RepositoryFilters[*].FilterType == 'WILDCARD_MATCH'
+        }
+    }
+}
+
+rule signing_profiles_are_notation_and_retained {
+    %profiles !empty
+    %profiles[*] {
+        Properties.PlatformId == 'Notation-OCI-SHA384-ECDSA'
+        DeletionPolicy == 'Retain'
+    }
+}

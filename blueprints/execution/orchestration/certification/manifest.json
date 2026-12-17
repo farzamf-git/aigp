@@ -1,0 +1,74 @@
+{
+  "schema_version": "1",
+  "capability": "orchestration",
+  "owner": "aigp-agentic-harness",
+  "catalog_ref": "orchestration",
+  "fingerprint_paths": [
+    "blueprints/execution/orchestration/**",
+    "sdk/runtime/src/agentic_harness/execution/orchestration/**",
+    "tests/unit/agentic_orchestration/**"
+  ],
+  "probes": [
+    {
+      "probe_id": "orchestration.contracts",
+      "title": "Orchestration typed boundaries and evidence",
+      "owner": "aigp-agentic-harness",
+      "phase": "contracts",
+      "runner_kind": "adapter",
+      "runner_ref": "blueprints.execution.orchestration.certification.adapters:contracts"
+    },
+    {
+      "probe_id": "orchestration.architecture",
+      "title": "Orchestration topology and ownership",
+      "owner": "aigp-agentic-harness",
+      "phase": "architecture",
+      "dependencies": [
+        "orchestration.contracts"
+      ],
+      "runner_kind": "adapter",
+      "runner_ref": "blueprints.execution.orchestration.certification.adapters:architecture"
+    },
+    {
+      "probe_id": "orchestration.local",
+      "title": "Orchestration deterministic local engines",
+      "owner": "aigp-agentic-harness",
+      "phase": "local",
+      "dependencies": [
+        "orchestration.architecture"
+      ],
+      "runner_kind": "adapter",
+      "runner_ref": "blueprints.execution.orchestration.certification.adapters:local"
+    }
+  ],
+  "integration_edges": [
+    {
+      "edge_id": "orchestration.contracts.schema",
+      "provider": "contracts",
+      "consumer": "orchestration",
+      "contract": "agentic.contracts.immutable-schema@v1",
+      "probe_id": "orchestration.contracts"
+    },
+    {
+      "edge_id": "orchestration.finops.usage",
+      "provider": "finops",
+      "consumer": "orchestration",
+      "contract": "agentic.orchestration.execution-usage@v1",
+      "probe_id": "orchestration.local"
+    },
+    {
+      "edge_id": "orchestration.policy.session",
+      "provider": "policies",
+      "consumer": "orchestration",
+      "contract": "agentic.orchestration.policy-session@v1",
+      "probe_id": "orchestration.local"
+    }
+  ],
+  "provider_live_requirements": [
+    {
+      "requirement_id": "provider-live.orchestration",
+      "evidence_contract": "agentic.testing.provider-live-evidence@v1",
+      "description": "The adopting workload must prove orchestration behavior against its selected live provider through content-bound certification evidence.",
+      "required": true
+    }
+  ]
+}

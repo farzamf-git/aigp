@@ -1,0 +1,10 @@
+# The names the onboarding-agent kit owns, for tests without its checkout next to this repository (CI). Only what
+# host.py kit_value reads: the stages' ResourcePrefix and the templates that name the Runtime role and target.
+# test_single_owner_kit_names.py proves these resolve as the real kit does whenever the checkout is present.
+templates:
+  - ../../../apps/console/infra/templates/use-case-dedicated-services.yaml
+  - runtime-target.yaml
+stages:
+  - {name: dev, parameters: {ResourcePrefix: probe}}
+  - {name: test, parameters: {ResourcePrefix: probetest}}
+  - {name: prod, parameters: {ResourcePrefix: probeprod}}

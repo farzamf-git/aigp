@@ -1,0 +1,74 @@
+{
+  "schema_version": "1",
+  "capability": "agentcore_runtime",
+  "owner": "aigp-agentic-harness",
+  "catalog_ref": "agentcore_runtime",
+  "fingerprint_paths": [
+    "blueprints/execution/agentcore_runtime/**",
+    "sdk/runtime/src/agentic_harness/execution/runtime/agentcore/**",
+    "tests/unit/agentic_runtime/**"
+  ],
+  "probes": [
+    {
+      "probe_id": "agentcore_runtime.contracts",
+      "title": "AgentCore Runtime public contracts",
+      "owner": "aigp-agentic-harness",
+      "phase": "contracts",
+      "runner_kind": "adapter",
+      "runner_ref": "blueprints.execution.agentcore_runtime.certification.adapters:contracts"
+    },
+    {
+      "probe_id": "agentcore_runtime.architecture",
+      "title": "AgentCore Runtime ownership and safe specifications",
+      "owner": "aigp-agentic-harness",
+      "phase": "architecture",
+      "dependencies": [
+        "agentcore_runtime.contracts"
+      ],
+      "runner_kind": "adapter",
+      "runner_ref": "blueprints.execution.agentcore_runtime.certification.adapters:architecture"
+    },
+    {
+      "probe_id": "agentcore_runtime.local",
+      "title": "AgentCore Runtime local host and invocation adapters",
+      "owner": "aigp-agentic-harness",
+      "phase": "local",
+      "dependencies": [
+        "agentcore_runtime.architecture"
+      ],
+      "runner_kind": "adapter",
+      "runner_ref": "blueprints.execution.agentcore_runtime.certification.adapters:local"
+    }
+  ],
+  "integration_edges": [
+    {
+      "edge_id": "agentcore_runtime.contracts.execution",
+      "provider": "contracts",
+      "consumer": "agentcore_runtime",
+      "contract": "agentic.contracts.execution@v1",
+      "probe_id": "agentcore_runtime.contracts"
+    },
+    {
+      "edge_id": "agentcore_runtime.observability.propagation",
+      "provider": "observability",
+      "consumer": "agentcore_runtime",
+      "contract": "agentic.observability.propagation@v1",
+      "probe_id": "agentcore_runtime.contracts"
+    },
+    {
+      "edge_id": "agentcore_runtime.health.control",
+      "provider": "health",
+      "consumer": "agentcore_runtime",
+      "contract": "agentic.health.check@v1",
+      "probe_id": "agentcore_runtime.architecture"
+    }
+  ],
+  "provider_live_requirements": [
+    {
+      "requirement_id": "provider-live.agentcore_runtime",
+      "evidence_contract": "agentic.testing.provider-live-evidence@v1",
+      "description": "The adopting workload must prove agentcore_runtime behavior against its selected live provider through content-bound certification evidence.",
+      "required": true
+    }
+  ]
+}

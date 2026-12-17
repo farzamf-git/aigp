@@ -1,0 +1,69 @@
+# G4: every queue, event source mapping, pipe, rule, delivery stream or SAM async event in a
+# Console template, each with its written reason. tools/check_cfn.py fails on a hop that is not
+# listed here and on a listed hop that no longer exists. Add an entry only with the PR's `reason:` line.
+hops:
+  - template: console.yaml
+    resource: ConsoleDeadLetterQueue
+    type: AWS::SQS::Queue
+    reason: Keeps work requests that failed five times for operator review instead of dropping them.
+  - template: console.yaml
+    resource: ConsoleWorkRequestQueue
+    type: AWS::SQS::Queue
+    reason: Buffers CI work requests so the worker runs one long job at a time with retries.
+  - template: console.yaml
+    resource: ConsoleWorkRequestRule
+    type: AWS::Events::Rule
+    reason: Routes aigp.console.ci.requested events from the Console bus to the work queue.
+  - template: console.yaml
+    resource: ConsoleWorkerFunction/Events/WorkRequests
+    type: SQS
+    reason: The worker's SAM SQS event; the mapping that drains the work queue.
+  - template: gateway-operator-flow.yaml
+    resource: OtherPrincipalUpdateRule
+    type: AWS::Events::Rule
+    reason: Raises a Control finding after an UpdateGateway by any principal other than the operator flow or the deploy role (T10.13); nothing waits on it.
+  - template: shared-interceptors.yaml
+    resource: ReconciliationSchedule
+    type: AWS::Events::Rule
+    reason: Five-minute reconciliation of expired Gateway reservations; no request path waits on it.
+  - template: shared-interceptors.yaml
+    resource: ObservationQueue
+    type: AWS::SQS::Queue
+    reason: Observations are written after the answer (EXE-2 PR B, gap 50), so the response path never waits on the projection.
+  - template: shared-interceptors.yaml
+    resource: ObservationDeadLetterQueue
+    type: AWS::SQS::Queue
+    reason: Keeps observation messages that failed five receives; ObservationDeadLetterAlarm fires on any message (EXE-2 PR B).
+  - template: shared-interceptors.yaml
+    resource: ObservationOutboxSchedule
+    type: AWS::Events::Rule
+    reason: Five-minute sweep of outbox rows whose after-answer SQS message was lost (EXE-2b); no request path waits on it.
+  - template: shared-interceptors.yaml
+    resource: ObservationSweeper
+    type: AWS::Lambda::EventSourceMapping
+    reason: The mapping that drains ObservationQueue into the idempotent ObservationFunction sweeper (EXE-2 PR B).
+  - template: console.yaml
+    resource: ControlBundleOutboxFunction/Events/HeadStream
+    type: DynamoDB
+    reason: The control-bundle head's DynamoDB Streams record is the publish outbox (plan T3, CTL-1); one record at a time, retried until delivered.
+  - template: console.yaml
+    resource: HookupBindingRefreshRule
+    type: AWS::Events::Rule
+    reason: A succeeded hook-up run (its read-back verified the binding) makes the outbox rebuild the Gateway head; no request path waits on it.
+  - template: console.yaml
+    resource: GatewayHeadRebuildRule
+    type: AWS::Events::Rule
+    reason: A Console stack update may move the outbox's approved configuration, so the outbox rebuilds the whole Gateway head (deploys only on a change); no request path waits on it.
+  - template: console.yaml
+    resource: ControlBundleOutboxDeadLetterQueue
+    type: AWS::SQS::Queue
+    reason: DR25 keeps the outbox's failed stream batches, trigger deliveries and async invokes apart, so their alarm names a stale Gateway head.
+# G4 worker modules: every tracked non-test Python module whose file name contains "worker".
+# tests/architecture/test_lints.py fails on a new one without an entry here.
+workers:
+  - module: apps/console/infra/temporal_validation/worker.py
+    reason: Temporal validation workers for the temporal-validation stack only; no request path waits on them.
+  - module: sdk/runtime/src/agentic_harness/execution/durable/backends/temporal/worker.py
+    reason: The optional Temporal worker harness of the durable-execution backend.
+  - module: sdk/runtime/src/agentic_harness/execution/durable/temporal/worker.py
+    reason: Compatibility re-export of the Temporal worker harness; adds no hop.

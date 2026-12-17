@@ -1,0 +1,150 @@
+template: console.yaml
+key: ConsoleKey
+rows:
+  - sid: RootAdministration
+    principal: {AWS: {"Fn::Sub": "arn:${AWS::Partition}:iam::${AWS::AccountId}:root"}}
+    path_kind: account-identity-policies
+    operations: ["kms:*"]
+    evidence: https://docs.aws.amazon.com/kms/latest/developerguide/key-policy-default.html
+  - sid: CloudWatchLogsEncryption
+    principal: {Service: {"Fn::Sub": "logs.${AWS::Region}.amazonaws.com"}}
+    path_kind: service-log-encryption
+    operations: ["kms:Encrypt", "kms:Decrypt", "kms:ReEncrypt*", "kms:GenerateDataKey*", "kms:DescribeKey"]
+    conditions:
+      ArnLike: {"kms:EncryptionContext:aws:logs:arn": {"Fn::Sub": "arn:${AWS::Partition}:logs:${AWS::Region}:${AWS::AccountId}:*"}}
+    evidence: https://docs.aws.amazon.com/AmazonCloudWatch/latest/logs/encrypt-log-data-kms.html
+  - sid: EventBridgeQueueEncryption
+    principal: {Service: events.amazonaws.com}
+    path_kind: service-queue-delivery
+    operations: ["kms:Decrypt", "kms:GenerateDataKey"]
+    conditions:
+      StringEquals: {"aws:SourceAccount": {Ref: "AWS::AccountId"}}
+    evidence: https://docs.aws.amazon.com/eventbridge/latest/userguide/eb-troubleshooting.html
+  # KMS-1: the Console roles' use of the state key (identity policies; the key policy delegates through the root row).
+  - principal: ConsoleApiRole
+    role_sid: EncryptConsoleData
+    path_kind: iam-policy ConsoleApiRole ConsoleStateDeliveryManagedPolicy (console.yaml, Sid EncryptConsoleData)
+    operations: ["kms:Decrypt", "kms:Encrypt", "kms:GenerateDataKey"]
+    evidence: "pending live check (np Console state read/write, CloudTrail GenerateDataKey/Decrypt by the Console API role)"
+  - principal: ConsoleWorkerRole
+    path_kind: iam-policy ConsoleWorkerRole ReferenceWorker (console.yaml)
+    operations: ["kms:Decrypt", "kms:Encrypt", "kms:GenerateDataKey"]
+    evidence: "pending live check (np worker request, CloudTrail Decrypt by the Console worker role)"
+  # T8.5: the hook-up task reads the approved use-case records (their stage service roles) from the state table.
+  - principal: TaskRole
+    role_sid: UseCaseRecordsKey
+    path_kind: iam-policy-via-service TaskRole HookupTask (hookup-flow.yaml Sid UseCaseRecordsKey), the use_cases reads
+    operations: [kms:Decrypt]
+    conditions:
+      StringEquals: {"kms:ViaService": {"Fn::Sub": "dynamodb.${AWS::Region}.${AWS::URLSuffix}"}}
+    evidence: "pending live check (np hook-up preflight, CloudTrail Decrypt invokedBy dynamodb by the hook-up task role)"
+  # T8.1: the hook-up test call reads each use case's stages from its approved record in the state table.
+  - principal: TestCallRole
+    role_sid: UseCaseRecordsKey
+    path_kind: iam-policy-via-service TestCallRole test-call (hookup-test-call.yaml Sid UseCaseRecordsKey), the use_cases reads
+    operations: [kms:Decrypt]
+    conditions:
+      StringEquals: {"kms:ViaService": {"Fn::Sub": "dynamodb.${AWS::Region}.${AWS::URLSuffix}"}}
+    evidence: "pending live check (np hook-up test call, CloudTrail Decrypt invokedBy dynamodb by the test-call role)"
+  # T8.13: the provisioning task reads the use_cases records and writes the binding_plans (DynamoDB only); T10.12:
+  # it also reads the model-route approvals in the hook-up table, under this key in np (Sid ModelRouteApprovals).
+  - principal: ProvisioningTaskRole
+    role_sid: ConsoleStateKey
+    path_kind: iam-policy-via-service ProvisioningTaskRole ProvisioningTask (provisioning-flow.yaml Sid ConsoleStateKey)
+    operations: [kms:Decrypt, kms:GenerateDataKey]
+    conditions:
+      StringEquals: {"kms:ViaService": {"Fn::Sub": "dynamodb.${AWS::Region}.${AWS::URLSuffix}"}}
+    evidence: "pending live check (scratch use case plan and review, CloudTrail Decrypt/GenerateDataKey invokedBy dynamodb)"
+  # T10.13: the Gateway operator task writes the parked operations and their receipts (DynamoDB only).
+  - principal: GatewayOperatorTaskRole
+    role_sid: ConsoleStateKey
+    path_kind: iam-policy-via-service GatewayOperatorTaskRole GatewayOperatorTask (gateway-operator-flow.yaml Sid ConsoleStateKey)
+    operations: [kms:Decrypt, kms:GenerateDataKey]
+    conditions:
+      StringEquals: {"kms:ViaService": {"Fn::Sub": "dynamodb.${AWS::Region}.${AWS::URLSuffix}"}}
+    evidence: "pending live check (scratch Gateway operation, CloudTrail GenerateDataKey invokedBy dynamodb)"
+  # T8.13: each binding's client-state tables are encrypted with this key (np-gw-client-state.yaml).
+  - principal: ProvisioningServiceRole
+    role_sid: ClientStateTableKey
+    path_kind: iam-policy deploy ProvisioningServiceRole BindingApply (Sid ClientStateTableKey), the binding's tables
+    consumes: ["AWS::DynamoDB::Table"]
+    operations: [kms:CreateGrant, kms:Decrypt, kms:DescribeKey, kms:Encrypt, kms:ListAliases, kms:RevokeGrant]
+    evidence: "kms-access-matrix/references/resource-type-key-actions.yaml AWS::DynamoDB::Table; pending live check (scratch use case create)"
+  # The outbox reads the ConsoleKey-encrypted table (stream, committed head item) and sends its on-failure records
+  # (stream batch, async invoke) to ControlBundleOutboxDeadLetterQueue (DR25).
+  - principal: ControlBundleOutboxRole
+    path_kind: iam-policy ControlBundleOutboxRole (console.yaml)
+    operations: ["kms:Decrypt", "kms:GenerateDataKey"]
+    evidence: https://docs.aws.amazon.com/AWSSimpleQueueService/latest/SQSDeveloperGuide/sqs-key-management.html
+  # KMS-4: the live-check role creates and administers the aigp-np-console keys (np-live-check-role.yaml Sids
+  # NpConsoleKeys, NpConsoleKeyCreation), bound by the tags host.py puts on the stack (references/parameters.yaml tags).
+  - principal: LiveCheckRole
+    path_kind: iam-policy LiveCheckRole aigp-np-live-check (Sids NpConsoleKeys, NpConsoleKeyCreation; tag-bound aigp:environment=np and aigp:capability=console)
+    operations: [kms:CreateKey, kms:CreateAlias, kms:CreateGrant, kms:Decrypt, kms:DeleteAlias, kms:DescribeKey, kms:DisableKey, kms:DisableKeyRotation, kms:EnableKey, kms:EnableKeyRotation, kms:Encrypt, kms:GenerateDataKey, kms:GenerateDataKeyWithoutPlaintext, kms:GetKeyPolicy, kms:GetKeyRotationStatus, kms:GetPublicKey, kms:ListGrants, kms:ListResourceTags, kms:PutKeyPolicy, kms:ReEncryptFrom, kms:ReEncryptTo, kms:RetireGrant, kms:RevokeGrant, kms:ScheduleKeyDeletion, kms:Sign, kms:TagResource, kms:UntagResource, kms:UpdateAlias, kms:UpdateKeyDescription, kms:Verify]
+    evidence: "IAM-2 action list (iam-catalog/live-check-actions.yaml); pending live check (np console create, update and down, CloudTrail by aigp-np-live-check)"
+  # T8.11: the Gateway interceptors read the approved configuration objects (S3) and the client-state tables (DynamoDB)
+  # under this key (grants shared-interceptors.*Role ApprovedConfigurationKey; was shared_gateway_permissions.synthesize).
+  - principal: RequestRole
+    role_sid: ApprovedConfigurationKey
+    path_kind: iam-policy RequestRole ApprovedSharedGatewayAuthority (shared-interceptors.yaml ConsoleKeyArn, kms:ViaService s3 and dynamodb)
+    operations: [kms:Decrypt]
+    conditions:
+      StringEquals: {"kms:ViaService": [{"Fn::Sub": "s3.${AWS::Region}.amazonaws.com"}, {"Fn::Sub": "dynamodb.${AWS::Region}.amazonaws.com"}]}
+    evidence: "synthesized grant live since EXE-3 (np 2026-11-12 admission writes); moved to the catalog in T8.11"
+  - principal: ResponseRole
+    role_sid: ApprovedConfigurationKey
+    path_kind: iam-policy ResponseRole ApprovedSharedGatewayAuthority (shared-interceptors.yaml ConsoleKeyArn, kms:ViaService s3 and dynamodb)
+    operations: [kms:Decrypt]
+    conditions:
+      StringEquals: {"kms:ViaService": [{"Fn::Sub": "s3.${AWS::Region}.amazonaws.com"}, {"Fn::Sub": "dynamodb.${AWS::Region}.amazonaws.com"}]}
+    evidence: "synthesized grant live since EXE-3 (np 2026-11-12 admission writes); moved to the catalog in T8.11"
+  - principal: ReconcileRole
+    role_sid: ApprovedConfigurationKey
+    path_kind: iam-policy ReconcileRole ApprovedSharedGatewayAuthority (shared-interceptors.yaml ConsoleKeyArn, kms:ViaService s3 and dynamodb)
+    operations: [kms:Decrypt]
+    conditions:
+      StringEquals: {"kms:ViaService": [{"Fn::Sub": "s3.${AWS::Region}.amazonaws.com"}, {"Fn::Sub": "dynamodb.${AWS::Region}.amazonaws.com"}]}
+    evidence: "synthesized grant live since EXE-3 (np 2026-11-12 admission writes); moved to the catalog in T8.11"
+  - principal: ObservationRole
+    role_sid: ApprovedConfigurationKey
+    path_kind: iam-policy ObservationRole ApprovedSharedGatewayAuthority (shared-interceptors.yaml ConsoleKeyArn, kms:ViaService s3 and dynamodb)
+    operations: [kms:Decrypt]
+    conditions:
+      StringEquals: {"kms:ViaService": [{"Fn::Sub": "s3.${AWS::Region}.amazonaws.com"}, {"Fn::Sub": "dynamodb.${AWS::Region}.amazonaws.com"}]}
+    evidence: "synthesized grant live since EXE-3 (np 2026-11-12 admission writes); moved to the catalog in T8.11"
+  # T9.9: the hook-up table moved from the np Gateway key to this key (DynamoDB SSE key change in place).
+  # EXE-1: the Console approve/rollback routes read and write the aigp-np-hookup approval table under this key (was np-gateway-key.GatewayKey).
+  - principal: ConsoleApiRole
+    role_sid: HookupApprovalTableKey
+    path_kind: iam-policy ConsoleApiRole HookupFlowConsole (console.yaml, condition HasHookupFlow)
+    operations: ["kms:Decrypt", "kms:GenerateDataKey"]
+    conditions:
+      StringEquals: {"kms:ViaService": {"Fn::Sub": "dynamodb.${AWS::Region}.${AWS::URLSuffix}"}}
+    evidence: "pending live check (np approve route, CloudTrail Decrypt/GenerateDataKey invokedBy dynamodb, table aigp-np-hookup-HookupTable-*)"
+  # The outbox reads the hook-up read-back's binding documents (Query, worker-documents) to derive Gateway bindings.
+  - principal: ControlBundleOutboxRole
+    path_kind: iam-policy ControlBundleOutboxRole HookupBindingsKey (console.yaml, condition HasHookupFlow)
+    operations: ["kms:Decrypt"]
+    conditions:
+      StringEquals: {"kms:ViaService": {"Fn::Sub": "dynamodb.${AWS::Region}.amazonaws.com"}}
+    evidence: "pending live check (np outbox binding read, CloudTrail Decrypt invokedBy dynamodb, table aigp-np-hookup-HookupTable-*)"
+  # T10.2: the universal Guardrail (control-guardrail.yaml, owner step np-control-guardrail) is encrypted with this key.
+  # Identity-policy rows (through the root delegation), so the key policy does not change; checked against https://docs.aws.amazon.com/bedrock/latest/userguide/guardrails-permissions-kms.html.
+  - principal: OperatorPrincipal
+    path_kind: iam-policy owner (np-control-guardrail, executor owner; the bootstrap's OperatorPrincipalArn, T4.1), the Guardrail's creator
+    operations: [kms:CreateGrant, kms:Decrypt, kms:DescribeKey, kms:GenerateDataKey]
+    evidence: https://docs.aws.amazon.com/bedrock/latest/userguide/guardrails-permissions-kms.html (PermissionsForGuardrailsCreators); pending live check (np-control-guardrail create)
+  - principal: RequestRole
+    role_sid: HubGuardrailKey
+    path_kind: iam-policy RequestRole ModelRouteGuardrail (shared-interceptors.yaml Sid HubGuardrailKey, kms:ViaService bedrock), the request interceptor's ApplyGuardrail
+    operations: [kms:Decrypt]
+    conditions:
+      StringEquals: {"kms:ViaService": {"Fn::Sub": "bedrock.${AWS::Region}.${AWS::URLSuffix}"}}
+    evidence: https://docs.aws.amazon.com/bedrock/latest/userguide/guardrails-permissions-kms.html (PermissionsForGuardrailsUsers); pending live check (np model call with the hub Guardrail pinned)
+  - principal: ResponseRole
+    role_sid: HubGuardrailKey
+    path_kind: iam-policy ResponseRole ModelRouteGuardrail (shared-interceptors.yaml Sid HubGuardrailKey, kms:ViaService bedrock), the response interceptor's ApplyGuardrail
+    operations: [kms:Decrypt]
+    conditions:
+      StringEquals: {"kms:ViaService": {"Fn::Sub": "bedrock.${AWS::Region}.${AWS::URLSuffix}"}}
+    evidence: https://docs.aws.amazon.com/bedrock/latest/userguide/guardrails-permissions-kms.html (PermissionsForGuardrailsUsers); pending live check (np model call with the hub Guardrail pinned)

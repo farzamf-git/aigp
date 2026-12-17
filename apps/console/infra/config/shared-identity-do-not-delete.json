@@ -1,0 +1,36 @@
+{
+  "version": 1,
+  "source": "docs/ROADMAP.md section 8.5 (do-not-delete list, X-11 D0)",
+  "note": "The one do-not-delete list (np.toml has no copy): host.py teardown and identity_snapshot.py read it, and live_state.py refresh records it resolved. {pool_id} is the shared pool, which only the live-state register names (shared_identity.pool). Items with an owner are AIGP stacks that outlive an np teardown (aigp-np: X-9 retires them, and the np guard hook guards them; build: the retained Build source). Teardown plans subtract every item here before any delete. The shared identity items carry aigp:* tags, so a tag query alone would select them. Patterns are fnmatch globs on ARNs (or on names where the resource has no ARN).",
+  "items": [
+    {"ref": "shared-pool", "kind": "cognito-user-pool", "match": "arn:aws:cognito-idp:us-west-2:111122223333:userpool/{pool_id}"},
+    {"ref": "shared-pool-domain", "kind": "cognito-user-pool-domain", "match": "aigp-console-shared-111122223333"},
+    {"ref": "claims-lambda", "kind": "lambda-function", "match": "arn:aws:lambda:us-west-2:111122223333:function:aigp-console-shared-claims*"},
+    {"ref": "claims-lambda-role", "kind": "iam-role", "match": "arn:aws:iam::111122223333:role/aigp-console-shared-ConsoleAuthRole-*"},
+    {"ref": "resource-server-aigp", "kind": "cognito-resource-server", "match": "{pool_id}/aigp"},
+    {"ref": "resource-server-aigp-delegation", "kind": "cognito-resource-server", "match": "{pool_id}/aigp-delegation"},
+    {"ref": "resource-server-aigp-gateway", "kind": "cognito-resource-server", "match": "{pool_id}/aigp-gateway"},
+    {"ref": "console-groups", "kind": "cognito-group", "match": "{pool_id}/console-*"},
+    {"ref": "other-demo-clients-and-groups", "kind": "cognito-client-or-group", "match": "{pool_id}/*", "except": ["{pool_id}/spoke-*", "{pool_id}/aigp-np*"]},
+    {"ref": "shared-identity-pool-stack", "kind": "cloudformation-stack", "match": "arn:aws:cloudformation:us-west-2:111122223333:stack/aigp-shared-identity-pool/*"},
+    {"ref": "us-east-1-pool", "kind": "cognito-user-pool", "match": "arn:aws:cognito-idp:us-east-1:111122223333:userpool/us-east-1_EXAMPLE22"},
+    {"ref": "us-east-1-identity-stack", "kind": "cloudformation-stack", "match": "arn:aws:cloudformation:*:111122223333:stack/aigp-console-shared-identity/*"},
+    {"ref": "shared-gateway", "kind": "bedrock-agentcore-gateway", "match": "arn:aws:bedrock-agentcore:*:111122223333:gateway/aigp-shared-gateway*"},
+    {"ref": "shared-gateway-policy-engine", "kind": "bedrock-agentcore-policy-engine", "match": "arn:aws:bedrock-agentcore:*:111122223333:policy-engine/aigp-shared-gateway*"},
+    {"ref": "shared-gateway-execution-role", "kind": "iam-role", "match": "arn:aws:iam::111122223333:role/aigp-shared-gateway*"},
+    {"ref": "shared-gateway-stacks", "kind": "cloudformation-stack", "match": "arn:aws:cloudformation:*:111122223333:stack/aigp-shared-gateway*"},
+    {"ref": "np-bootstrap-stack", "kind": "cloudformation-stack", "match": "arn:aws:cloudformation:*:111122223333:stack/aigp-np-bootstrap/*", "until": "X-9 finishes"},
+    {"ref": "np-stack-aigp-np-gw-key", "kind": "cloudformation-stack", "match": "arn:aws:cloudformation:*:111122223333:stack/aigp-np-gw-key/*", "owner": "aigp-np", "until": "X-9 finishes"},
+    {"ref": "np-stack-aigp-np-gw-foundation", "kind": "cloudformation-stack", "match": "arn:aws:cloudformation:*:111122223333:stack/aigp-np-gw-foundation/*", "owner": "aigp-np", "until": "X-9 finishes"},
+    {"ref": "np-stack-aigp-np-gw-execution-role", "kind": "cloudformation-stack", "match": "arn:aws:cloudformation:*:111122223333:stack/aigp-np-gw-execution-role/*", "owner": "aigp-np", "until": "X-9 finishes"},
+    {"ref": "np-stack-aigp-np-gw-interceptors", "kind": "cloudformation-stack", "match": "arn:aws:cloudformation:*:111122223333:stack/aigp-np-gw-interceptors/*", "owner": "aigp-np", "until": "X-9 finishes"},
+    {"ref": "np-stack-aigp-np-gw-client-state", "kind": "cloudformation-stack", "match": "arn:aws:cloudformation:*:111122223333:stack/aigp-np-gw-client-state/*", "owner": "aigp-np", "until": "X-9 finishes"},
+    {"ref": "np-stack-aigp-np-console-artifacts", "kind": "cloudformation-stack", "match": "arn:aws:cloudformation:*:111122223333:stack/aigp-np-console-artifacts/*", "owner": "aigp-np", "until": "X-9 finishes"},
+    {"ref": "np-stack-onboarding-agent-source", "kind": "cloudformation-stack", "match": "arn:aws:cloudformation:*:111122223333:stack/onboarding-agent-source/*", "owner": "build"},
+    {"ref": "np-stack-aigp-np-ecr-onboarding-agent", "kind": "cloudformation-stack", "match": "arn:aws:cloudformation:*:111122223333:stack/aigp-np-ecr-onboarding-agent/*", "owner": "aigp-np", "until": "X-9 finishes"},
+    {"ref": "onboarding-agent-source-bucket", "kind": "s3-bucket", "match": "arn:aws:s3:::*onboarding-agent*"}
+  ],
+  "pending": [
+    "The aigp-shared-gateway KMS key has a random key ID; it is protected through its stack and tags until X-2 records its ARN here."
+  ]
+}

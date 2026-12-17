@@ -1,0 +1,5 @@
+{"_provenance": "documented-shape",
+ "mcp": {"gatewayRequest": {
+   "headers": {"authorization": "alpha", "traceparent": "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01"},
+   "body": {"jsonrpc": "2.0", "id": "rpc-1", "method": "tools/call",
+            "params": {"name": "alpha___query", "arguments": {"days": 7}}}}}}

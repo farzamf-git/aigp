@@ -1,0 +1,950 @@
+version: "1"
+
+# Application-neutral permission requirements. Resource ARNs and role names are
+# deliberately absent: consumers bind those in their own extension manifest.
+requirements:
+  - ref: harness.observability.emit
+    harness: observability
+    description: Emit bounded logs, metrics, and traces from a workload.
+    actions:
+      - logs:CreateLogGroup
+      - logs:CreateLogStream
+      - logs:DescribeLogStreams
+      - logs:PutLogEvents
+      - logs:PutResourcePolicy
+      - cloudwatch:PutMetricData
+      - xray:GetSamplingRules
+      - xray:GetSamplingStatisticSummaries
+      - xray:GetSamplingTargets
+      - xray:PutTelemetryRecords
+      - xray:PutTraceSegments
+
+  - ref: harness.observability.persist-run-metrics
+    harness: observability
+    description: Persist and query bounded per-run trace summaries in a bound DynamoDB table.
+    actions:
+      - dynamodb:DescribeTable
+      - dynamodb:PutItem
+      - dynamodb:Query
+
+  - ref: harness.identity.attributed-session
+    harness: identity
+    description: Assume a downscoped role while preserving SourceIdentity and session tags.
+    actions:
+      - sts:AssumeRole
+      - sts:SetSourceIdentity
+      - sts:TagSession
+
+  - ref: harness.identity.authorize
+    harness: identity
+    description: Evaluate an explicitly bound Amazon Verified Permissions policy store.
+    actions:
+      - verifiedpermissions:IsAuthorized
+
+  - ref: harness.identity.agentcore-workload-token
+    harness: identity
+    description: Mint a token for an explicitly bound AgentCore workload identity.
+    actions:
+      - bedrock-agentcore:GetWorkloadAccessToken
+
+  - ref: harness.identity.agentcore-user-jwt-token
+    harness: identity
+    description: Mint a JWT-bound workload token for user OBO without user-id impersonation.
+    actions:
+      - bedrock-agentcore:GetWorkloadAccessTokenForJWT
+
+  - ref: harness.identity.agentcore-obo
+    harness: identity
+    description: Exchange a JWT-bound workload token for an exact downstream audience and scopes.
+    actions:
+      - bedrock-agentcore:GetResourceOauth2Token
+
+  - ref: harness.identity.token-vault-m2m
+    harness: identity
+    description: >-
+      Mint a workload's own OAuth2 client-credentials token from its AgentCore Identity credential provider with the
+      invocation's workload access token, reading the provider's Token Vault secret.
+    actions:
+      - bedrock-agentcore:GetResourceOauth2Token
+      - secretsmanager:GetSecretValue
+
+  - ref: harness.inference.invoke
+    harness: inference
+    description: Invoke approved Bedrock inference resources.
+    actions:
+      - bedrock:InvokeModel
+      - bedrock:InvokeModelWithResponseStream
+      - bedrock-mantle:CreateInference
+      - bedrock-mantle:ListModels
+
+  - ref: harness.guardrails.apply
+    harness: guardrails
+    description: Apply the exact configured Bedrock Guardrail to governed content.
+    actions:
+      - bedrock:ApplyGuardrail
+      - bedrock:InvokeGuardrailChecks
+
+  - ref: harness.guardrails.kms-decrypt
+    harness: guardrails
+    description: Decrypt the exact customer managed key a Bedrock Guardrail is encrypted with, as the principal that applies it.
+    actions:
+      - kms:Decrypt
+
+  - ref: harness.memory.agentcore-data
+    harness: memory
+    description: Read and write explicitly bound AgentCore Memory resources.
+    actions:
+      - bedrock-agentcore:BatchCreateMemoryRecords
+      - bedrock-agentcore:BatchDeleteMemoryRecords
+      - bedrock-agentcore:CreateEvent
+      - bedrock-agentcore:DeleteMemoryRecord
+      - bedrock-agentcore:GetMemoryRecord
+      - bedrock-agentcore:ListEvents
+      - bedrock-agentcore:ListMemoryRecords
+      - bedrock-agentcore:RetrieveMemoryRecords
+
+  - ref: harness.runtime.agentcore-invoke
+    harness: agentcore_runtime
+    description: Invoke or stop an exact AgentCore Runtime session.
+    actions:
+      - bedrock-agentcore:InvokeAgentRuntime
+      - bedrock-agentcore:StopRuntimeSession
+
+  - ref: harness.runtime.image-read
+    harness: agentcore_runtime
+    description: Pull an approved Runtime or container image.
+    actions:
+      - ecr:GetAuthorizationToken
+      - ecr:BatchCheckLayerAvailability
+      - ecr:BatchGetImage
+      - ecr:GetDownloadUrlForLayer
+
+  - ref: harness.gateway.invoke
+    harness: gateway
+    description: Invoke an exact governed AgentCore Gateway.
+    actions:
+      - bedrock-agentcore:InvokeGateway
+
+  - ref: harness.registry.discover
+    harness: registry
+    description: Discover and read explicitly bound Agent Registry records.
+    actions:
+      - agent-registry:GetDiscoverableRegistryRecord
+      - agent-registry:ListDiscoverableRegistryRecords
+      - agent-registry:SearchDiscoverableRegistryRecords
+
+  - ref: harness.gateway.targets
+    harness: gateway
+    description: Reach explicitly registered Gateway target implementations.
+    actions:
+      - bedrock-agentcore:InvokeAgentRuntime
+      - lambda:InvokeFunction
+      - bedrock:InvokeModel
+      - bedrock:InvokeModelWithResponseStream
+      - bedrock-mantle:CreateInference
+      - bedrock-mantle:ListModels
+
+  # What a Gateway's execution role needs per target kind and outbound credential type (run_time_permissions
+  # below maps each to its AWS permission page). Scope the resources in the consumer's role definition.
+  - ref: harness.gateway.target-lambda-invoke
+    harness: gateway
+    description: Invoke the exact Lambda functions a Gateway's Lambda targets name.
+    actions:
+      - lambda:InvokeFunction
+
+  - ref: harness.gateway.target-model-invoke
+    harness: gateway
+    description: Invoke the exact inference profiles (and through them their models) a Gateway's inference targets route to.
+    actions:
+      - bedrock:InvokeModel
+      - bedrock:InvokeModelWithResponseStream
+
+  - ref: harness.gateway.target-model-discovery
+    harness: gateway
+    description: Read the Bedrock model catalog a Gateway inference target discovers its models from (List APIs take no resource).
+    actions:
+      - bedrock:ListCustomModelDeployments
+      - bedrock:ListFoundationModels
+      - bedrock:ListImportedModels
+      - bedrock:ListInferenceProfiles
+      - bedrock:ListMarketplaceModelEndpoints
+      - bedrock:ListPromptRouters
+      - bedrock:ListProvisionedModelThroughputs
+
+  - ref: harness.gateway.target-runtime-invoke
+    harness: gateway
+    description: Invoke the exact AgentCore Runtime a Gateway HTTP target signs requests to with the Gateway role.
+    actions:
+      - bedrock-agentcore:InvokeAgentRuntime
+
+  - ref: harness.gateway.target-oauth-outbound
+    harness: gateway
+    description: Fetch a Gateway target's outbound OAuth token from the AgentCore Identity token vault.
+    actions:
+      - bedrock-agentcore:GetWorkloadAccessToken
+      - bedrock-agentcore:GetResourceOauth2Token
+      - secretsmanager:GetSecretValue
+
+  - ref: harness.gateway.target-api-key-outbound
+    harness: gateway
+    description: Fetch a Gateway target's outbound API key from the AgentCore Identity token vault.
+    actions:
+      - bedrock-agentcore:GetWorkloadAccessToken
+      - bedrock-agentcore:GetResourceApiKey
+      - secretsmanager:GetSecretValue
+
+  - ref: harness.gateway.target-schema-read
+    harness: gateway
+    description: Read a Gateway target's tool, OpenAPI or Smithy definition from an exact S3 object.
+    actions:
+      - s3:GetObject
+
+  - ref: harness.gateway.temporal-policy-session
+    harness: gateway
+    description: Obtain the workload access token a Gateway needs while its Policy Engine holds a temporal policy.
+    actions:
+      - bedrock-agentcore:GetWorkloadAccessToken
+
+  - ref: harness.knowledge.s3-data-source-read
+    harness: knowledge
+    description: Read the exact S3 data source objects a Bedrock Knowledge Base ingests.
+    actions:
+      - s3:GetObject
+      - s3:ListBucket
+
+  - ref: harness.knowledge.s3-vectors-store
+    harness: knowledge
+    description: Write, read and query vectors in the exact S3 Vectors index a Bedrock Knowledge Base stores in.
+    actions:
+      - s3vectors:DeleteVectors
+      - s3vectors:GetIndex
+      - s3vectors:GetVectors
+      - s3vectors:PutVectors
+      - s3vectors:QueryVectors
+
+  - ref: harness.lambda.sqs-event-source
+    harness: lambda
+    description: Poll and delete messages of the exact SQS queue a Lambda event source mapping reads.
+    actions:
+      - sqs:DeleteMessage
+      - sqs:GetQueueAttributes
+      - sqs:ReceiveMessage
+
+  - ref: harness.states.logging
+    harness: states
+    description: Deliver a Step Functions state machine's execution history to CloudWatch Logs (the APIs take no resource).
+    actions:
+      - logs:CreateLogDelivery
+      - logs:CreateLogStream
+      - logs:DeleteLogDelivery
+      - logs:DescribeLogGroups
+      - logs:DescribeResourcePolicies
+      - logs:GetLogDelivery
+      - logs:ListLogDeliveries
+      - logs:PutLogEvents
+      - logs:PutResourcePolicy
+      - logs:UpdateLogDelivery
+
+  - ref: harness.budgets.apply-iam-policy
+    harness: budgets
+    description: Let an AWS Budgets action attach and detach its exact IAM policy on the principals it names.
+    actions:
+      - iam:AttachGroupPolicy
+      - iam:AttachRolePolicy
+      - iam:AttachUserPolicy
+      - iam:DetachGroupPolicy
+      - iam:DetachRolePolicy
+      - iam:DetachUserPolicy
+
+  - ref: harness.policies.materialize
+    harness: policies
+    description: Converge tagged Policy Engines, Dogwood/Cedar policies, and native limits.
+    actions:
+      - bedrock-agentcore:BatchPutGatewayRateLimits
+      - bedrock-agentcore:CreateGatewayRateLimit
+      - bedrock-agentcore:CreatePolicy
+      - bedrock-agentcore:CreatePolicyEngine
+      - bedrock-agentcore:TagResource
+      - bedrock-agentcore:DeleteGatewayRateLimit
+      - bedrock-agentcore:DeletePolicy
+      - bedrock-agentcore:DeletePolicyEngine
+      - bedrock-agentcore:GetGateway
+      - bedrock-agentcore:GetGatewayRateLimit
+      - bedrock-agentcore:GetGatewayTarget
+      - bedrock-agentcore:GetPolicy
+      - bedrock-agentcore:GetPolicyEngine
+      - bedrock-agentcore:GetPolicyEngineSummary
+      - bedrock-agentcore:GetPolicyGeneration
+      - bedrock-agentcore:GetPolicyGenerationSummary
+      - bedrock-agentcore:GetPolicySummary
+      - bedrock-agentcore:InvokeGateway
+      - bedrock-agentcore:ListGatewayRateLimits
+      - bedrock-agentcore:ListGatewayTargets
+      - bedrock-agentcore:ListPolicies
+      - bedrock-agentcore:ListPolicyEngineSummaries
+      - bedrock-agentcore:ListPolicyEngines
+      - bedrock-agentcore:ListPolicyGenerationAssets
+      - bedrock-agentcore:ListPolicyGenerationSummaries
+      - bedrock-agentcore:ListPolicyGenerations
+      - bedrock-agentcore:ListPolicySummaries
+      - bedrock-agentcore:ManageResourceScopedPolicy
+      - bedrock-agentcore:StartPolicyGeneration
+      - bedrock-agentcore:UpdateGateway
+      - bedrock-agentcore:UpdateGatewayRateLimit
+      - bedrock-agentcore:UpdatePolicy
+      - bedrock-agentcore:UpdatePolicyEngine
+
+  - ref: harness.policies.evaluate
+    harness: policies
+    description: Read and evaluate the exact Policy Engine bound to a governed Gateway.
+    actions:
+      - bedrock-agentcore:AuthorizeAction
+      - bedrock-agentcore:GetPolicyEngine
+      - bedrock-agentcore:PartiallyAuthorizeActions
+
+  - ref: harness.policies.kms-grant
+    harness: policies
+    description: Create and use constrained KMS grants for policy materialization.
+    actions:
+      - kms:CreateGrant
+      - kms:Decrypt
+      - kms:DescribeKey
+      - kms:GenerateDataKey
+      - kms:ListGrants
+
+  - ref: harness.iam.inspect-and-pass
+    harness: iam
+    description: Inspect an exact governed role and pass only approved workload roles.
+    actions:
+      - iam:GetRole
+      - iam:GetRolePolicy
+      - iam:ListAttachedRolePolicies
+      - iam:ListRolePolicies
+      - iam:PassRole
+
+  - ref: harness.config.secret-read
+    harness: config
+    description: Resolve explicitly configured runtime secrets.
+    actions:
+      - secretsmanager:GetSecretValue
+
+  - ref: harness.config.kms-use
+    harness: config
+    description: Use an explicitly bound customer-managed key.
+    actions:
+      - kms:Decrypt
+      - kms:DescribeKey
+      - kms:GenerateDataKey
+
+  - ref: harness.gateway.kms-grant
+    harness: gateway
+    description: Let AgentCore create a constrained service grant for Gateway data.
+    actions:
+      - kms:CreateGrant
+      - kms:Decrypt
+      - kms:DescribeKey
+      - kms:GenerateDataKey
+
+  - ref: harness.cache.dynamodb
+    harness: cache
+    description: Read and conditionally mutate bound DynamoDB cache/state records.
+    actions:
+      - dynamodb:GetItem
+      - dynamodb:PutItem
+      - dynamodb:Query
+      - dynamodb:Scan
+      - dynamodb:UpdateItem
+
+  - ref: harness.deployment.monitoring
+    harness: deployment
+    description: Materialize and remove governed monitoring resources.
+    actions:
+      - cloudwatch:DeleteAlarms
+      - cloudwatch:DeleteDashboards
+      - cloudwatch:DescribeAlarms
+      - cloudwatch:GetDashboard
+      - cloudwatch:PutDashboard
+      - cloudwatch:PutMetricAlarm
+      - elasticloadbalancing:DescribeLoadBalancers
+      - elasticloadbalancing:DescribeTargetGroups
+      - logs:DeleteLogGroup
+      - logs:DeleteMetricFilter
+      - logs:DescribeLogGroups
+      - logs:DescribeMetricFilters
+      - logs:PutMetricFilter
+      - wafv2:ListWebACLs
+
+  - ref: harness.console.state
+    harness: console
+    description: Read and conditionally mutate exact Console projection and manifest stores.
+    actions:
+      - dynamodb:DeleteItem
+      - dynamodb:GetItem
+      - dynamodb:PutItem
+      - dynamodb:Query
+      - s3:GetObject
+      - s3:GetObjectVersion
+      - s3:PutObject
+      - kms:Decrypt
+      - kms:Encrypt
+      - kms:GenerateDataKey
+
+  - ref: harness.console.dispatch
+    harness: console
+    description: Publish bounded asynchronous CI and promotion requests to the Console event bus.
+    actions:
+      - events:PutEvents
+
+  - ref: harness.console.operations-read
+    harness: console
+    description: Query bounded operational projections without granting mutation permissions.
+    actions:
+      - application-signals:BatchGetServiceLevelObjectiveBudgetReport
+      - application-signals:GetService
+      - application-signals:GetServiceLevelObjective
+      - cloudtrail:LookupEvents
+      - cloudwatch:GetMetricData
+      - cloudwatch:GetMetricStatistics
+      - cloudwatch:ListMetrics
+      - health:DescribeAffectedEntities
+      - health:DescribeEventDetails
+      - health:DescribeEvents
+      - logs:GetQueryResults
+      - logs:StartQuery
+      - logs:StopQuery
+      - xray:BatchGetTraces
+      - xray:GetTraceSummaries
+
+  - ref: harness.execution.hookup-start
+    harness: execution
+    description: Start, resume, read, redrive and stop runs of one bound hook-up flow state machine.
+    actions:
+      - states:DescribeExecution
+      - states:RedriveExecution
+      - states:SendTaskSuccess
+      - states:StartExecution
+      - states:StopExecution
+
+  - ref: harness.execution.hookup-approval-state
+    harness: execution
+    description: Read and create-only write stage approvals in the bound hook-up table under its CMK.
+    actions:
+      - dynamodb:GetItem
+      - dynamodb:PutItem
+      - kms:Decrypt
+      - kms:GenerateDataKey
+
+  - ref: harness.execution.hookup-state
+    harness: execution
+    description: Write hook-up attempts, latest-run pointers and executor receipts under the hookups key only.
+    actions:
+      - dynamodb:PutItem
+
+  - ref: harness.execution.kit-verify
+    harness: execution
+    description: Verify a signed hook-up kit with the bound kit signing key.
+    actions:
+      - kms:Verify
+
+  - ref: harness.ci.image-build
+    harness: ci
+    description: Pull base layers, publish an approved image, and read immutable source.
+    actions:
+      - ecr:GetAuthorizationToken
+      - ecr:BatchCheckLayerAvailability
+      - ecr:BatchGetImage
+      - ecr:GetDownloadUrlForLayer
+      - ecr:CompleteLayerUpload
+      - ecr:InitiateLayerUpload
+      - ecr:PutImage
+      - ecr:UploadLayerPart
+      - logs:CreateLogGroup
+      - logs:CreateLogStream
+      - logs:PutLogEvents
+      - s3:GetObject
+      - s3:GetObjectVersion
+
+  - ref: harness.ci.aws-supply-chain
+    harness: ci
+    description: Produce exact-image ECR, Inspector, SBOM, and signing evidence.
+    actions:
+      - ecr:DescribeImageSigningStatus
+      - ecr:DescribeImages
+      - ecr:DescribeRepositories
+      - ecr:GetRegistryScanningConfiguration
+      - ecr:GetSigningConfiguration
+      - ecr:ListImages
+      - inspector-scan:ScanSbom
+      - inspector2:ListCoverage
+      - inspector2:ListFindings
+      - signer:SignPayload
+
+  - ref: harness.ci.publish-reports
+    harness: ci
+    description: Publish bounded test and evaluation reports from managed CI.
+    actions:
+      - codebuild:BatchPutCodeCoverages
+      - codebuild:BatchPutTestCases
+      - codebuild:CreateReport
+      - codebuild:UpdateReport
+
+  - ref: harness.evaluation.release-gate
+    harness: evaluation
+    description: Execute managed evaluation and guardrail checks for a release.
+    actions:
+      - bedrock-agentcore:DeleteBatchEvaluation
+      - bedrock-agentcore:Evaluate
+      - bedrock-agentcore:GetBatchEvaluation
+      - bedrock-agentcore:GetHarness
+      - bedrock-agentcore:GetHarnessEndpoint
+      - bedrock-agentcore:InvokeAgentRuntime
+      - bedrock-agentcore:InvokeGateway
+      - bedrock-agentcore:InvokeHarness
+      - bedrock-agentcore:StartBatchEvaluation
+      - bedrock-agentcore:StopBatchEvaluation
+      - bedrock:BatchDeleteEvaluationJob
+      - bedrock:CreateEvaluationJob
+      - bedrock:GetEvaluationJob
+      - bedrock:InvokeGuardrailChecks
+      - bedrock:StopEvaluationJob
+      - bedrock:TagResource
+
+  - ref: harness.evaluation.telemetry-query
+    harness: evaluation
+    description: Read exact bounded telemetry used by managed evaluation.
+    actions:
+      - logs:DescribeLogGroups
+      - logs:FilterLogEvents
+      - logs:GetLogEvents
+      - logs:GetQueryResults
+      - logs:StartQuery
+      - logs:StopQuery
+
+  - ref: harness.cd.verify-release
+    harness: cd
+    description: Verify signed release state, exact stack outputs, and scoped alarms.
+    actions:
+      - autoscaling:DescribeAutoScalingGroups
+      - bedrock-agentcore:GetAgentRuntime
+      - bedrock-agentcore:GetAgentRuntimeEndpoint
+      - cloudformation:DescribeStackEvents
+      - cloudformation:DescribeStackResources
+      - cloudformation:DescribeStacks
+      - cloudformation:GetTemplate
+      - cloudformation:ListStacks
+      - cloudwatch:DescribeAlarms
+      - ec2:DescribeLaunchTemplateVersions
+      - signer:DescribeSigningJob
+      - signer:GetRevocationStatus
+      - signer:GetSigningProfile
+
+  - ref: harness.packages.publish-staging
+    harness: cd
+    description: Publish exact coordinated AIGP package assets into staging only.
+    actions:
+      - codeartifact:DescribePackageVersion
+      - codeartifact:GetAuthorizationToken
+      - codeartifact:GetRepositoryEndpoint
+      - codeartifact:ListPackageVersionAssets
+      - codeartifact:ListPackageVersions
+      - codeartifact:PublishPackageVersion
+      - codeartifact:PutPackageMetadata
+      - kms:GetPublicKey
+      - kms:Sign
+      - kms:Verify
+      - sts:GetServiceBearerToken
+
+  - ref: harness.packages.promote-release
+    harness: cd
+    description: Verify staged assets and copy exact revisions into release.
+    actions:
+      - codeartifact:CopyPackageVersions
+      - codeartifact:DescribePackageVersion
+      - codeartifact:ListPackageVersionAssets
+      - codeartifact:ListPackageVersions
+      - codeartifact:ReadFromRepository
+      - kms:GetPublicKey
+      - kms:Verify
+
+  - ref: harness.packages.read-release
+    harness: cd
+    description: Resolve and consume promoted AIGP packages from release.
+    actions:
+      - codeartifact:DescribePackageVersion
+      - codeartifact:GetAuthorizationToken
+      - codeartifact:GetRepositoryEndpoint
+      - codeartifact:ListPackageVersionAssets
+      - codeartifact:ReadFromRepository
+      - kms:GetPublicKey
+      - kms:Verify
+      - sts:GetServiceBearerToken
+
+# Run-time permissions per resource type (and, for a Gateway target, per target kind and outbound credential type):
+# the AWS permission page and section, and the requirement ref the type's run-time role needs (the consumer's role
+# catalog says which role that is, with runtime_for). ``when``: a dotted property path that must be set;
+# ``credential``: the CredentialProviderType; ``only_when``: a condition no template shows (never demanded by a
+# gate); ``resource`` (``*`` walks a list) and ``resource_arn`` (${Value}, ${Partition}, ${Region}, ${Account}): the
+# ARN the actions act on; ``actions``: the subset the page names, when narrower than the requirement.
+# ``requirement: null`` records a page whose configuration needs no run-time role action.
+run_time_permissions:
+  - resource_type: AWS::BedrockAgentCore::GatewayTarget
+    when: TargetConfiguration.Mcp.Lambda
+    requirement: harness.gateway.target-lambda-invoke
+    resource: TargetConfiguration.Mcp.Lambda.LambdaArn
+    doc: https://docs.aws.amazon.com/bedrock-agentcore/latest/devguide/gateway-prerequisites-permissions.html
+    section: "Access a Lambda function: an identity-based policy on the Gateway service role allows lambda:InvokeFunction
+      on the function; a resource-based policy on the function only when it is in another account"
+  - resource_type: AWS::BedrockAgentCore::GatewayTarget
+    credential: GATEWAY_IAM_ROLE
+    requirement: harness.gateway.invoke
+    resource: GatewayIdentifier
+    resource_arn: arn:${Partition}:bedrock-agentcore:${Region}:${Account}:gateway/${Value}
+    doc: https://docs.aws.amazon.com/bedrock-agentcore/latest/devguide/gateway-outbound-auth.html
+    section: "Set up IAM-based outbound authorization with a gateway service role: verify that the gateway service
+      role has bedrock-agentcore:InvokeGateway permissions"
+  - resource_type: AWS::BedrockAgentCore::GatewayTarget
+    when: TargetConfiguration.Inference
+    requirement: harness.gateway.target-model-invoke
+    resource: TargetConfiguration.Inference.Provider.Operations.*.Models.*.Model
+    resource_arn: arn:${Partition}:bedrock:${Region}:${Account}:inference-profile/${Value}
+    doc: https://docs.aws.amazon.com/bedrock-agentcore/latest/devguide/gateway-target-inference-invokemodel.html
+    section: "The Gateway signs the Bedrock Runtime call with its service role (GATEWAY_IAM_ROLE): InvokeModel on the
+      routed inference profile and, through it, its destination models"
+  - resource_type: AWS::BedrockAgentCore::GatewayTarget
+    when: TargetConfiguration.Inference
+    requirement: harness.gateway.target-model-discovery
+    doc: https://docs.aws.amazon.com/bedrock-agentcore/latest/devguide/gateway-target-inference-invokemodel.html
+    section: "A Bedrock Runtime target discovers its models from the Bedrock catalog and stays not Ready without the
+      List calls"
+  - resource_type: AWS::BedrockAgentCore::GatewayTarget
+    when: TargetConfiguration.Http.AgentcoreRuntime
+    credential: GATEWAY_IAM_ROLE
+    requirement: harness.gateway.target-runtime-invoke
+    resource: TargetConfiguration.Http.AgentcoreRuntime.Arn
+    doc: https://docs.aws.amazon.com/bedrock-agentcore/latest/devguide/runtime-oauth.html
+    section: "Restrict IAM (SigV4) inbound invocation to your gateway: the gateway assumes its service role to sign
+      requests to the runtime, so the gateway role is the principal that invokes the runtime"
+  - resource_type: AWS::BedrockAgentCore::GatewayTarget
+    when: TargetConfiguration.Http.AgentcoreRuntime
+    credential: JWT_PASSTHROUGH
+    requirement: null
+    doc: https://docs.aws.amazon.com/bedrock-agentcore/latest/devguide/gateway-outbound-auth.html
+    section: "Token passthrough: the gateway passes the inbound token to the target unchanged and the target validates
+      it; the page lists no service role permission for it (gateway-building-adding-targets-authorization.html, JWT
+      passthrough authorization)"
+  - resource_type: AWS::BedrockAgentCore::GatewayRule
+    requirement: null
+    doc: https://docs.aws.amazon.com/bedrock-agentcore/latest/devguide/gateway-rules-fallback.html
+    section: "Model routing and fallback: the gateway evaluates its own rules and routes to its inference targets; the
+      page names no service role permission for a rule (the targets' own model-invoke requirement covers the calls)"
+  - resource_type: AWS::BedrockAgentCore::GatewayRateLimit
+    requirement: null
+    doc: https://docs.aws.amazon.com/AWSCloudFormation/latest/TemplateReference/aws-resource-bedrockagentcore-gatewayratelimit.html
+    section: "The resource has no service role property: the Gateway applies its own limits and calls nothing as a role"
+  # OAUTH, one entry per resource the page names (the gates check each on its real ARN). The Gateway's workload
+  # identity is named by its Gateway ID (GetGateway workloadIdentityDetails, np 2026-11-12).
+  - resource_type: AWS::BedrockAgentCore::GatewayTarget
+    credential: OAUTH
+    requirement: harness.gateway.target-oauth-outbound
+    actions: [bedrock-agentcore:GetWorkloadAccessToken]
+    resource: GatewayIdentifier
+    resource_arn: arn:${Partition}:bedrock-agentcore:${Region}:${Account}:workload-identity-directory/default/workload-identity/${Value}
+    doc: https://docs.aws.amazon.com/bedrock-agentcore/latest/devguide/gateway-outbound-auth.html
+    section: "Set up outbound authorization with an OAuth client, step 5: GetWorkloadAccessToken on the default
+      workload identity directory and the Gateway's workload identity"
+  - resource_type: AWS::BedrockAgentCore::GatewayTarget
+    credential: OAUTH
+    requirement: harness.gateway.target-oauth-outbound
+    actions: [bedrock-agentcore:GetResourceOauth2Token]
+    resource: CredentialProviderConfigurations.*.CredentialProvider.OauthCredentialProvider.ProviderArn
+    doc: https://docs.aws.amazon.com/bedrock-agentcore/latest/devguide/gateway-outbound-auth.html
+    section: "Set up outbound authorization with an OAuth client, step 5: GetResourceOauth2Token on the credential
+      provider"
+  # The provider's secret ARN is AgentCore Identity's (the provider's secretArn), named by no target property, so no
+  # gate can resolve it: the role grants bedrock-agentcore-identity!default/oauth2/<provider>-*.
+  - resource_type: AWS::BedrockAgentCore::GatewayTarget
+    credential: OAUTH
+    only_when: token-vault-secret
+    requirement: harness.gateway.target-oauth-outbound
+    actions: [secretsmanager:GetSecretValue]
+    doc: https://docs.aws.amazon.com/bedrock-agentcore/latest/devguide/gateway-outbound-auth.html
+    section: "Set up outbound authorization with an OAuth client, step 5: secretsmanager:GetSecretValue on the
+      provider's secret"
+  - resource_type: AWS::BedrockAgentCore::GatewayTarget
+    credential: API_KEY
+    requirement: harness.gateway.target-api-key-outbound
+    doc: https://docs.aws.amazon.com/bedrock-agentcore/latest/devguide/gateway-outbound-auth.html
+    section: "Set up outbound authorization with an API key, step 5: GetWorkloadAccessToken, GetResourceApiKey on the
+      credential provider, secretsmanager:GetSecretValue on its secret"
+  - resource_type: AWS::BedrockAgentCore::GatewayTarget
+    when: TargetConfiguration.Mcp.Lambda.ToolSchema.S3
+    requirement: harness.gateway.target-schema-read
+    doc: https://docs.aws.amazon.com/bedrock-agentcore/latest/devguide/gateway-prerequisites-permissions.html
+    section: "Access Amazon S3 objects: a target tool definition from an S3 URI needs read access to the object"
+  - resource_type: AWS::BedrockAgentCore::GatewayTarget
+    when: TargetConfiguration.Mcp.OpenApiSchema.S3
+    requirement: harness.gateway.target-schema-read
+    doc: https://docs.aws.amazon.com/bedrock-agentcore/latest/devguide/gateway-prerequisites-permissions.html
+    section: "Access Amazon S3 objects"
+  - resource_type: AWS::BedrockAgentCore::GatewayTarget
+    when: TargetConfiguration.Mcp.SmithyModel.S3
+    requirement: harness.gateway.target-schema-read
+    doc: https://docs.aws.amazon.com/bedrock-agentcore/latest/devguide/gateway-prerequisites-permissions.html
+    section: "Access Amazon S3 objects (a Smithy target also needs the actions its model's services name: Smithy model
+      permissions)"
+  - resource_type: AWS::BedrockAgentCore::GatewayTarget
+    only_when: temporal-policy
+    requirement: harness.gateway.temporal-policy-session
+    doc: https://docs.aws.amazon.com/bedrock-agentcore/latest/devguide/policy-temporal.html
+    section: "Required IAM permissions: the Gateway's IAM role must permit bedrock-agentcore:GetWorkloadAccessToken
+      when its Policy Engine holds a temporal policy, even with IAM outbound authorization"
+  - resource_type: AWS::BedrockAgentCore::Runtime
+    requirement: harness.runtime.image-read
+    doc: https://docs.aws.amazon.com/bedrock-agentcore/latest/devguide/runtime-permissions.html
+    actions: [ecr:BatchGetImage, ecr:GetDownloadUrlForLayer, ecr:GetAuthorizationToken]
+    section: "Execution role for running an agent in AgentCore Runtime: ECR image access"
+  - resource_type: AWS::BedrockAgentCore::Runtime
+    requirement: harness.observability.emit
+    doc: https://docs.aws.amazon.com/bedrock-agentcore/latest/devguide/runtime-permissions.html
+    actions: [logs:CreateLogGroup, logs:CreateLogStream, logs:DescribeLogStreams, logs:PutLogEvents, xray:PutTraceSegments, xray:PutTelemetryRecords, cloudwatch:PutMetricData]
+    section: "Execution role for running an agent in AgentCore Runtime: CloudWatch Logs, X-Ray and metrics"
+  - resource_type: AWS::BedrockAgentCore::Runtime
+    requirement: harness.identity.agentcore-workload-token
+    doc: https://docs.aws.amazon.com/bedrock-agentcore/latest/devguide/runtime-permissions.html
+    section: "Execution role for running an agent in AgentCore Runtime: GetWorkloadAccessToken on the default workload
+      identity directory and the agent's workload identity"
+  - resource_type: AWS::BedrockAgentCore::Runtime
+    requirement: harness.identity.agentcore-user-jwt-token
+    doc: https://docs.aws.amazon.com/bedrock-agentcore/latest/devguide/runtime-permissions.html
+    section: "Execution role for running an agent in AgentCore Runtime: GetWorkloadAccessTokenForJWT (the inbound JWT
+      of an OAuth Runtime)"
+  - resource_type: AWS::BedrockAgentCore::Memory
+    requirement: null
+    doc: https://docs.aws.amazon.com/bedrock-agentcore/latest/devguide/long-term-configuring-custom-strategies.html
+    section: "Creating the memory execution role: only a built-in-with-overrides strategy invokes a model with a
+      memory execution role; a memory without one (short-term, the probe kit's) needs no run-time role"
+  - resource_type: AWS::BedrockAgentCore::Runtime
+    requirement: harness.identity.token-vault-m2m
+    doc: https://docs.aws.amazon.com/bedrock-agentcore/latest/devguide/harness-security.html
+    section: "OAuth2 credential provider (OAuth-protected Gateway): GetResourceOauth2Token on the default token vault,
+      the workload identity directory and the agent's workload identity and on the credential provider,
+      secretsmanager:GetSecretValue on bedrock-agentcore-identity!default/oauth2/<provider>-*"
+  - resource_type: AWS::Bedrock::KnowledgeBase
+    requirement: harness.inference.invoke
+    doc: https://docs.aws.amazon.com/bedrock/latest/userguide/kb-permissions.html
+    actions: [bedrock:InvokeModel]
+    section: "Permissions to access Amazon Bedrock models (the embedding model)"
+  - resource_type: AWS::Bedrock::KnowledgeBase
+    requirement: harness.knowledge.s3-data-source-read
+    doc: https://docs.aws.amazon.com/bedrock/latest/userguide/kb-permissions.html
+    section: "Permissions to access your data source in Amazon S3: s3:ListBucket on the bucket, s3:GetObject on its objects"
+  - resource_type: AWS::Bedrock::KnowledgeBase
+    requirement: harness.knowledge.s3-vectors-store
+    doc: https://docs.aws.amazon.com/bedrock/latest/userguide/kb-permissions.html
+    section: "Permissions to access your vector store in Amazon S3 Vectors: s3vectors GetIndex, PutVectors, GetVectors,
+      QueryVectors and DeleteVectors on the index"
+  # A Guardrail's run-time role is the principal that applies it (catalog runtime_for), not a role of its own.
+  - resource_type: AWS::Bedrock::Guardrail
+    requirement: harness.guardrails.apply
+    actions: [bedrock:ApplyGuardrail]
+    doc: https://docs.aws.amazon.com/bedrock/latest/userguide/guardrails-permissions.html
+    section: "Permissions for invoking guardrails to filter content: bedrock:ApplyGuardrail on the guardrail for the
+      principal that applies it"
+  - resource_type: AWS::Bedrock::Guardrail
+    when: KmsKeyArn
+    requirement: harness.guardrails.kms-decrypt
+    resource: KmsKeyArn
+    doc: https://docs.aws.amazon.com/bedrock/latest/userguide/guardrails-permissions-kms.html
+    section: "Customer managed key for your guardrail, step 3: a role that uses the encrypted guardrail during
+      inference needs kms:Decrypt on the key (identity policy), and the key policy must allow it (PermissionsForGuardrailsUsers)"
+  # T7.2: ApplyGuardrail names the version (guardrailVersion) of the Guardrail above; it adds no principal or action.
+  - resource_type: AWS::Bedrock::GuardrailVersion
+    requirement: null
+    doc: https://docs.aws.amazon.com/bedrock/latest/userguide/guardrails-permissions.html
+    section: "Permissions for invoking guardrails to filter content: bedrock:ApplyGuardrail is on the guardrail ARN; a
+      version is a request parameter, so the Guardrail's run-time rows cover it"
+  - resource_type: AWS::S3Vectors::VectorBucket
+    requirement: null
+    doc: https://docs.aws.amazon.com/bedrock/latest/userguide/kb-permissions.html
+    section: "Permissions to access your vector store in Amazon S3 Vectors: the Knowledge Base role holds them; a
+      vector bucket has no run-time role of its own"
+  - resource_type: AWS::S3Vectors::Index
+    requirement: null
+    doc: https://docs.aws.amazon.com/bedrock/latest/userguide/kb-permissions.html
+    section: "Permissions to access your vector store in Amazon S3 Vectors (the Knowledge Base role)"
+  - resource_type: AWS::Lambda::Function
+    requirement: harness.observability.emit
+    doc: https://docs.aws.amazon.com/lambda/latest/dg/permissions-executionrole.html
+    actions: [logs:CreateLogStream, logs:PutLogEvents]
+    section: "Lambda execution role: AWSLambdaBasicExecutionRole (CloudWatch Logs)"
+  - resource_type: AWS::Lambda::Permission
+    requirement: null
+    doc: https://docs.aws.amazon.com/lambda/latest/dg/access-control-resource-based.html
+    section: "Resource-based policies for Lambda: a function policy has no run-time role"
+  - resource_type: AWS::IAM::Role
+    requirement: null
+    doc: https://docs.aws.amazon.com/IAM/latest/UserGuide/id_roles.html
+    section: "A role is the run-time principal itself"
+  - resource_type: AWS::Bedrock::DataSource
+    requirement: null
+    doc: https://docs.aws.amazon.com/bedrock/latest/userguide/kb-permissions.html
+    section: "Permissions to access your data source in Amazon S3: the Knowledge Base role reads it"
+  - resource_type: AWS::S3::Bucket
+    requirement: null
+    doc: https://docs.aws.amazon.com/AmazonS3/latest/userguide/access-policy-language-overview.html
+    section: "A bucket has no run-time role; its readers hold the access"
+  - resource_type: AWS::S3::BucketPolicy
+    requirement: null
+    doc: https://docs.aws.amazon.com/AmazonS3/latest/userguide/bucket-policies.html
+    section: "A bucket policy is a resource-based policy: it has no run-time role; the principals it names hold the access"
+  - resource_type: AWS::CloudTrail::Trail
+    requirement: null
+    doc: https://docs.aws.amazon.com/awscloudtrail/latest/userguide/create-s3-bucket-policy-for-cloudtrail.html
+    section: "CloudTrail writes to the bucket as the cloudtrail.amazonaws.com service principal under the bucket policy
+      (aws:SourceArn), and encrypts with the key under the key policy; the trail has no service role (no CloudWatch
+      Logs delivery)"
+  - resource_type: AWS::AgentRegistry::Registry
+    requirement: null
+    doc: https://docs.aws.amazon.com/bedrock-agentcore/latest/devguide/registry-data-encryption.html
+    section: "The resource has no service role property: the registry uses the key through its own grant (created at
+      CreateRegistry, scoped by aws:agent-registry:registry-arn) and the caller's forwarded access session; callers
+      hold their own agent-registry and kms permissions"
+  - resource_type: AWS::SSM::Parameter
+    requirement: null
+    doc: https://docs.aws.amazon.com/systems-manager/latest/userguide/sysman-paramstore-access.html
+    section: "A parameter has no run-time role; its readers hold ssm:GetParameter"
+  # np template types (shared, hook-up, inference, budget and key stacks): every type the np stack steps deploy.
+  - resource_type: AWS::AppConfig::Application
+    requirement: null
+    doc: https://docs.aws.amazon.com/AWSCloudFormation/latest/TemplateReference/aws-resource-appconfig-application.html
+    section: "The resource has no service role property: AWS calls nothing as a role of its own"
+  - resource_type: AWS::AppConfig::Environment
+    requirement: null
+    doc: https://docs.aws.amazon.com/AWSCloudFormation/latest/TemplateReference/aws-resource-appconfig-environment.html
+    section: "The resource has no service role property: AWS calls nothing as a role of its own (Monitors[].AlarmRoleArn only with alarm monitors; np sets none)"
+  - resource_type: AWS::AppConfig::ConfigurationProfile
+    requirement: null
+    doc: https://docs.aws.amazon.com/AWSCloudFormation/latest/TemplateReference/aws-resource-appconfig-configurationprofile.html
+    section: "RetrievalRoleArn applies only to a non-hosted source; a LocationUri hosted profile needs no run-time role"
+  - resource_type: AWS::AppConfig::DeploymentStrategy
+    requirement: null
+    doc: https://docs.aws.amazon.com/AWSCloudFormation/latest/TemplateReference/aws-resource-appconfig-deploymentstrategy.html
+    section: "The resource has no service role property: AWS calls nothing as a role of its own"
+  - resource_type: AWS::AppConfig::Deployment
+    requirement: null
+    doc: https://docs.aws.amazon.com/AWSCloudFormation/latest/TemplateReference/aws-resource-appconfig-deployment.html
+    section: "The resource has no service role property: AWS calls nothing as a role of its own"
+  - resource_type: AWS::AppConfig::HostedConfigurationVersion
+    requirement: null
+    doc: https://docs.aws.amazon.com/AWSCloudFormation/latest/TemplateReference/aws-resource-appconfig-hostedconfigurationversion.html
+    section: "The resource has no service role property: AWS calls nothing as a role of its own"
+  - resource_type: AWS::Bedrock::ApplicationInferenceProfile
+    requirement: null
+    doc: https://docs.aws.amazon.com/AWSCloudFormation/latest/TemplateReference/aws-resource-bedrock-applicationinferenceprofile.html
+    section: "The resource has no service role property: AWS calls nothing as a role of its own; its callers hold bedrock:InvokeModel"
+  - resource_type: AWS::BedrockAgentCore::Gateway
+    when: PolicyEngineConfiguration
+    requirement: harness.policies.evaluate
+    doc: https://docs.aws.amazon.com/bedrock-agentcore/latest/devguide/policy-permissions.html
+    section: "AgentCore Gateway and Policy in AgentCore IAM permissions: GetPolicyEngine on the policy engine,
+      AuthorizeAction and PartiallyAuthorizeActions on the policy engine and the gateway"
+  - resource_type: AWS::BedrockAgentCore::Gateway
+    when: InterceptorConfigurations
+    requirement: harness.gateway.target-lambda-invoke
+    doc: https://docs.aws.amazon.com/bedrock-agentcore/latest/devguide/gateway-interceptors-permissions.html
+    section: "Permissions for interceptors: the gateway service role needs lambda:InvokeFunction on each interceptor
+      function"
+  - resource_type: AWS::BedrockAgentCore::PolicyEngine
+    requirement: null
+    doc: https://docs.aws.amazon.com/AWSCloudFormation/latest/TemplateReference/aws-resource-bedrockagentcore-policyengine.html
+    section: "The resource has no service role property: AWS calls nothing as a role of its own; the Gateway role evaluates it"
+  - resource_type: AWS::Budgets::Budget
+    requirement: null
+    doc: https://docs.aws.amazon.com/AWSCloudFormation/latest/TemplateReference/aws-resource-budgets-budget.html
+    section: "The resource has no service role property: AWS calls nothing as a role of its own"
+  - resource_type: AWS::Budgets::BudgetsAction
+    when: Definition.IamActionDefinition
+    requirement: harness.budgets.apply-iam-policy
+    actions: [iam:AttachRolePolicy, iam:DetachRolePolicy]
+    resource: Definition.IamActionDefinition.Roles.*
+    resource_arn: arn:${Partition}:iam::${Account}:role/${Value}
+    doc: https://docs.aws.amazon.com/cost-management/latest/userguide/budgets-action-role.html
+    section: "Setting up a role for AWS Budgets to run budget actions: allow AWS Budgets to apply IAM policies (roles
+      only here: the action names Roles)"
+  - resource_type: AWS::CloudWatch::Alarm
+    requirement: null
+    doc: https://docs.aws.amazon.com/AWSCloudFormation/latest/TemplateReference/aws-resource-cloudwatch-alarm.html
+    section: "The resource has no service role property: AWS calls nothing as a role of its own"
+  - resource_type: AWS::Cognito::UserPoolResourceServer
+    requirement: null
+    doc: https://docs.aws.amazon.com/AWSCloudFormation/latest/TemplateReference/aws-resource-cognito-userpoolresourceserver.html
+    section: "The resource has no service role property: AWS calls nothing as a role of its own"
+  - resource_type: AWS::DynamoDB::Table
+    requirement: null
+    doc: https://docs.aws.amazon.com/AWSCloudFormation/latest/TemplateReference/aws-resource-dynamodb-table.html
+    section: "The resource has no service role property: AWS calls nothing as a role of its own; its readers and writers hold the access"
+  - resource_type: AWS::ECR::Repository
+    requirement: null
+    doc: https://docs.aws.amazon.com/AWSCloudFormation/latest/TemplateReference/aws-resource-ecr-repository.html
+    section: "The resource has no service role property: AWS calls nothing as a role of its own; its pullers hold the access"
+  - resource_type: AWS::Events::Rule
+    requirement: null
+    doc: https://docs.aws.amazon.com/AWSCloudFormation/latest/TemplateReference/aws-resource-events-rule.html
+    section: "Targets[].RoleArn only for targets that need one; a Lambda target is invoked through the function's resource policy"
+  - resource_type: AWS::IAM::ManagedPolicy
+    requirement: null
+    doc: https://docs.aws.amazon.com/AWSCloudFormation/latest/TemplateReference/aws-resource-iam-managedpolicy.html
+    section: "A policy is not a principal"
+  - resource_type: AWS::IAM::RolePolicy
+    requirement: null
+    doc: https://docs.aws.amazon.com/AWSCloudFormation/latest/TemplateReference/aws-resource-iam-rolepolicy.html
+    section: "A policy is not a principal"
+  - resource_type: AWS::IAM::Policy
+    requirement: null
+    doc: https://docs.aws.amazon.com/AWSCloudFormation/latest/TemplateReference/aws-resource-iam-policy.html
+    section: "A policy is not a principal"
+  - resource_type: AWS::KMS::Key
+    requirement: null
+    doc: https://docs.aws.amazon.com/AWSCloudFormation/latest/TemplateReference/aws-resource-kms-key.html
+    section: "The resource has no service role property: AWS calls nothing as a role of its own; its key policy and the KMS access matrix grant its users"
+  - resource_type: AWS::Lambda::EventSourceMapping
+    when: EventSourceArn
+    requirement: harness.lambda.sqs-event-source
+    resource: EventSourceArn
+    doc: https://docs.aws.amazon.com/lambda/latest/dg/services-sqs-configure.html
+    section: "Execution role permissions (the function's role): sqs:ReceiveMessage, sqs:DeleteMessage and
+      sqs:GetQueueAttributes on the queue (an SQS source; other sources name their own)"
+  - resource_type: AWS::Lambda::Alias
+    requirement: null
+    doc: https://docs.aws.amazon.com/AWSCloudFormation/latest/TemplateReference/aws-resource-lambda-alias.html
+    section: "The resource has no service role property: AWS calls nothing as a role of its own; the function's execution role runs it"
+  - resource_type: AWS::Lambda::Version
+    requirement: null
+    doc: https://docs.aws.amazon.com/AWSCloudFormation/latest/TemplateReference/aws-resource-lambda-version.html
+    section: "The resource has no service role property: AWS calls nothing as a role of its own; the function's execution role runs it"
+  - resource_type: AWS::Logs::Delivery
+    requirement: null
+    doc: https://docs.aws.amazon.com/AWSCloudFormation/latest/TemplateReference/aws-resource-logs-delivery.html
+    section: "The resource has no service role property: AWS calls nothing as a role of its own; vended log delivery is authorized on the source"
+  - resource_type: AWS::Logs::DeliveryDestination
+    requirement: null
+    doc: https://docs.aws.amazon.com/AWSCloudFormation/latest/TemplateReference/aws-resource-logs-deliverydestination.html
+    section: "The resource has no service role property: AWS calls nothing as a role of its own"
+  - resource_type: AWS::Logs::DeliverySource
+    requirement: null
+    doc: https://docs.aws.amazon.com/AWSCloudFormation/latest/TemplateReference/aws-resource-logs-deliverysource.html
+    section: "The resource has no service role property: AWS calls nothing as a role of its own"
+  - resource_type: AWS::Logs::LogGroup
+    requirement: null
+    doc: https://docs.aws.amazon.com/AWSCloudFormation/latest/TemplateReference/aws-resource-logs-loggroup.html
+    section: "The resource has no service role property: AWS calls nothing as a role of its own; its writers hold the access"
+  - resource_type: AWS::SQS::Queue
+    requirement: null
+    doc: https://docs.aws.amazon.com/AWSCloudFormation/latest/TemplateReference/aws-resource-sqs-queue.html
+    section: "The resource has no service role property: AWS calls nothing as a role of its own; its producers and consumers hold the access"
+  - resource_type: AWS::StepFunctions::StateMachine
+    when: LoggingConfiguration.Destinations
+    requirement: harness.states.logging
+    doc: https://docs.aws.amazon.com/step-functions/latest/dg/cw-logs.html
+    section: "IAM policies for logging to CloudWatch Logs (Resource *); the definition's service integrations need
+      the actions each integration names, in the consumer's own requirements"

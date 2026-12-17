@@ -1,0 +1,6 @@
+# AWS::Serverless::Function: a SAM transform type; its requirements are those of the types it expands to
+# (console.yaml functions: a Role is always given; SQS and HttpApi events add a mapping, a permission, a route).
+type: AWS::Serverless::Function
+transform: AWS::Serverless-2016-10-31
+expands_to: ['AWS::Lambda::Function', 'AWS::Lambda::Version', 'AWS::Lambda::Permission', 'AWS::Lambda::EventSourceMapping',
+  'AWS::ApiGatewayV2::Route', 'AWS::ApiGatewayV2::Integration']

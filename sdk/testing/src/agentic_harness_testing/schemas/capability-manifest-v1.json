@@ -1,0 +1,457 @@
+{
+  "$defs": {
+    "ApplicabilityDecision": {
+      "additionalProperties": false,
+      "description": "Environment-specific determination of whether a probe applies.",
+      "properties": {
+        "applicable": {
+          "default": true,
+          "title": "Applicable",
+          "type": "boolean"
+        },
+        "evidence_ref": {
+          "anyOf": [
+            {
+              "maxLength": 2048,
+              "minLength": 1,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Evidence Ref"
+        },
+        "owner": {
+          "default": "agentic-testing",
+          "maxLength": 256,
+          "minLength": 1,
+          "title": "Owner",
+          "type": "string"
+        },
+        "reason": {
+          "anyOf": [
+            {
+              "maxLength": 2048,
+              "minLength": 1,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Reason"
+        },
+        "rule": {
+          "default": "always",
+          "maxLength": 256,
+          "minLength": 1,
+          "title": "Rule",
+          "type": "string"
+        }
+      },
+      "title": "ApplicabilityDecision",
+      "type": "object"
+    },
+    "CleanupRequirement": {
+      "description": "Cleanup obligation declared by a probe.",
+      "enum": [
+        "none",
+        "optional",
+        "required"
+      ],
+      "title": "CleanupRequirement",
+      "type": "string"
+    },
+    "IntegrationEdge": {
+      "additionalProperties": false,
+      "description": "A consumer-owned cross-capability integration proof.",
+      "properties": {
+        "consumer": {
+          "pattern": "^[a-zA-Z0-9][a-zA-Z0-9_.:/@+-]{0,255}$",
+          "title": "Consumer",
+          "type": "string"
+        },
+        "contract": {
+          "maxLength": 256,
+          "minLength": 1,
+          "title": "Contract",
+          "type": "string"
+        },
+        "edge_id": {
+          "pattern": "^[a-zA-Z0-9][a-zA-Z0-9_.:/@+-]{0,255}$",
+          "title": "Edge Id",
+          "type": "string"
+        },
+        "probe_id": {
+          "pattern": "^[a-zA-Z0-9][a-zA-Z0-9_.:/@+-]{0,255}$",
+          "title": "Probe Id",
+          "type": "string"
+        },
+        "provider": {
+          "pattern": "^[a-zA-Z0-9][a-zA-Z0-9_.:/@+-]{0,255}$",
+          "title": "Provider",
+          "type": "string"
+        },
+        "required": {
+          "default": true,
+          "title": "Required",
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "edge_id",
+        "provider",
+        "consumer",
+        "contract",
+        "probe_id"
+      ],
+      "title": "IntegrationEdge",
+      "type": "object"
+    },
+    "ProbeBudget": {
+      "additionalProperties": false,
+      "description": "Hard upper bounds reserved before a probe starts.",
+      "properties": {
+        "aws_mutation_calls": {
+          "default": 0,
+          "minimum": 0,
+          "title": "Aws Mutation Calls",
+          "type": "integer"
+        },
+        "aws_read_calls": {
+          "default": 0,
+          "minimum": 0,
+          "title": "Aws Read Calls",
+          "type": "integer"
+        },
+        "diagnostic_reruns": {
+          "default": 0,
+          "maximum": 1,
+          "minimum": 0,
+          "title": "Diagnostic Reruns",
+          "type": "integer"
+        },
+        "estimated_cost_usd": {
+          "default": 0.0,
+          "minimum": 0.0,
+          "title": "Estimated Cost Usd",
+          "type": "number"
+        },
+        "input_tokens": {
+          "default": 0,
+          "minimum": 0,
+          "title": "Input Tokens",
+          "type": "integer"
+        },
+        "model_calls": {
+          "default": 0,
+          "minimum": 0,
+          "title": "Model Calls",
+          "type": "integer"
+        },
+        "output_tokens": {
+          "default": 0,
+          "minimum": 0,
+          "title": "Output Tokens",
+          "type": "integer"
+        },
+        "provider_calls": {
+          "default": 0,
+          "minimum": 0,
+          "title": "Provider Calls",
+          "type": "integer"
+        },
+        "retry_events": {
+          "default": 0,
+          "maximum": 4,
+          "minimum": 0,
+          "title": "Retry Events",
+          "type": "integer"
+        },
+        "waiter_polls": {
+          "default": 0,
+          "minimum": 0,
+          "title": "Waiter Polls",
+          "type": "integer"
+        },
+        "wall_clock_seconds": {
+          "default": 300,
+          "maximum": 86400,
+          "minimum": 1,
+          "title": "Wall Clock Seconds",
+          "type": "integer"
+        }
+      },
+      "title": "ProbeBudget",
+      "type": "object"
+    },
+    "ProbeDefinition": {
+      "additionalProperties": false,
+      "description": "One independently diagnosable certification probe.",
+      "properties": {
+        "always_run": {
+          "default": false,
+          "title": "Always Run",
+          "type": "boolean"
+        },
+        "applicability": {
+          "$ref": "#/$defs/ApplicabilityDecision"
+        },
+        "budget": {
+          "$ref": "#/$defs/ProbeBudget"
+        },
+        "cleanup": {
+          "$ref": "#/$defs/CleanupRequirement",
+          "default": "none"
+        },
+        "concurrency_key": {
+          "anyOf": [
+            {
+              "maxLength": 512,
+              "minLength": 1,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Concurrency Key"
+        },
+        "continue_on_degraded": {
+          "default": false,
+          "title": "Continue On Degraded",
+          "type": "boolean"
+        },
+        "cost_class": {
+          "default": "none",
+          "maxLength": 64,
+          "minLength": 1,
+          "title": "Cost Class",
+          "type": "string"
+        },
+        "dependencies": {
+          "default": [],
+          "items": {
+            "type": "string"
+          },
+          "title": "Dependencies",
+          "type": "array"
+        },
+        "idempotency_key_ref": {
+          "anyOf": [
+            {
+              "maxLength": 512,
+              "minLength": 1,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Idempotency Key Ref"
+        },
+        "owner": {
+          "maxLength": 256,
+          "minLength": 1,
+          "title": "Owner",
+          "type": "string"
+        },
+        "phase": {
+          "maxLength": 128,
+          "minLength": 1,
+          "title": "Phase",
+          "type": "string"
+        },
+        "probe_id": {
+          "pattern": "^[a-zA-Z0-9][a-zA-Z0-9_.:/@+-]{0,255}$",
+          "title": "Probe Id",
+          "type": "string"
+        },
+        "requirement": {
+          "$ref": "#/$defs/ProbeRequirement",
+          "default": "required"
+        },
+        "resource_scope": {
+          "$ref": "#/$defs/ResourceScope",
+          "default": "none"
+        },
+        "runner_kind": {
+          "$ref": "#/$defs/RunnerKind",
+          "default": "adapter"
+        },
+        "runner_ref": {
+          "maxLength": 2048,
+          "minLength": 1,
+          "title": "Runner Ref",
+          "type": "string"
+        },
+        "side_effect": {
+          "$ref": "#/$defs/SideEffectClass",
+          "default": "none"
+        },
+        "title": {
+          "maxLength": 512,
+          "minLength": 1,
+          "title": "Title",
+          "type": "string"
+        }
+      },
+      "required": [
+        "probe_id",
+        "title",
+        "owner",
+        "phase",
+        "runner_ref"
+      ],
+      "title": "ProbeDefinition",
+      "type": "object"
+    },
+    "ProbeRequirement": {
+      "description": "Whether a probe is mandatory for the selected profile.",
+      "enum": [
+        "required",
+        "optional"
+      ],
+      "title": "ProbeRequirement",
+      "type": "string"
+    },
+    "ProviderLiveRequirement": {
+      "additionalProperties": false,
+      "description": "Provider behavior a consumer must prove outside a reusable package.",
+      "properties": {
+        "description": {
+          "maxLength": 1024,
+          "minLength": 1,
+          "title": "Description",
+          "type": "string"
+        },
+        "evidence_contract": {
+          "maxLength": 256,
+          "minLength": 1,
+          "title": "Evidence Contract",
+          "type": "string"
+        },
+        "required": {
+          "default": true,
+          "title": "Required",
+          "type": "boolean"
+        },
+        "requirement_id": {
+          "pattern": "^[a-zA-Z0-9][a-zA-Z0-9_.:/@+-]{0,255}$",
+          "title": "Requirement Id",
+          "type": "string"
+        }
+      },
+      "required": [
+        "requirement_id",
+        "evidence_contract",
+        "description"
+      ],
+      "title": "ProviderLiveRequirement",
+      "type": "object"
+    },
+    "ResourceScope": {
+      "description": "Lifecycle scope for resources referenced by a probe.",
+      "enum": [
+        "none",
+        "disposable",
+        "foundation",
+        "external"
+      ],
+      "title": "ResourceScope",
+      "type": "string"
+    },
+    "RunnerKind": {
+      "description": "How a probe is executed.",
+      "enum": [
+        "command",
+        "python",
+        "adapter"
+      ],
+      "title": "RunnerKind",
+      "type": "string"
+    },
+    "SideEffectClass": {
+      "description": "Maximum externally visible behavior declared by a probe.",
+      "enum": [
+        "none",
+        "read_only",
+        "aws_mutation",
+        "model",
+        "business"
+      ],
+      "title": "SideEffectClass",
+      "type": "string"
+    }
+  },
+  "additionalProperties": false,
+  "description": "Versioned certification registration for one AIGP capability.",
+  "properties": {
+    "capability": {
+      "pattern": "^[a-zA-Z0-9][a-zA-Z0-9_.:/@+-]{0,255}$",
+      "title": "Capability",
+      "type": "string"
+    },
+    "catalog_ref": {
+      "pattern": "^[a-zA-Z0-9][a-zA-Z0-9_.:/@+-]{0,255}$",
+      "title": "Catalog Ref",
+      "type": "string"
+    },
+    "fingerprint_paths": {
+      "items": {
+        "type": "string"
+      },
+      "title": "Fingerprint Paths",
+      "type": "array"
+    },
+    "integration_edges": {
+      "default": [],
+      "items": {
+        "$ref": "#/$defs/IntegrationEdge"
+      },
+      "title": "Integration Edges",
+      "type": "array"
+    },
+    "owner": {
+      "maxLength": 256,
+      "minLength": 1,
+      "title": "Owner",
+      "type": "string"
+    },
+    "probes": {
+      "items": {
+        "$ref": "#/$defs/ProbeDefinition"
+      },
+      "title": "Probes",
+      "type": "array"
+    },
+    "provider_live_requirements": {
+      "default": [],
+      "items": {
+        "$ref": "#/$defs/ProviderLiveRequirement"
+      },
+      "title": "Provider Live Requirements",
+      "type": "array"
+    },
+    "schema_version": {
+      "default": "1",
+      "pattern": "^1$",
+      "title": "Schema Version",
+      "type": "string"
+    }
+  },
+  "required": [
+    "capability",
+    "owner",
+    "catalog_ref",
+    "fingerprint_paths",
+    "probes"
+  ],
+  "title": "CapabilityManifest",
+  "type": "object"
+}

@@ -1,0 +1,11 @@
+# AWS::S3::BucketPolicy: deploy-time permissions (registry handlers + overlay), IAM module (README.md).
+type: AWS::S3::BucketPolicy
+doc: https://docs.aws.amazon.com/AWSCloudFormation/latest/TemplateReference/aws-resource-s3-bucketpolicy.html
+registry: {schema_sha256: 116080b49175c5282c1004cb81251e01f2858ca3fb447eaff03a5e84a74bbc86, time_created: '2021-10-13T23:00:12.662000+00:00',
+  fetched: '2026-11-11'}
+deploy:
+  create: ['s3:GetBucketPolicy', 's3:PutBucketPolicy']
+  read: ['s3:GetBucketPolicy']
+  update: ['s3:GetBucketPolicy', 's3:PutBucketPolicy']
+  delete: ['s3:DeleteBucketPolicy', 's3:GetBucketPolicy']
+  list: ['s3:GetBucketPolicy', 's3:ListAllMyBuckets']

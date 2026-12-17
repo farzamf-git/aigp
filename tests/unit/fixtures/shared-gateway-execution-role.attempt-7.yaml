@@ -1,0 +1,326 @@
+# np hook-up attempt 7 (2026-11-11 07:32Z): the Gateway execution role as deployed (main 857ed42f); no lambda:InvokeFunction
+# on any tool function. Kept for test_np_batch_1_rehearsal.py::test_attempt_7_reproduces_offline_*.
+AWSTemplateFormatVersion: "2010-09-09"
+Description: AIGP dedicated Gateway execution authority; closed short-lived bootstrap then exact ARN pinning.
+Parameters:
+  PermissionsBoundaryArn:
+    Type: String
+    Default: ""
+    AllowedPattern: "^$|^arn:aws:iam::[0-9]{12}:policy/[A-Za-z0-9+=,.@_/-]+$"
+    Description: Permissions boundary for every role in this stack; np sets aigp-np-boundary (plan X-2, G16).
+  Stage:
+    Type: String
+    Default: pinned
+    AllowedValues: [bootstrap, pinned, final]
+  GatewayName:
+    Type: String
+    Default: aigp-shared-gateway
+    MaxLength: 48
+    AllowedPattern: "^[a-z0-9]+(-[a-z0-9]+)*$"
+  ExactGatewayArn:
+    Type: String
+    Default: ""
+    AllowedPattern: "^$|^arn:aws:bedrock-agentcore:[a-z0-9-]+:[0-9]{12}:gateway/[a-z0-9-]+$"
+  PolicyEngineArn:
+    Type: String
+    AllowedPattern: "^arn:aws:bedrock-agentcore:[a-z0-9-]+:[0-9]{12}:policy-engine/[A-Za-z0-9_-]+$"
+  PlatformEncryptionKeyArn:
+    Type: String
+    AllowedPattern: "^arn:aws:kms:[a-z0-9-]+:[0-9]{12}:key/[a-f0-9-]{36}$"
+  BootstrapReceiptDigest:
+    Type: String
+    Default: ""
+    AllowedPattern: "^$|^sha256:[a-f0-9]{64}$"
+  BootstrapExpiresAt:
+    Type: String
+    Default: ""
+    AllowedPattern: "^$|^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z$"
+  RequestInterceptorLambdaArn:
+    Type: String
+    Default: ""
+    AllowedPattern: "^$|^arn:aws:lambda:[a-z0-9-]+:[0-9]{12}:function:[A-Za-z0-9_-]+:[1-9][0-9]*$"
+  ResponseInterceptorLambdaArn:
+    Type: String
+    Default: ""
+    AllowedPattern: "^$|^arn:aws:lambda:[a-z0-9-]+:[0-9]{12}:function:[A-Za-z0-9_-]+:[1-9][0-9]*$"
+  # The hub catalog's exact routes, comma-joined; no wildcard can match. host.py stack-inputs derives both from
+  # the inference-profile stack (and GetInferenceProfile for the destinations in each Region it routes to).
+  CatalogProfileArns:
+    Type: String
+    Default: ""
+    AllowedPattern: "^$|^arn:aws:bedrock:[a-z0-9-]+:[0-9]{12}:(application-)?inference-profile/[A-Za-z0-9.:_-]+(,arn:aws:bedrock:[a-z0-9-]+:[0-9]{12}:(application-)?inference-profile/[A-Za-z0-9.:_-]+)*$"
+  CatalogDestinationModelArns:
+    Type: String
+    Default: ""
+    AllowedPattern: "^$|^arn:aws:bedrock:[a-z0-9-]+::foundation-model/[A-Za-z0-9.:_-]+(,arn:aws:bedrock:[a-z0-9-]+::foundation-model/[A-Za-z0-9.:_-]+)*$"
+  SourceRevision:
+    Type: String
+    AllowedPattern: "^[a-f0-9]{40}$"
+Conditions:
+  HasPermissionsBoundary: !Not [!Equals [!Ref PermissionsBoundaryArn, ""]]
+  Bootstrap: !Equals [!Ref Stage, bootstrap]
+  Pinned: !Not [!Equals [!Ref Stage, bootstrap]]
+  Final: !Equals [!Ref Stage, final]
+Rules:
+  ClosedBootstrap:
+    RuleCondition: !Equals [!Ref Stage, bootstrap]
+    Assertions:
+      - Assert: !Not [!Equals [!Ref BootstrapReceiptDigest, ""]]
+        AssertDescription: A reviewed account/region/name/policy-engine zero-target zero-permit receipt is required.
+      - Assert: !Not [!Equals [!Ref BootstrapExpiresAt, ""]]
+        AssertDescription: Bootstrap trust requires a bounded UTC expiration; operator preflight limits this to 15 minutes.
+      - Assert: !Equals [!Ref ExactGatewayArn, ""]
+        AssertDescription: Bootstrap is only for discovering the first native Gateway ARN.
+      - Assert: !And [!Equals [!Ref RequestInterceptorLambdaArn, ""], !Equals [!Ref ResponseInterceptorLambdaArn, ""]]
+        AssertDescription: Bootstrap grants no Lambda effects.
+      - Assert: !And [!Equals [!Ref CatalogProfileArns, ""], !Equals [!Ref CatalogDestinationModelArns, ""]]
+        AssertDescription: Bootstrap grants no model invocation.
+  ExactPinRequired:
+    RuleCondition: !Not [!Equals [!Ref Stage, bootstrap]]
+    Assertions:
+      - Assert: !Not [!Equals [!Ref ExactGatewayArn, ""]]
+        AssertDescription: Pinned/final execution trusts only the independently observed exact native Gateway ARN.
+  NoInvocationBeforeFinal:
+    RuleCondition: !Equals [!Ref Stage, pinned]
+    Assertions:
+      - Assert: !And [!Equals [!Ref RequestInterceptorLambdaArn, ""], !Equals [!Ref ResponseInterceptorLambdaArn, ""]]
+        AssertDescription: Exact pinning alone grants no interceptor invocation.
+      - Assert: !And [!Equals [!Ref CatalogProfileArns, ""], !Equals [!Ref CatalogDestinationModelArns, ""]]
+        AssertDescription: Exact pinning alone grants no model invocation.
+  QualifiedFinalInterceptors:
+    RuleCondition: !Equals [!Ref Stage, final]
+    Assertions:
+      - Assert: !Not [!Equals [!Ref RequestInterceptorLambdaArn, ""]]
+        AssertDescription: Final requires an immutable REQUEST Lambda version.
+      - Assert: !Not [!Equals [!Ref ResponseInterceptorLambdaArn, ""]]
+        AssertDescription: Final requires an immutable RESPONSE Lambda version.
+      - Assert: !And [!Not [!Equals [!Ref CatalogProfileArns, ""]], !Not [!Equals [!Ref CatalogDestinationModelArns, ""]]]
+        AssertDescription: Final requires the catalog's exact profile and destination model ARNs for the Gateway inference targets.
+Resources:
+  GatewayExecutionRole:
+    Type: AWS::IAM::Role
+    DeletionPolicy: Retain
+    UpdateReplacePolicy: Retain
+    Properties:
+      PermissionsBoundary: !If [HasPermissionsBoundary, !Ref PermissionsBoundaryArn, !Ref "AWS::NoValue"]
+      MaxSessionDuration: 3600
+      AssumeRolePolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Effect: Allow
+            Principal: {Service: bedrock-agentcore.amazonaws.com}
+            Action: sts:AssumeRole
+            Condition: !If
+              - Bootstrap
+              - StringEquals: {"aws:SourceAccount": !Ref "AWS::AccountId"}
+                ArnLike:
+                  aws:SourceArn: !Sub "arn:${AWS::Partition}:bedrock-agentcore:${AWS::Region}:${AWS::AccountId}:gateway/${GatewayName}-*"
+                DateLessThan: {"aws:CurrentTime": !Ref BootstrapExpiresAt}
+              - StringEquals: {"aws:SourceAccount": !Ref "AWS::AccountId"}
+                ArnEquals: {"aws:SourceArn": !Ref ExactGatewayArn}
+      Policies:
+        - PolicyName: reviewed-gateway-execution
+          PolicyDocument:
+            Version: "2012-10-17"
+            Statement:
+              - Sid: ReadExactEngine
+                Effect: Allow
+                Action: [bedrock-agentcore:GetPolicyEngine]
+                Resource: !Ref PolicyEngineArn
+              - Sid: EvaluateExactEngineAndGateway
+                Effect: Allow
+                Action: [bedrock-agentcore:AuthorizeAction, bedrock-agentcore:PartiallyAuthorizeActions]
+                Resource:
+                  - !Ref PolicyEngineArn
+                  - !If [Bootstrap, !Sub "arn:${AWS::Partition}:bedrock-agentcore:${AWS::Region}:${AWS::AccountId}:gateway/${GatewayName}-*", !Ref ExactGatewayArn]
+              - !If
+                - Bootstrap
+                - Sid: BootstrapCannotInvokeEffects
+                  Effect: Deny
+                  Action: [lambda:InvokeFunction, execute-api:Invoke, bedrock:InvokeModel, bedrock:InvokeModelWithResponseStream, sts:AssumeRole, secretsmanager:GetSecretValue, dynamodb:PutItem, dynamodb:UpdateItem, dynamodb:DeleteItem]
+                  Resource: "*"
+                - !Ref "AWS::NoValue"
+              - !If
+                - Pinned
+                - Sid: DescribeExactGatewayKey
+                  Effect: Allow
+                  Action: [kms:DescribeKey]
+                  Resource: !Ref PlatformEncryptionKeyArn
+                  Condition:
+                    StringEquals: {"kms:ViaService": !Sub "bedrock-agentcore.${AWS::Region}.amazonaws.com"}
+                - !Ref "AWS::NoValue"
+              - !If
+                - Pinned
+                - Sid: ExactGatewayEncryptionContext
+                  Effect: Allow
+                  Action: [kms:Decrypt, kms:GenerateDataKey]
+                  Resource: !Ref PlatformEncryptionKeyArn
+                  Condition:
+                    StringEquals:
+                      kms:ViaService: !Sub "bedrock-agentcore.${AWS::Region}.amazonaws.com"
+                      kms:EncryptionContext:aws:bedrock-agentcore-gateway:arn: !Ref ExactGatewayArn
+                - !Ref "AWS::NoValue"
+              - !If
+                - Pinned
+                - Sid: ExactGatewayConstrainedGrant
+                  Effect: Allow
+                  Action: [kms:CreateGrant]
+                  Resource: !Ref PlatformEncryptionKeyArn
+                  Condition:
+                    StringEquals:
+                      kms:ViaService: !Sub "bedrock-agentcore.${AWS::Region}.amazonaws.com"
+                      kms:GrantConstraintType: EncryptionContextSubset
+                      kms:EncryptionContext:aws:bedrock-agentcore-gateway:arn: !Ref ExactGatewayArn
+                    ForAllValues:StringEquals: {"kms:GrantOperations": [Decrypt, GenerateDataKey]}
+                    "Null": {"kms:GrantOperations": "false"}
+                - !Ref "AWS::NoValue"
+              - !If
+                - Final
+                - Sid: OnlyQualifiedInterceptors
+                  Effect: Allow
+                  Action: [lambda:InvokeFunction]
+                  Resource: [!Ref RequestInterceptorLambdaArn, !Ref ResponseInterceptorLambdaArn]
+                - !Ref "AWS::NoValue"
+              # GetPolicyEngine validates its CMK with caller-context Decrypt,
+              # including before a Gateway ARN exists. Service grants alone
+              # do not satisfy this identity-policy check. This direct role
+              # path is bound to the engine context rather than a FAS condition.
+              - Sid: ReadExactPolicyEngineEncryptionContext
+                Effect: Allow
+                Action: [kms:Decrypt]
+                Resource: !Ref PlatformEncryptionKeyArn
+                Condition:
+                  StringEquals:
+                    kms:EncryptionContext:aws:bedrock-agentcore-policy:policy-engine-arn: !Ref PolicyEngineArn
+              # The CMK must be supplied when the Gateway is created, before
+              # its generated ARN can be pinned. These permissions expire even
+              # for an already-assumed session; pinning removes every prefix.
+              - !If
+                - Bootstrap
+                - Sid: BootstrapDescribeExactGatewayKey
+                  Effect: Allow
+                  Action: [kms:DescribeKey]
+                  Resource: !Ref PlatformEncryptionKeyArn
+                  Condition:
+                    StringEquals:
+                      kms:ViaService: !Sub "bedrock-agentcore.${AWS::Region}.amazonaws.com"
+                    DateLessThan: {"aws:CurrentTime": !Ref BootstrapExpiresAt}
+                - !Ref "AWS::NoValue"
+              - !If
+                - Bootstrap
+                - Sid: BootstrapGatewayEncryptionContext
+                  Effect: Allow
+                  Action: [kms:Decrypt, kms:GenerateDataKey]
+                  Resource: !Ref PlatformEncryptionKeyArn
+                  Condition:
+                    StringEquals:
+                      kms:ViaService: !Sub "bedrock-agentcore.${AWS::Region}.amazonaws.com"
+                    StringLike:
+                      kms:EncryptionContext:aws:bedrock-agentcore-gateway:arn: !Sub "arn:${AWS::Partition}:bedrock-agentcore:${AWS::Region}:${AWS::AccountId}:gateway/${GatewayName}-*"
+                    DateLessThan: {"aws:CurrentTime": !Ref BootstrapExpiresAt}
+                - !Ref "AWS::NoValue"
+              - !If
+                - Bootstrap
+                - Sid: BootstrapGatewayConstrainedGrant
+                  Effect: Allow
+                  Action: [kms:CreateGrant]
+                  Resource: !Ref PlatformEncryptionKeyArn
+                  Condition:
+                    StringEquals:
+                      kms:ViaService: !Sub "bedrock-agentcore.${AWS::Region}.amazonaws.com"
+                      kms:GrantConstraintType: EncryptionContextSubset
+                    StringLike:
+                      kms:EncryptionContext:aws:bedrock-agentcore-gateway:arn: !Sub "arn:${AWS::Partition}:bedrock-agentcore:${AWS::Region}:${AWS::AccountId}:gateway/${GatewayName}-*"
+                    DateLessThan: {"aws:CurrentTime": !Ref BootstrapExpiresAt}
+                    ForAllValues:StringEquals: {"kms:GrantOperations": [Decrypt, GenerateDataKey]}
+                    "Null": {"kms:GrantOperations": "false"}
+                - !Ref "AWS::NoValue"
+              # Native CloudTrail exposed this direct role context at creation.
+              # Both required identifiers fence data access; pinning removes
+              # the short-lived name prefix and observed bootstrap session.
+              - !If
+                - Bootstrap
+                - Sid: BootstrapObservedGatewayEncryptionContext
+                  Effect: Allow
+                  Action: [kms:Decrypt, kms:GenerateDataKey]
+                  Resource: !Ref PlatformEncryptionKeyArn
+                  Condition:
+                    StringEquals:
+                      aws:PrincipalAccount: !Ref AWS::AccountId
+                      kms:EncryptionContext:accountId: !Ref AWS::AccountId
+                    StringLike:
+                      aws:userid: "*:GenesisMCPTargetTargetEncryption"
+                      kms:EncryptionContext:gatewayId: !Sub "${GatewayName}-*"
+                    DateLessThan: {"aws:CurrentTime": !Ref BootstrapExpiresAt}
+                - !Ref "AWS::NoValue"
+              - !If
+                - Pinned
+                - Sid: ExactObservedGatewayEncryptionContext
+                  Effect: Allow
+                  Action: [kms:Decrypt, kms:GenerateDataKey]
+                  Resource: !Ref PlatformEncryptionKeyArn
+                  Condition:
+                    StringEquals:
+                      aws:PrincipalAccount: !Ref AWS::AccountId
+                      kms:EncryptionContext:accountId: !Ref AWS::AccountId
+                      kms:EncryptionContext:gatewayId: !Select [1, !Split ["/", !Ref ExactGatewayArn]]
+                - !Ref "AWS::NoValue"
+              # Native target metadata encryption uses the documented Gateway
+              # ARN context through this direct role session, without a FAS
+              # kms:ViaService value. Its permission is separate from the
+              # observed accountId/gatewayId Gateway creation context above.
+              - !If
+                - Pinned
+                - Sid: ExactObservedTargetEncryptionContext
+                  Effect: Allow
+                  Action: [kms:Decrypt, kms:GenerateDataKey]
+                  Resource: !Ref PlatformEncryptionKeyArn
+                  Condition:
+                    StringEquals:
+                      aws:PrincipalAccount: !Ref AWS::AccountId
+                      kms:EncryptionContext:aws:bedrock-agentcore-gateway:arn: !Ref ExactGatewayArn
+                - !Ref "AWS::NoValue"
+              # Gateway inference targets sign Bedrock calls with this role (GATEWAY_IAM_ROLE): only the
+              # catalog's profiles, and the foundation models they route to in each destination Region only
+              # through one of those profiles.
+              - !If
+                - Final
+                - Sid: OnlyCatalogProfiles
+                  Effect: Allow
+                  Action: [bedrock:InvokeModel, bedrock:InvokeModelWithResponseStream]
+                  Resource: !Split [",", !Ref CatalogProfileArns]
+                - !Ref "AWS::NoValue"
+              - !If
+                - Final
+                - Sid: CatalogDestinationsThroughProfiles
+                  Effect: Allow
+                  Action: [bedrock:InvokeModel, bedrock:InvokeModelWithResponseStream]
+                  Resource: !Split [",", !Ref CatalogDestinationModelArns]
+                  Condition:
+                    ArnEquals: {"bedrock:InferenceProfileArn": !Split [",", !Ref CatalogProfileArns]}
+                - !Ref "AWS::NoValue"
+              # A Bedrock Runtime target discovers its models from the Bedrock catalog and stays not Ready
+              # without these (gateway-target-inference-invokemodel.html); List APIs take no resource ARN.
+              - !If
+                - Final
+                - Sid: InferenceTargetModelDiscovery
+                  Effect: Allow
+                  Action: [bedrock:ListFoundationModels, bedrock:ListInferenceProfiles, bedrock:ListProvisionedModelThroughputs,
+                           bedrock:ListCustomModelDeployments, bedrock:ListImportedModels, bedrock:ListMarketplaceModelEndpoints,
+                           bedrock:ListPromptRouters]
+                  Resource: "*"
+                - !Ref "AWS::NoValue"
+      Tags:
+        - {Key: aigp:system, Value: aigp}
+        - {Key: aigp:component, Value: gateway-execution-role}
+        - {Key: aigp:asset-group, Value: shared}
+        - {Key: aigp:gateway-stage, Value: !Ref Stage}
+        - {Key: aigp:source-revision, Value: !Ref SourceRevision}
+        - {Key: aigp:bootstrap-receipt, Value: !Ref BootstrapReceiptDigest}
+Outputs:
+  GatewayExecutionRoleArn:
+    Value: !GetAtt GatewayExecutionRole.Arn
+  Stage:
+    Value: !Ref Stage
+  BootstrapReceiptDigest:
+    Value: !Ref BootstrapReceiptDigest

@@ -1,0 +1,92 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "aigp:check-receipt",
+  "title": "Live check receipt: np_console.check_receipt (batch checks/) and np_acceptance.run_check (np-accept/<run>/)",
+  "description": "Written by live_runner.write_receipt (adds receipt_digest). The verdict is result (#403); the X-8 milestone reads these.",
+  "type": "object",
+  "required": ["check", "result", "summary", "evidence", "at", "receipt_digest"],
+  "additionalProperties": false,
+  "properties": {
+    "check": {"type": "string"},
+    "result": {"type": "string"},
+    "status": {"type": "string", "deprecated": true,
+               "description": "Legacy: the live np_console receipts of 2026-11-11 carry status, not result. No producer writes it now."},
+    "summary": {"type": "string"},
+    "evidence": {"type": "object"},
+    "at": {"type": "string"},
+    "end_utc": {"type": "string"},
+    "run": {"type": "string"},
+    "principal": {"type": "string"},
+    "pre_release": {"type": ["string", "null"]},
+    "baseline": {"type": ["object", "null"],
+                 "description": "DR33: the clean-baseline snapshot read before the check (before) and after its cleanup (after); null when the check was not run."},
+    "gaps": {"type": "array", "items": {"type": "integer"}},
+    "gateway_calls": {"type": "array", "items": {"$ref": "#/$defs/gateway_call"}},
+    "next_command": {"type": "string"},
+    "receipt_digest": {"type": "string", "pattern": "^sha256:[0-9a-f]{64}$"}
+  },
+  "allOf": [
+    {"if": {"properties": {"check": {"const": "policy-session"}}, "required": ["check"]},
+     "then": {"properties": {"evidence": {"$ref": "#/$defs/policy_session_evidence"}}}},
+    {"if": {"properties": {"check": {"const": "budget"}}, "required": ["check"]},
+     "then": {"properties": {"evidence": {"$ref": "#/$defs/budget_evidence"}}}}
+  ],
+  "$defs": {
+    "budget_evidence": {
+      "description": "np_acceptance check_budget: an expiring Executor budget cap on the overrides channel (no hub publish), the refusal, then the cap's CAS restore and its read-back.",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "cap": {"type": "object", "required": ["routing_scope", "kind", "budget_limit_usd", "expires_at"],
+                "description": "The POST /v1/execute/pause body (kind cap_budget)."},
+        "capped": {"description": "The pause route's answer to the cap (pause_state.schema.json, or its error body)."},
+        "pause": {"description": "The pause read's error body when it did not answer 200."},
+        "refusal": {"oneOf": [{"$ref": "#/$defs/gateway_call"}, {"type": "null"}]},
+        "restore": {"description": "The restore route's answer (pause_state.schema.json, or its error body)."},
+        "restore_verified": {"type": "boolean"},
+        "read_back": {"oneOf": [{"$ref": "#/$defs/gateway_call"}, {"type": "null"}]}
+      }
+    },
+    "policy_session_evidence": {
+      "description": "np_acceptance check_policy_session: hop 2 (Runtime -> Gateway tool calls) from the Gateway's own spans in aws/spans.",
+      "type": "object",
+      "required": ["call"],
+      "additionalProperties": false,
+      "properties": {
+        "call": {"$ref": "#/$defs/gateway_call"},
+        "log_group": {"type": "string"},
+        "trace_id": {"type": ["string", "null"]},
+        "hop1_request_id": {"type": ["string", "null"], "description": "The try-agent request's root Gateway span (aws.request.id); null when not in the spans."},
+        "hop2_with_temporal_evaluation": {"type": "integer"},
+        "not_emitted": {"type": "string", "description": "Why the hop-2 temporal attributes are absent by design (evidence-sources.yaml unknown_reason, DR34)."},
+        "hop2_calls": {"type": "array", "items": {
+          "type": "object",
+          "required": ["request_id", "tool", "status", "evaluation_invoked", "temporal_latency_ms", "log_only_matched_policies", "authorization_decision"],
+          "additionalProperties": false,
+          "properties": {
+            "request_id": {"type": ["string", "null"]}, "tool": {"type": ["string", "null"]},
+            "status": {"type": ["integer", "string", "null"]},
+            "evaluation_invoked": {"type": "boolean", "description": "aws.agentcore.policy.temporal.evaluation_invoked"},
+            "temporal_latency_ms": {"type": ["number", "null"], "description": "aws.agentcore.policy.temporal.latency_ms"},
+            "log_only_matched_policies": {"description": "aws.agentcore.policy.log_only_matched_policies, as the span holds it"},
+            "authorization_decision": {"type": ["string", "null"], "description": "aws.agentcore.policy.authorization_decision (LOG_ONLY_ASYNC under the LOG_ONLY engine)"}
+          }}}
+      }
+    },
+    "gateway_call": {
+      "description": "One Try-the-agent call (np_acceptance.try_call).",
+      "type": "object",
+      "required": ["status", "attempts"],
+      "additionalProperties": false,
+      "properties": {
+        "status": {"type": "integer"}, "code": {"type": ["string", "null"]}, "attempts": {"type": "integer"},
+        "request_id": {"type": ["string", "null"]}, "session_id": {"type": ["string", "null"]},
+        "answer_chars": {"type": "integer"}, "answer_head": {"type": "string"}, "fault": {"type": ["string", "null"]},
+        "refused": {"type": "boolean"},
+        "declared_json": {"type": "boolean", "description": "DR32: the answer is the agent's declared JSON (np.toml np_acceptance.answer_keys)."},
+        "error_body": {"type": ["string", "null"]},
+        "start_utc": {"type": "string"}, "end_utc": {"type": "string"}
+      }
+    }
+  }
+}

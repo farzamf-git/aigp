@@ -1,0 +1,360 @@
+# Known copies of owned values found by tests/unit/test_value_owners.py (single-owner audit, 2026-11-11).
+# Ratchet: a new copy fails the gate; a fixed copy fails until its line is removed here, so this list only shrinks.
+# Each fix removes its own lines: derive the value from the owner, or pin the copy with an equality test and list
+# it under the entry's `allowed` in value-owners.yaml. Never add a line here for a new copy.
+# Current findings: uv run python apps/console/infra/tools/value_owners.py scan
+values:
+- id: model-ids
+  copies:
+  - apps/console/api/src/aigp_console_api/aigp_agents/model_profiles.toml
+  - apps/console/api/tests/test_build_review.py
+  - apps/console/api/tests/test_catalog_validation.py
+  - apps/console/api/tests/test_aigp_agents.py
+  - apps/console/api/tests/test_aigp_agents_wiring.py
+  - apps/console/api/tests/test_aigp_agents_x12.py
+  - apps/console/api/tests/test_np_acceptance.py
+  - apps/console/api/tests/test_np_batch_1_rehearsal.py
+  - apps/console/api/tests/test_shared_gateway.py
+  - apps/console/infra/config/np-approved-configuration.json
+  - onboarding-agent:tests/test_census.py
+  - onboarding-agent:tests/test_evals.py
+  - onboarding-agent:tests/test_gateway_wire.py
+  - tests/unit/agentic_deployment/test_probe_kit.py
+  - tests/unit/agentic_harness/test_control_bundle_signing.py
+  - tests/unit/agentic_harness/test_control_catalog.py
+- id: fallback-chain
+  copies:
+  - apps/console/api/tests/test_live_state.py
+  - apps/console/api/tests/test_np_acceptance.py
+  - apps/console/api/tests/test_np_batch_1_rehearsal.py
+  - onboarding-agent:tests/test_kit.py
+  - sdk/runtime/src/agentic_harness/core/control_catalog.py
+  - tests/unit/agentic_deployment/test_probe_kit.py
+  - tests/unit/agentic_harness/test_control_catalog.py
+- id: hardening-stack-params
+  copies:
+  - apps/console/api/tests/test_console_infrastructure.py
+  - apps/console/api/tests/test_edition_owner.py
+  - apps/console/api/tests/test_hosting_compact_authorization.py
+  - apps/console/api/tests/test_hosting_hardening.py
+  - apps/console/api/tests/test_hosting_np_stack_steps.py
+  - apps/console/infra/templates/application-service-binding.yaml
+  - apps/console/infra/templates/console.yaml
+  - apps/console/infra/templates/coordination-read-verifier.yaml
+  - apps/console/infra/templates/hookup-flow.yaml
+  - apps/console/infra/templates/hookup-test-call.yaml
+  - apps/console/infra/templates/shared-interceptors.yaml
+  - apps/console/infra/templates/shared-services.yaml
+  - apps/console/infra/templates/temporal-production.yaml
+  - apps/console/infra/templates/use-case-dedicated-services.yaml
+  - apps/console/infra/tools/host.py
+  - onboarding-agent:kit/aigp/use-case-dedicated-services.yaml
+  - onboarding-agent:tests/test_kit.py
+- id: budget-caps
+  copies:
+  - apps/console/api/tests/test_budget_single_owner.py
+  - apps/console/api/tests/test_hosting_np_stack_steps.py
+  - apps/console/api/tests/test_np_acceptance.py
+  - apps/console/api/tests/test_np_batch_1_rehearsal.py
+- id: cognito-pool-id
+  copies:
+  - apps/console/api/tests/test_identity_prefix_guard.py
+  - apps/console/api/tests/test_identity_snapshot.py
+  - apps/console/api/tests/test_live_runner.py
+  - apps/console/infra/config/shared-identity-snapshot.json
+  - tests/unit/agentic_identity/test_cognito_recipe.py
+- id: do-not-delete
+  copies:
+  - apps/console/api/tests/test_identity_snapshot.py
+  - apps/console/infra/config/shared-identity-do-not-delete.json
+- id: stage-lists
+  copies:
+  - apps/console/api/src/aigp_console_api/aigp_agents/agents/deployment_planning.toml
+  - apps/console/api/tests/test_catalog_validation.py
+  - apps/console/api/tests/test_generic_certifier_reference.py
+  - apps/console/api/tests/test_hookup_flow.py
+  - apps/console/api/tests/test_hosting_np_stack_steps.py
+  - apps/console/api/tests/test_live_state.py
+  - apps/console/api/tests/test_np_acceptance.py
+  - apps/console/api/tests/test_np_batch_1_rehearsal.py
+  - apps/console/api/tests/test_np_bootstrap.py
+  - apps/console/api/tests/test_shared_gateway.py
+  - apps/console/api/tests/test_single_owner_values.py
+  - apps/console/api/tests/test_spokes.py
+  - apps/console/infra/config/live-batches/batch-1.toml
+  - apps/console/infra/config/np.toml
+  - apps/console/infra/guard/use-case-dedicated-services.guard
+  - apps/console/infra/templates/use-case-key.yaml
+  - apps/console/infra/tools/use_case_kit.py
+  - onboarding-agent:kit/manifest.yaml
+  - onboarding-agent:tests/test_kit.py
+  - tests/unit/agentic_ci/test_generic_certifier.py
+  - tests/unit/agentic_deployment/test_hookup_kit_contracts.py
+  - tests/unit/agentic_harness/test_control_bundle_signing.py
+  - tests/unit/agentic_harness/test_control_catalog.py
+  - tests/unit/agentic_harness/test_control_contracts.py
+- id: guardrail-definition
+  copies:
+  - apps/console/infra/templates/use-case-dedicated-services.yaml
+  - onboarding-agent:kit/aigp/use-case-dedicated-services.yaml
+- id: persona-group-map
+  copies:
+  - apps/console/infra/iam-catalog/aigp-iam.yaml
+  - apps/console/web/src/navigation/personas.ts
+- id: retention-days
+  copies:
+  - apps/console/api/tests/test_catalog_validation.py
+  - apps/console/api/tests/test_spokes.py
+  - onboarding-agent:tests/test_kit.py
+- id: denied-iam-actions
+  copies:
+  - apps/console/api/tests/test_build_review.py
+  - apps/console/api/tests/test_e1_flow.py
+  - apps/console/api/tests/test_hookup_flow.py
+  - apps/console/api/tests/test_hookup_kit_report_parity.py
+  - apps/console/api/tests/test_np_bootstrap.py
+  - apps/console/infra/templates/np-live-check-role.yaml
+  - onboarding-agent:tests/fixtures/control-inputs.json
+  - tests/unit/agentic_deployment/test_hookup_kit_generator.py
+  - tests/unit/agentic_harness/test_control_contracts.py
+  - tests/unit/agentic_iam/test_access_analyzer_checks.py
+  - tests/unit/test_aigp_iam_catalog.py
+- id: probe-runtime-name
+  copies:
+  - apps/console/api/tests/test_aigp_agents_wiring.py
+  - apps/console/api/tests/test_np_acceptance.py
+  - apps/console/api/tests/test_np_batch_1_rehearsal.py
+  - apps/console/api/tests/test_shared_gateway.py
+  - apps/console/api/tests/test_single_owner_kit_names.py
+  - apps/console/infra/config/np-approved-configuration.json
+- id: key-mode
+  copies:
+  - apps/console/api/src/aigp_console_api/onboarding/hookup_flow.py
+  - apps/console/api/tests/test_hookup_flow.py
+  - apps/console/api/tests/test_hosting_np_environment.py
+  - apps/console/api/tests/test_hosting_np_stack_steps.py
+  - apps/console/infra/tools/host.py
+  - sdk/delivery/src/agentic_harness_delivery/deployment/hookup_kit.py
+  - tests/unit/agentic_deployment/test_hookup_kit_generator.py
+- id: gateway-name-scopes
+  copies:
+  - apps/console/api/tests/test_e1_flow.py
+  - apps/console/api/tests/test_hookup_flow.py
+  - apps/console/api/tests/test_hosting_np_stack_steps.py
+  - apps/console/api/tests/test_np_batch_1_rehearsal.py
+  - apps/console/api/tests/test_np_bootstrap.py
+  - apps/console/infra/config/live-batches/batch-1.toml
+  - apps/console/infra/config/np-approved-configuration.json
+  - apps/console/infra/kms-access-matrix/np-gateway-key.GatewayKey.yaml
+  - apps/console/infra/templates/shared-services.yaml
+  - onboarding-agent:kit/runtime-target.yaml
+- id: iam-permission-actions
+  copies:
+  - apps/console/infra/config/np.toml
+  - apps/console/infra/tools/deploy_preflight.py
+  - apps/console/infra/tools/host.py
+  - apps/console/infra/tools/live_runner.py
+  - apps/console/infra/tools/native_acceptance.py
+  - apps/console/infra/tools/np_acceptance.py
+  - onboarding-agent:kit/aigp/use-case-dedicated-services.yaml
+  - onboarding-agent:kit/search-docs.yaml
+- id: kms-key-actions
+  copies:
+  - apps/console/infra/config/np.toml
+  # #292: the LiveCheckRole matrix row now lists kms:GetKeyPolicy; the preflight's literal is a failure-report label
+  # for the call it just made (get_key_policy), not a key action list. Owner to confirm or derive.
+  - apps/console/infra/tools/deploy_preflight.py
+  - apps/console/infra/tools/host.py
+  - onboarding-agent:kit/aigp/use-case-dedicated-services.yaml
+# DR22 (2026-11-13): the --region default / region_name context found these existing test copies.
+- id: account-region
+  copies:
+  - apps/console/api/tests/test_approved_consumer_projection.py
+  - apps/console/api/tests/test_authorization_configuration.py
+  - apps/console/api/tests/test_catalog_validation.py
+  - apps/console/api/tests/test_hosting_np_environment.py
+  - apps/console/api/tests/test_identity_prefix_guard.py
+  - onboarding-agent:tests/test_build_image.py
+  - onboarding-agent:tests/test_kit.py
+  - tests/unit/agentic_deployment/test_cloudformation_review.py
+  - tests/unit/agentic_deployment/test_hookup_kit_generator.py
+  - tests/unit/agentic_deployment/test_runtime_capacity_preflight.py
+  - tests/unit/agentic_guardrails/test_ownership_and_capabilities.py
+  - tests/unit/agentic_iam/test_access_analyzer_checks.py
+  - tests/unit/agentic_identity/test_cognito_recipe.py
+  - tests/unit/test_dynamodb_local_contract.py
+  - tests/unit/test_guard_hook.py
+  - tests/unit/test_refreshable_assume_role.py
+# DR22: added with its entry; the sibling's build_image.py constant (to fix in onboarding-agent).
+- id: np-live-check-role
+  copies:
+  - onboarding-agent:tools/build_image.py
+# DR22: added with its entry; existing test copies of --stack <np stack>.
+- id: np-stack-names
+  copies:
+  - apps/console/api/tests/test_hosting_np_environment.py
+  - apps/console/api/tests/test_hosting_np_stack_steps.py
+- id: policy-engine-mode
+  copies:
+  - apps/console/api/tests/test_deploy_preflight.py
+  - apps/console/api/tests/test_np_bootstrap.py
+  - apps/console/api/tests/test_wiring_preflight.py
+  - apps/console/infra/tools/wiring_preflight.py
+- id: envelope-headers
+  copies:
+  - apps/console/api/tests/test_try_agent_routes.py
+  - onboarding-agent:src/onboarding_agent/app.py
+  - onboarding-agent:tests/test_gateway_wire.py
+  - tests/unit/agentic_identity/test_interceptor_lambda.py
+- id: use-case-key-tag
+  copies:
+  - apps/console/api/tests/test_aigp_agents_wiring.py
+  - apps/console/api/tests/test_np_batch_1_rehearsal.py
+  - apps/console/api/tests/test_np_bootstrap.py
+  - apps/console/infra/kms-access-matrix/references/parameters.yaml
+  - apps/console/infra/templates/np-live-check-role.yaml
+  - tests/unit/test_aigp_iam_catalog.py
+# T9.8: test files that hold an account ID or account-qualified ARN (one fixture world later).
+- id: account-literals
+  copies:
+  - apps/console/api/tests/contract_fixtures.py
+  - apps/console/api/tests/fixtures/contracts/check-receipts.json
+  - apps/console/api/tests/test_admin_routes.py
+  - apps/console/api/tests/test_allocated_consumer_telemetry.py
+  - apps/console/api/tests/test_approved_application_onboarding.py
+  - apps/console/api/tests/test_approved_consumer_projection.py
+  - apps/console/api/tests/test_asset_inventory_tool.py
+  - apps/console/api/tests/test_budget_backstop.py
+  - apps/console/api/tests/test_budgets.py
+  - apps/console/api/tests/test_build_review.py
+  - apps/console/api/tests/test_catalog_lookups_keys.py
+  - apps/console/api/tests/test_catalog_lookups_profiles.py
+  - apps/console/api/tests/test_catalog_validation.py
+  - apps/console/api/tests/test_control_bundles.py
+  - apps/console/api/tests/test_control_guardrails.py
+  - apps/console/api/tests/test_controller_sections.py
+  - apps/console/api/tests/test_conversation_view.py
+  - apps/console/api/tests/test_coordination_read_verifier.py
+  - apps/console/api/tests/test_coordination_read_verifier_infrastructure.py
+  - apps/console/api/tests/test_deploy_preflight.py
+  - apps/console/api/tests/test_durable_routes.py
+  - apps/console/api/tests/test_e1_flow.py
+  - apps/console/api/tests/test_aigp_agents_wiring.py
+  - apps/console/api/tests/test_aigp_agents_x12.py
+  - apps/console/api/tests/test_edition_owner.py
+  - apps/console/api/tests/test_gateway_policies.py
+  - apps/console/api/tests/test_gateway_projection_authority.py
+  - apps/console/api/tests/test_hookup_flow.py
+  - apps/console/api/tests/test_hookup_flow_asl.py
+  - apps/console/api/tests/test_hookup_learning.py
+  - apps/console/api/tests/test_hosting_account_authorization.py
+  - apps/console/api/tests/test_hosting_compact_authorization.py
+  - apps/console/api/tests/test_hosting_configuration.py
+  - apps/console/api/tests/test_hosting_native_permission_synthesis.py
+  - apps/console/api/tests/test_hosting_np_environment.py
+  - apps/console/api/tests/test_hosting_np_stack_steps.py
+  - apps/console/api/tests/test_hosting_planner.py
+  - apps/console/api/tests/test_hosting_platform_bindings.py
+  - apps/console/api/tests/test_hosting_shared_gateway_permissions.py
+  - apps/console/api/tests/test_hosting_template_transport.py
+  - apps/console/api/tests/test_identity_directory_delegate.py
+  - apps/console/api/tests/test_identity_snapshot.py
+  - apps/console/api/tests/test_live_runner.py
+  - apps/console/api/tests/test_live_state.py
+  - apps/console/api/tests/test_memory_rules.py
+  - apps/console/api/tests/test_native_acceptance_tool.py
+  - apps/console/api/tests/test_native_budget_transition.py
+  - apps/console/api/tests/test_native_coordination_owner.py
+  - apps/console/api/tests/test_native_runtime_observations.py
+  - apps/console/api/tests/test_np_acceptance.py
+  - apps/console/api/tests/test_np_batch_1_rehearsal.py
+  - apps/console/api/tests/test_np_bootstrap.py
+  - apps/console/api/tests/test_onboarding_contract_config.py
+  - apps/console/api/tests/test_operations_hosting.py
+  - apps/console/api/tests/test_owned_runtime_continuation.py
+  - apps/console/api/tests/test_platform_registration.py
+  - apps/console/api/tests/test_platform_temporal.py
+  - apps/console/api/tests/test_preflight_reuse.py
+  - apps/console/api/tests/test_provisioning_flow.py
+  - apps/console/api/tests/test_qualification.py
+  - apps/console/api/tests/test_reviewed_console.py
+  - apps/console/api/tests/test_shared_gateway.py
+  - apps/console/api/tests/test_shared_gateway_bootstrap.py
+  - apps/console/api/tests/test_shared_gateway_kms.py
+  - apps/console/api/tests/test_single_owner_kit_names.py
+  - apps/console/api/tests/test_single_owner_values.py
+  - apps/console/api/tests/test_spokes.py
+  - apps/console/api/tests/test_temporal_operations.py
+  - apps/console/api/tests/test_temporal_production_infrastructure.py
+  - apps/console/api/tests/test_temporal_request_deadlines.py
+  - apps/console/api/tests/test_temporal_validation_infrastructure.py
+  - apps/console/api/tests/test_use_case_preflight.py
+  - apps/console/api/tests/test_use_cases.py
+  - apps/console/api/tests/test_wiring_preflight.py
+  - apps/console/web/src/onboardBuildModel.test.ts
+  - blueprints/delivery/cd/tools/detached-signature-verifier/main_test.go
+  - onboarding-agent:tests/fixtures/control-inputs.json
+  - onboarding-agent:tests/test_build_image.py
+  - onboarding-agent:tests/test_kit.py
+  - onboarding-agent:tests/test_publish_docs.py
+  - tests/architecture/test_repository_hygiene.py
+  - tests/packaging/test_consumer_release_attestations.py
+  - tests/packaging/test_release_receipts.py
+  - tests/packaging/test_release_signing.py
+  - tests/unit/agentic_ci/test_vex_preparation_provenance.py
+  - tests/unit/agentic_config/test_config_toolkit.py
+  - tests/unit/agentic_deployment/test_cloudformation_execution_role.py
+  - tests/unit/agentic_deployment/test_cloudformation_review.py
+  - tests/unit/agentic_deployment/test_deployment_review.py
+  - tests/unit/agentic_deployment/test_hookup_kit_contracts.py
+  - tests/unit/agentic_deployment/test_hookup_kit_generator.py
+  - tests/unit/agentic_deployment/test_probe_kit.py
+  - tests/unit/agentic_deployment/test_runtime_capacity_preflight.py
+  - tests/unit/agentic_durable/test_executor_actions.py
+  - tests/unit/agentic_durable/test_temporal_attachments.py
+  - tests/unit/agentic_evaluation/test_failover_optimization.py
+  - tests/unit/agentic_evaluation/test_harness_subjects.py
+  - tests/unit/agentic_evaluation/test_lifecycle.py
+  - tests/unit/agentic_finops/test_runtime_processor.py
+  - tests/unit/agentic_gateway/test_inference_target_paths.py
+  - tests/unit/agentic_guardrails/test_ownership_and_capabilities.py
+  - tests/unit/agentic_harness/test_control_bundle_signing.py
+  - tests/unit/agentic_harness/test_control_catalog.py
+  - tests/unit/agentic_harness/test_control_contracts.py
+  - tests/unit/agentic_health/test_health.py
+  - tests/unit/agentic_iam/test_agentcore_harness.py
+  - tests/unit/agentic_iam/test_contracts_planning.py
+  - tests/unit/agentic_iam/test_hardening.py
+  - tests/unit/agentic_iam/test_lifecycle.py
+  - tests/unit/agentic_iam/test_packaged_manifest.py
+  - tests/unit/agentic_iam/test_provider.py
+  - tests/unit/agentic_identity/test_authority_restoration.py
+  - tests/unit/agentic_identity/test_aws_adapters.py
+  - tests/unit/agentic_identity/test_cognito_recipe.py
+  - tests/unit/agentic_identity/test_evidence.py
+  - tests/unit/agentic_identity/test_gateway_interceptor.py
+  - tests/unit/agentic_identity/test_identity_core_modernization.py
+  - tests/unit/agentic_identity/test_identity_monitoring_emitters.py
+  - tests/unit/agentic_identity/test_inbound.py
+  - tests/unit/agentic_identity/test_interceptor_lambda.py
+  - tests/unit/agentic_identity/test_private_key_jwt.py
+  - tests/unit/agentic_memory/test_resources.py
+  - tests/unit/agentic_policies/test_policies.py
+  - tests/unit/agentic_prompts/test_prompt_quality.py
+  - tests/unit/agentic_rag/test_managed_rag_delivery.py
+  - tests/unit/agentic_runtime/test_invoker.py
+  - tests/unit/agentic_runtime/test_journey_hooks.py
+  - tests/unit/agentic_runtime/test_models_context.py
+  - tests/unit/agentic_runtime/test_provider_hosts.py
+  - tests/unit/agentic_runtime/test_specs.py
+  - tests/unit/test_codeartifact_delivery.py
+  - tests/unit/test_guard_hook.py
+  - tests/unit/test_iam_policy_sizes.py
+  - tests/unit/test_iam_render.py
+  - tests/unit/test_iam_resource_types.py
+  - tests/unit/test_kms_access_matrix.py
+  - tests/unit/test_refreshable_assume_role.py
+  - tests/unit/test_release_command.py
+  - tests/unit/test_scratch_alias_proof.py
+  - tests/unit/test_scratch_profile_proof.py
+  - tests/unit/test_use_case_binding.py

@@ -1,0 +1,95 @@
+{
+  "schema_version": "1",
+  "capability": "rag",
+  "owner": "aigp-agentic-harness",
+  "catalog_ref": "rag",
+  "fingerprint_paths": [
+    "blueprints/execution/rag/**",
+    "sdk/runtime/src/agentic_harness/execution/rag/**",
+    "tests/unit/agentic_rag/**"
+  ],
+  "probes": [
+    {
+      "probe_id": "rag.contracts",
+      "title": "RAG public contracts and provider-neutral boundaries",
+      "owner": "aigp-agentic-harness",
+      "phase": "contracts",
+      "runner_kind": "adapter",
+      "runner_ref": "blueprints.execution.rag.certification.adapters:contracts"
+    },
+    {
+      "probe_id": "rag.architecture",
+      "title": "RAG authorization, tenancy, lifecycle, and ownership architecture",
+      "owner": "aigp-agentic-harness",
+      "phase": "architecture",
+      "dependencies": [
+        "rag.contracts"
+      ],
+      "runner_kind": "adapter",
+      "runner_ref": "blueprints.execution.rag.certification.adapters:architecture"
+    },
+    {
+      "probe_id": "rag.local",
+      "title": "RAG deterministic retrieval, evidence, denial, and lifecycle",
+      "owner": "aigp-agentic-harness",
+      "phase": "local",
+      "dependencies": [
+        "rag.architecture"
+      ],
+      "runner_kind": "adapter",
+      "runner_ref": "blueprints.execution.rag.certification.adapters:local"
+    }
+  ],
+  "integration_edges": [
+    {
+      "edge_id": "rag.contracts.knowledge",
+      "provider": "contracts",
+      "consumer": "rag",
+      "contract": "agentic.contracts.knowledge@v1",
+      "probe_id": "rag.contracts"
+    },
+    {
+      "edge_id": "rag.context.evidence",
+      "provider": "context",
+      "consumer": "rag",
+      "contract": "agentic.context.retrieved-evidence@v1",
+      "probe_id": "rag.architecture"
+    },
+    {
+      "edge_id": "rag.identity.authority",
+      "provider": "identity",
+      "consumer": "rag",
+      "contract": "agentic.identity.authority@v1",
+      "probe_id": "rag.local"
+    },
+    {
+      "edge_id": "rag.policies.authorization",
+      "provider": "policies",
+      "consumer": "rag",
+      "contract": "agentic.policies.authorization@v1",
+      "probe_id": "rag.local"
+    },
+    {
+      "edge_id": "rag.guardrails.content",
+      "provider": "guardrails",
+      "consumer": "rag",
+      "contract": "agentic.guardrails.retrieved-content@v1",
+      "probe_id": "rag.local"
+    },
+    {
+      "edge_id": "rag.observability.evidence",
+      "provider": "observability",
+      "consumer": "rag",
+      "contract": "agentic.observability.instrumentation@v1",
+      "probe_id": "rag.local"
+    }
+  ],
+  "provider_live_requirements": [
+    {
+      "requirement_id": "provider-live.rag",
+      "evidence_contract": "agentic.testing.provider-live-evidence@v1",
+      "description": "The adopting workload must prove authorized retrieval, citation provenance, zero leakage, abstention, and correlated content-free evidence against its selected live provider.",
+      "required": true
+    }
+  ]
+}

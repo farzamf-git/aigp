@@ -1,0 +1,33 @@
+# Merged from CTL-1's control-bundle-signing.yaml into the X-1 one-file-per-key format.
+template: console.yaml
+key: ControlBundleSigningKey
+alias: alias/aigp-control-bundle-signing
+key_spec: ECC_NIST_P256
+key_usage: SIGN_VERIFY
+rotation: none (asymmetric; rotate by a new key plus an alias move, readers trust a key-ID set)
+rows:
+  # KMS-4: the live-check role creates and administers the aigp-np-console keys (np-live-check-role.yaml Sids
+  # NpConsoleKeys, NpConsoleKeyCreation), bound by the tags host.py puts on the stack (references/parameters.yaml tags).
+  - principal: LiveCheckRole
+    path_kind: iam-policy LiveCheckRole aigp-np-live-check (Sids NpConsoleKeys, NpConsoleKeyCreation; tag-bound aigp:environment=np and aigp:capability=console)
+    operations: [kms:CreateKey, kms:CreateAlias, kms:CreateGrant, kms:Decrypt, kms:DeleteAlias, kms:DescribeKey, kms:DisableKey, kms:DisableKeyRotation, kms:EnableKey, kms:EnableKeyRotation, kms:Encrypt, kms:GenerateDataKey, kms:GenerateDataKeyWithoutPlaintext, kms:GetKeyPolicy, kms:GetKeyRotationStatus, kms:GetPublicKey, kms:ListGrants, kms:ListResourceTags, kms:PutKeyPolicy, kms:ReEncryptFrom, kms:ReEncryptTo, kms:RetireGrant, kms:RevokeGrant, kms:ScheduleKeyDeletion, kms:Sign, kms:TagResource, kms:UntagResource, kms:UpdateAlias, kms:UpdateKeyDescription, kms:Verify]
+    evidence: "IAM-2 action list (iam-catalog/live-check-actions.yaml); pending live check (np console create, update and down, CloudTrail by aigp-np-live-check)"
+  - sid: RootAdministration
+    principal: {AWS: {"Fn::Sub": "arn:${AWS::Partition}:iam::${AWS::AccountId}:root"}}
+    path_kind: account-identity-policies
+    operations: ["kms:*"]
+    note: IAM-delegated readers in Build and Execution use kms:GetPublicKey and kms:Verify through this row.
+    evidence: pending live check (CTL-1 np batch, verify with public key)
+  - sid: SignControlRoleOnly
+    effect: Deny
+    principal: "*"
+    path_kind: signing-fence
+    operations: ["kms:Sign"]
+    conditions:
+      ArnNotEquals: {"aws:PrincipalArn": {"Fn::GetAtt": ["ConsoleApiRole", "Arn"]}}
+    evidence: pending live check (CTL-1 np batch, AccessDenied on Sign)
+  - principal: ConsoleApiRole
+    role_sid: SignControlBundles
+    path_kind: iam-policy ControlBundlePublisherPolicy
+    operations: ["kms:DescribeKey", "kms:GetPublicKey", "kms:Sign"]
+    evidence: pending live check (CTL-1 np batch, CloudTrail Sign event)

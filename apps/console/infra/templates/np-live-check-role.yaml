@@ -1,0 +1,1024 @@
+AWSTemplateFormatVersion: "2010-09-09"
+Description: >-
+  AIGP np bootstrap (stack aigp-np-bootstrap, plan X-2 and section 8.5). The owner deploys it once from a
+  reviewed change set; the live-check role it creates can never deploy, change or delete it. The
+  aigp-np-boundary holds the complete shared-resource deny list once: it is the permissions boundary of the
+  live-check role, of the persona roles and of every role the live-check role creates.
+Parameters:
+  AigpEnvironmentName:
+    Type: String
+    AllowedPattern: "^[a-z][a-z0-9]{1,7}$"
+    Description: The environment name (its data file name); every aigp-<environment>-* name and the aigp:environment tag here derive from it. host.py fills it when it plans the template.
+  OperatorPrincipalArn:
+    Type: String
+    AllowedPattern: "^arn:aws:iam::[0-9]{12}:role/[A-Za-z0-9+=,.@_/-]+$"
+    Description: The owner role that assumes the live-check role directly (never Admin for live checks, G16).
+  SharedUserPoolId:
+    Type: String
+    AllowedPattern: "^[a-z]{2}-[a-z]+-[0-9]_[A-Za-z0-9]+$"
+    Description: The existing AIGP Cognito pool in this Region (do-not-delete list, X-11).
+  SharedGatewayKeyArn:
+    Type: String
+    AllowedPattern: "^arn:aws:kms:[a-z0-9-]+:[0-9]{12}:key/[a-f0-9-]{36}$"
+    Description: The key of the permanent aigp-shared-gateway (do-not-delete list, X-11).
+  NpGatewayKeyArn:
+    Type: String
+    AllowedPattern: "^arn:aws:kms:[a-z0-9-]+:[0-9]{12}:key/[a-f0-9-]{36}$"
+    Description: GatewayKeyArn of stack aigp-np-gw-key; it also encrypts the np evidence bucket and lease table (one np key).
+  ReleaseSigningKeyArn:
+    Type: String
+    AllowedPattern: "^arn:aws:kms:[a-z0-9-]+:[0-9]{12}:key/[a-f0-9-]{36}$"
+    Description: >-
+      The existing release-signing key; np roles may only kms:Sign, kms:Verify and kms:GetPublicKey with it
+      (np SDK candidate signing, owner option B).
+  ReleaseSigningKeyAlias:
+    Type: String
+    Default: alias/aigp-agentic-harness-prod-release-signing
+    AllowedPattern: "^alias/[A-Za-z0-9/_-]+$"
+    Description: Alias of ReleaseSigningKeyArn; IAM has no key-ARN condition, so the boundary exempts the key by alias.
+  SharedGatewayExecutionRolePrefix:
+    Type: String
+    Default: aigp-shared-gateway-execution-
+    AllowedPattern: "^[A-Za-z0-9+=,.@_-]+$"
+  SharedClaimsFunctionName:
+    Type: String
+    Default: aigp-console-shared-claims
+    AllowedPattern: "^[A-Za-z0-9_-]{1,64}$"
+  SharedClaimsRolePrefix:
+    Type: String
+    Default: aigp-console-shared-ConsoleAuthRole-
+    AllowedPattern: "^[A-Za-z0-9+=,.@_-]+$"
+Resources:
+  NpBoundary:
+    Type: AWS::IAM::ManagedPolicy
+    DeletionPolicy: Retain
+    UpdateReplacePolicy: Retain
+    Properties:
+      ManagedPolicyName: !Sub "aigp-${AigpEnvironmentName}-boundary"
+      Description: Permissions boundary for every np role; repeats the shared-resource denies (plan X-2, G16).
+      PolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Sid: BoundaryCeiling
+            Effect: Allow
+            Action: "*"
+            Resource: "*"
+          - Sid: DenySharedPoolWrites
+            Effect: Deny
+            Action:
+              - cognito-idp:DeleteUserPool
+              - cognito-idp:UpdateUserPool
+              - cognito-idp:DeleteUserPoolDomain
+              - cognito-idp:UpdateUserPoolDomain
+              - cognito-idp:SetUserPoolMfaConfig
+              - cognito-idp:SetUICustomization
+              - cognito-idp:SetRiskConfiguration
+              - cognito-idp:DeleteResourceServer
+              - cognito-idp:UpdateResourceServer
+              - cognito-idp:DeleteGroup
+              - cognito-idp:UpdateGroup
+              - cognito-idp:DeleteUserPoolClient
+              - cognito-idp:UpdateUserPoolClient
+              - cognito-idp:AdminDeleteUser
+              - cognito-idp:AdminDisableUser
+              - cognito-idp:AdminRemoveUserFromGroup
+              - cognito-idp:AdminUpdateUserAttributes
+            Resource: !Sub "arn:${AWS::Partition}:cognito-idp:${AWS::Region}:${AWS::AccountId}:userpool/${SharedUserPoolId}"
+          - Sid: DenySharedClaimsLambdaWrites
+            Effect: Deny
+            Action:
+              - lambda:UpdateFunction*
+              - lambda:DeleteFunction
+              - lambda:PutFunctionConcurrency
+              - lambda:AddPermission
+              - lambda:RemovePermission
+            Resource:
+              - !Sub "arn:${AWS::Partition}:lambda:${AWS::Region}:${AWS::AccountId}:function:${SharedClaimsFunctionName}"
+              - !Sub "arn:${AWS::Partition}:lambda:${AWS::Region}:${AWS::AccountId}:function:${SharedClaimsFunctionName}:*"
+          - Sid: DenyProtectedRoleWrites
+            Effect: Deny
+            # Writes only: PassRole and AssumeRole on the np roles stay governed by the identity policies.
+            Action: [iam:Update*, iam:Put*, iam:Attach*, iam:Detach*, iam:Delete*, iam:Tag*, iam:Untag*]
+            Resource:
+              - !Sub "arn:${AWS::Partition}:iam::${AWS::AccountId}:role/${SharedClaimsRolePrefix}*"
+              - !Sub "arn:${AWS::Partition}:iam::${AWS::AccountId}:role/${SharedGatewayExecutionRolePrefix}*"
+              - !Sub "arn:${AWS::Partition}:iam::${AWS::AccountId}:role/aigp-${AigpEnvironmentName}-live-check"
+              - !Sub "arn:${AWS::Partition}:iam::${AWS::AccountId}:role/aigp-${AigpEnvironmentName}-persona-*"
+              - !Sub "arn:${AWS::Partition}:iam::${AWS::AccountId}:role/aigp-${AigpEnvironmentName}-identity-cfn"
+          - Sid: DenyProtectedStackChanges
+            Effect: Deny
+            Action:
+              - cloudformation:DeleteStack
+              - cloudformation:UpdateStack
+              - cloudformation:UpdateTerminationProtection
+              - cloudformation:SetStackPolicy
+              - cloudformation:CreateChangeSet
+              - cloudformation:ExecuteChangeSet
+            Resource:
+              - !Sub "arn:${AWS::Partition}:cloudformation:${AWS::Region}:${AWS::AccountId}:stack/aigp-shared-identity-pool/*"
+              - !Sub "arn:${AWS::Partition}:cloudformation:${AWS::Region}:${AWS::AccountId}:stack/aigp-${AigpEnvironmentName}-bootstrap/*"
+          - Sid: DenySharedGateway
+            Effect: Deny
+            Action: bedrock-agentcore:*
+            Resource:
+              - !Sub "arn:${AWS::Partition}:bedrock-agentcore:${AWS::Region}:${AWS::AccountId}:gateway/aigp-shared-gateway-*"
+              - !Sub "arn:${AWS::Partition}:bedrock-agentcore:${AWS::Region}:${AWS::AccountId}:policy-engine/aigp_shared_routes-*"
+          # DR18: one place for the UpdateGateway deny (not per role); only the live-check role, which deploys the
+          # aigp-np-gw-foundation stack (runbook step 7, LCR), and the Gateway operator role, which only the Control
+          # Gateway operator state machine can assume (gateway-operator-flow.yaml, T10.13), may change a Gateway.
+          # Every other role, the Console role included, is denied.
+          - Sid: DenyGatewayUpdateOutsideFoundation
+            Effect: Deny
+            Action: bedrock-agentcore:UpdateGateway
+            Resource: !Sub "arn:${AWS::Partition}:bedrock-agentcore:${AWS::Region}:${AWS::AccountId}:gateway/*"
+            Condition:
+              StringNotLike:
+                aws:PrincipalArn:
+                  - !Sub "arn:${AWS::Partition}:iam::${AWS::AccountId}:role/aigp-${AigpEnvironmentName}-live-check"
+                  - !Sub "arn:${AWS::Partition}:iam::${AWS::AccountId}:role/aigp-${AigpEnvironmentName}-gateway-operator"
+          # T8.11: platform roles reach use-case keys and stage roles by tag and name pattern, so those tags and
+          # names are the trust root: only the provisioning roles (the live-check role, which deploys the np key and
+          # stage-role steps, and the Control provisioning flow's service role aigp-np-provisioning-cfn, which deploys
+          # the aigp-np-uc-* binding stacks, T8.13) may write aigp:* key tags or create an aigp-np-stage-* role.
+          - Sid: DenyKeyTagWritesOutsideProvisioning
+            Effect: Deny
+            Action: [kms:CreateKey, kms:TagResource, kms:UntagResource]
+            Resource: "*"
+            Condition:
+              ForAnyValue:StringLike:
+                aws:TagKeys: "aigp:*"
+              StringNotLike:
+                aws:PrincipalArn:
+                  - !Sub "arn:${AWS::Partition}:iam::${AWS::AccountId}:role/aigp-${AigpEnvironmentName}-live-check"
+                  - !Sub "arn:${AWS::Partition}:iam::${AWS::AccountId}:role/aigp-${AigpEnvironmentName}-provisioning-cfn"
+          # The Gateway role reaches every application profile tagged aigp:component = model-route (T8.11).
+          - Sid: DenyModelRouteTagWritesOutsideProvisioning
+            Effect: Deny
+            Action: [bedrock:CreateInferenceProfile, bedrock:TagResource]
+            Resource: "*"
+            Condition:
+              StringEquals:
+                aws:RequestTag/aigp:component: model-route
+              StringNotLike:
+                aws:PrincipalArn:
+                  - !Sub "arn:${AWS::Partition}:iam::${AWS::AccountId}:role/aigp-${AigpEnvironmentName}-live-check"
+                  - !Sub "arn:${AWS::Partition}:iam::${AWS::AccountId}:role/aigp-${AigpEnvironmentName}-provisioning-cfn"
+                  # T10.12: the provisioning flow task Lambda creates the model-route profile (provisioning-flow.yaml).
+                  - !Sub "arn:${AWS::Partition}:iam::${AWS::AccountId}:role/aigp-${AigpEnvironmentName}-provisioning-task"
+          - Sid: DenyStageRoleCreationOutsideProvisioning
+            Effect: Deny
+            Action: iam:CreateRole
+            Resource: !Sub "arn:${AWS::Partition}:iam::${AWS::AccountId}:role/aigp-${AigpEnvironmentName}-stage-*"
+            Condition:
+              StringNotLike:
+                aws:PrincipalArn:
+                  - !Sub "arn:${AWS::Partition}:iam::${AWS::AccountId}:role/aigp-${AigpEnvironmentName}-live-check"
+                  - !Sub "arn:${AWS::Partition}:iam::${AWS::AccountId}:role/aigp-${AigpEnvironmentName}-provisioning-cfn"
+          - Sid: DenySharedGatewayKey
+            Effect: Deny
+            Action:
+              - kms:ScheduleKeyDeletion
+              - kms:PutKeyPolicy
+              - kms:DisableKey
+              - kms:CreateGrant
+              - kms:RevokeGrant
+            Resource: !Ref SharedGatewayKeyArn
+          - Sid: DenyBoundaryChanges
+            Effect: Deny
+            Action:
+              - iam:DeletePolicy
+              - iam:CreatePolicyVersion
+              - iam:DeletePolicyVersion
+              - iam:SetDefaultPolicyVersion
+            Resource: !Sub "arn:${AWS::Partition}:iam::${AWS::AccountId}:policy/aigp-${AigpEnvironmentName}-boundary"
+          - Sid: DenyRoleWithoutBoundary
+            Effect: Deny
+            Action:
+              - iam:CreateRole
+              - iam:PutRolePolicy
+              - iam:AttachRolePolicy
+              - iam:PutRolePermissionsBoundary
+            Resource: "*"
+            Condition:
+              StringNotEquals:
+                iam:PermissionsBoundary: !Sub "arn:${AWS::Partition}:iam::${AWS::AccountId}:policy/aigp-${AigpEnvironmentName}-boundary"
+          - Sid: DenyBoundaryRemoval
+            Effect: Deny
+            Action: [iam:DeleteRolePermissionsBoundary, iam:CreateUser, iam:CreateAccessKey]
+            Resource: "*"
+          - Sid: DenyEvidenceLoss
+            Effect: Deny
+            Action:
+              - s3:DeleteBucket
+              - s3:DeleteBucketPolicy
+              - s3:PutBucketPolicy
+              - s3:PutBucketVersioning
+              - s3:PutLifecycleConfiguration
+              - s3:DeleteObjectVersion
+              - s3:BypassGovernanceRetention
+              - dynamodb:DeleteTable
+              - dynamodb:UpdateTable
+            Resource:
+              - !Sub "arn:${AWS::Partition}:s3:::aigp-${AigpEnvironmentName}-evidence-${AWS::AccountId}"
+              - !Sub "arn:${AWS::Partition}:s3:::aigp-${AigpEnvironmentName}-evidence-${AWS::AccountId}/*"
+              - !Sub "arn:${AWS::Partition}:dynamodb:${AWS::Region}:${AWS::AccountId}:table/aigp-${AigpEnvironmentName}-live-lease"
+          - Sid: DenyNpKeyLoss
+            Effect: Deny
+            Action: [kms:ScheduleKeyDeletion, kms:DisableKey]
+            Resource: !Ref NpGatewayKeyArn
+          # KMS for np roles: np keys (aigp:environment=np, which host.py stack tags put on every aigp-np-* key,
+          # the np Gateway key included), kit use-case keys (aigp:component=use-case-key, the hook-up flow's kit
+          # stacks carry no environment tag), AWS managed keys (service use only) and the release-signing key.
+          # Resource key/* leaves aliases and resource-less calls (ListKeys, ListAliases, CreateKey) to the
+          # statements below; CreateAlias/UpdateAlias/DeleteAlias still need the key itself.
+          - Sid: DenyKmsOutsideNp
+            Effect: Deny
+            Action: kms:*
+            Resource: !Sub "arn:${AWS::Partition}:kms:*:*:key/*"
+            Condition:
+              StringNotEquals:
+                aws:ResourceTag/aigp:environment: !Ref AigpEnvironmentName
+                aws:ResourceTag/aigp:component: use-case-key
+              ForAllValues:StringNotLike:
+                kms:ResourceAliases: ["alias/aws/*", !Ref ReleaseSigningKeyAlias]
+          - Sid: DenyReleaseKeyBeyondSigning
+            Effect: Deny
+            NotAction: [kms:Sign, kms:Verify, kms:GetPublicKey]
+            Resource: !Ref ReleaseSigningKeyArn
+          # A key an np role creates must carry a tag that keeps it inside DenyKmsOutsideNp.
+          - Sid: DenyUntaggedKeyCreation
+            Effect: Deny
+            Action: kms:CreateKey
+            Resource: "*"
+            Condition:
+              StringNotEquals:
+                aws:RequestTag/aigp:environment: !Ref AigpEnvironmentName
+                aws:RequestTag/aigp:component: use-case-key
+  LiveCheckRole:
+    Type: AWS::IAM::Role
+    DeletionPolicy: RetainExceptOnCreate
+    UpdateReplacePolicy: Retain
+    Properties:
+      RoleName: !Sub "aigp-${AigpEnvironmentName}-live-check"
+      Description: np live checks (plan G16). Assumed directly by the owner role; never Admin.
+      MaxSessionDuration: 14400
+      PermissionsBoundary: !Ref NpBoundary
+      AssumeRolePolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Effect: Allow
+            Principal: {AWS: !Ref OperatorPrincipalArn}
+            Action: sts:AssumeRole
+      ManagedPolicyArns: [!Ref LiveCheckWorkA, !Ref LiveCheckWorkB, !Ref LiveCheckWorkC]
+      Policies:
+        - PolicyName: !Sub "aigp-${AigpEnvironmentName}-live-check"
+          PolicyDocument:
+            Version: "2012-10-17"
+            Statement:
+              # Two-person registry approval: this role is Build (it creates and submits Agent Registry records at
+              # hook-up request and promotion); only the Control approver (the Console role) changes a record's status.
+              - Sid: DenyRegistryApproval
+                Effect: Deny
+                Action: agent-registry:UpdateRegistryRecordStatus
+                Resource: "*"
+              # KMS only on np keys: the np Gateway key, keys of aigp-np-* stacks (host.py tags them
+              # aigp:environment=np), and new keys that carry that tag. Exact actions (IAM-2): the KMS::Key and
+              # KMS::Alias handler permissions plus the observed uses (iam-catalog/live-check-actions.yaml).
+              - Sid: NpGatewayKey
+                Effect: Allow
+                Action: [kms:CreateAlias, kms:CreateGrant, kms:Decrypt, kms:DeleteAlias, kms:DescribeKey, kms:DisableKey,
+                         kms:DisableKeyRotation, kms:EnableKey, kms:EnableKeyRotation, kms:Encrypt, kms:GenerateDataKey,
+                         kms:GenerateDataKeyWithoutPlaintext, kms:GetKeyPolicy, kms:GetKeyRotationStatus, kms:GetPublicKey,
+                         kms:ListGrants, kms:ListResourceTags, kms:PutKeyPolicy, kms:ReEncryptFrom, kms:ReEncryptTo,
+                         kms:RetireGrant, kms:RevokeGrant, kms:ScheduleKeyDeletion, kms:Sign, kms:TagResource,
+                         kms:UntagResource, kms:UpdateAlias, kms:UpdateKeyDescription, kms:Verify]
+                Resource: !Ref NpGatewayKeyArn
+              # Grants on the np Gateway key only as DynamoDB (np tables), AgentCore (the np policy engine) and the
+              # Agent Registry (the stage registries, Track A) create them for their own resources (CloudTrail B6,
+              # kms-access-matrix np-gateway-key rows).
+              - Sid: NpGatewayKeyGrantsOnlyThroughServices
+                Effect: Deny
+                Action: kms:CreateGrant
+                Resource: !Ref NpGatewayKeyArn
+                Condition:
+                  StringNotEquals:
+                    kms:ViaService:
+                      - !Sub "dynamodb.${AWS::Region}.amazonaws.com"
+                      - !Sub "bedrock-agentcore.${AWS::Region}.amazonaws.com"
+                      - !Sub "agent-registry.${AWS::Region}.amazonaws.com"
+              - Sid: NpGatewayKeyGrantsOnlyForAwsResources
+                Effect: Deny
+                Action: kms:CreateGrant
+                Resource: !Ref NpGatewayKeyArn
+                Condition:
+                  BoolIfExists: {kms:GrantIsForAWSResource: "false"}
+              # KMS-4: the aigp-np-console keys (kms-access-matrix console.* LiveCheckRole rows), bound by the stack
+              # tags host.py sets (aigp:environment=np, aigp:capability=console); the ARNs do not exist before the create.
+              - Sid: NpConsoleKeys
+                Effect: Allow
+                Action: [kms:CreateAlias, kms:CreateGrant, kms:Decrypt, kms:DeleteAlias, kms:DescribeKey, kms:DisableKey,
+                         kms:DisableKeyRotation, kms:EnableKey, kms:EnableKeyRotation, kms:Encrypt, kms:GenerateDataKey,
+                         kms:GenerateDataKeyWithoutPlaintext, kms:GetKeyPolicy, kms:GetKeyRotationStatus, kms:GetPublicKey,
+                         kms:ListGrants, kms:ListResourceTags, kms:PutKeyPolicy, kms:ReEncryptFrom, kms:ReEncryptTo,
+                         kms:RetireGrant, kms:RevokeGrant, kms:ScheduleKeyDeletion, kms:Sign, kms:TagResource,
+                         kms:UntagResource, kms:UpdateAlias, kms:UpdateKeyDescription, kms:Verify]
+                Resource: !Sub "arn:${AWS::Partition}:kms:${AWS::Region}:${AWS::AccountId}:key/*"
+                Condition:
+                  StringEquals: {aws:ResourceTag/aigp:environment: !Ref AigpEnvironmentName, aws:ResourceTag/aigp:capability: console}
+              - Sid: NpConsoleKeyCreation
+                Effect: Allow
+                Action: [kms:CreateKey, kms:TagResource]
+                Resource: "*"
+                Condition:
+                  StringEquals: {aws:RequestTag/aigp:environment: !Ref AigpEnvironmentName, aws:RequestTag/aigp:capability: console}
+              # The use-case keys the role deploys (np.toml np-use-case-key-* steps, use-case-key.yaml; kms-access-matrix
+              # use-case-key.UseCaseKey LiveCheckRole row): the KMS::Key handler permissions, bound by the key's
+              # aigp:component tag and the np stack tag; the ARNs do not exist before the create. No alias (none exists).
+              - Sid: NpUseCaseKeys
+                Effect: Allow
+                Action: [kms:DescribeKey, kms:DisableKey, kms:DisableKeyRotation, kms:EnableKey, kms:EnableKeyRotation,
+                         kms:GetKeyPolicy, kms:GetKeyRotationStatus, kms:ListResourceTags, kms:PutKeyPolicy,
+                         kms:ScheduleKeyDeletion, kms:TagResource, kms:UntagResource, kms:UpdateKeyDescription]
+                Resource: !Sub "arn:${AWS::Partition}:kms:${AWS::Region}:${AWS::AccountId}:key/*"
+                Condition:
+                  StringEquals: {aws:ResourceTag/aigp:environment: !Ref AigpEnvironmentName, aws:ResourceTag/aigp:component: use-case-key}
+              - Sid: NpUseCaseKeyCreation
+                Effect: Allow
+                Action: [kms:CreateKey, kms:TagResource]
+                Resource: "*"
+                Condition:
+                  StringEquals: {aws:RequestTag/aigp:environment: !Ref AigpEnvironmentName, aws:RequestTag/aigp:component: use-case-key}
+              # np_acceptance memory: GetMemory on the probe's CMK Memory uses the use-case key as the caller through
+              # bedrock-agentcore (np 2026-12-10 AccessDenied "Missing permission for encryption key"; CloudTrail shows GenerateDataKey). The
+              # kms-access-matrix use-case-key.UseCaseKey LiveCheckRole row NpUseCaseMemoryKeyReads owns it.
+              - Sid: NpUseCaseMemoryKeyReads
+                Effect: Allow
+                Action: [kms:Decrypt, kms:DescribeKey, kms:GenerateDataKey]
+                Resource: !Sub "arn:${AWS::Partition}:kms:${AWS::Region}:${AWS::AccountId}:key/*"
+                Condition:
+                  StringEquals: {kms:ViaService: !Sub "bedrock-agentcore.${AWS::Region}.amazonaws.com", aws:ResourceTag/aigp:component: use-case-key}
+              # The one alias an np stack the role deploys creates (console.yaml ControlBundleSigningKeyAlias); the alias
+              # calls also need the target key, which only the key statements above grant.
+              - Sid: NpConsoleKeyAlias
+                Effect: Allow
+                Action: [kms:CreateAlias, kms:UpdateAlias, kms:DeleteAlias]
+                Resource: !Sub "arn:${AWS::Partition}:kms:${AWS::Region}:${AWS::AccountId}:alias/aigp-control-bundle-signing"
+              # No resource type: these list key and alias names only.
+              - Sid: KmsLists
+                Effect: Allow
+                Action: [kms:ListAliases, kms:ListKeys]
+                Resource: "*"
+              # live_state.py refresh key inventory (unmapped-key preflight; kms-access-matrix external/key-inventory.yaml):
+              # key metadata only. The boundary still denies keys outside np; refresh names those from CloudTrail CreateKey.
+              - Sid: KmsKeyInventory
+                Effect: Allow
+                Action: [kms:DescribeKey, kms:ListResourceTags]
+                Resource: !Sub "arn:${AWS::Partition}:kms:${AWS::Region}:${AWS::AccountId}:key/*"
+              # np SDK candidate signing (publication candidate) with the existing release key, owner option B.
+              - Sid: ReleaseSigningKeySignOnly
+                Effect: Allow
+                Action: [kms:Sign, kms:Verify, kms:GetPublicKey]
+                Resource: !Ref ReleaseSigningKeyArn
+              # AWS managed keys (aws/s3, aws/secretsmanager, ...) as the services use them.
+              - Sid: AwsManagedKeysThroughServices
+                Effect: Allow
+                Action: [kms:Encrypt, kms:Decrypt, kms:ReEncryptFrom, kms:ReEncryptTo, kms:GenerateDataKey,
+                         kms:GenerateDataKeyWithoutPlaintext, kms:DescribeKey, kms:CreateGrant]
+                Resource: "*"
+                Condition:
+                  ForAnyValue:StringLike: {kms:ResourceAliases: "alias/aws/*"}
+              - Sid: IamRead
+                Effect: Allow
+                Action: [iam:ListOpenIDConnectProviderTags, iam:ListPolicyTags, iam:ListRoleTags, iam:GetAccountSummary, iam:GetPolicy, iam:GetPolicyVersion, iam:GetRole, iam:GetRolePolicy,
+                         iam:ListAttachedRolePolicies, iam:ListEntitiesForPolicy, iam:ListPolicies, iam:ListPolicyVersions,
+                         iam:ListRolePolicies, iam:ListRoles, iam:SimulateCustomPolicy, iam:SimulatePrincipalPolicy]
+                Resource: "*"
+              - Sid: RoleWritesOnlyWithTheBoundary
+                Effect: Allow
+                Action:
+                  - iam:CreateRole
+                  - iam:PutRolePolicy
+                  - iam:AttachRolePolicy
+                  - iam:PutRolePermissionsBoundary
+                Resource: !Sub "arn:${AWS::Partition}:iam::${AWS::AccountId}:role/aigp-${AigpEnvironmentName}-*"
+                Condition:
+                  StringEquals:
+                    iam:PermissionsBoundary: !Ref NpBoundary
+              - Sid: NpRoleHousekeeping
+                Effect: Allow
+                Action:
+                  - iam:DeleteRole
+                  - iam:DeleteRolePolicy
+                  - iam:DetachRolePolicy
+                  - iam:UpdateRole
+                  - iam:UpdateRoleDescription
+                  - iam:UpdateAssumeRolePolicy
+                  - iam:TagRole
+                  - iam:UntagRole
+                Resource: !Sub "arn:${AWS::Partition}:iam::${AWS::AccountId}:role/aigp-${AigpEnvironmentName}-*"
+              # The budget backstop's deny policy (AWS::IAM::ManagedPolicy, runbook step 13); never the boundary,
+              # which the boundary's DenyBoundaryChanges keeps.
+              - Sid: NpManagedPolicies
+                Effect: Allow
+                Action: [iam:CreatePolicy, iam:CreatePolicyVersion, iam:DeletePolicyVersion, iam:TagPolicy]
+                Resource: !Sub "arn:${AWS::Partition}:iam::${AWS::AccountId}:policy/aigp-${AigpEnvironmentName}-*"
+              - Sid: PassNpServiceRoles
+                Effect: Allow
+                Action: iam:PassRole
+                Resource:
+                  - !GetAtt IdentityServiceRole.Arn
+                  - !Sub "arn:${AWS::Partition}:iam::${AWS::AccountId}:role/aigp-${AigpEnvironmentName}-*"
+                Condition:
+                  StringEquals:
+                    iam:PassedToService:
+                      - cloudformation.amazonaws.com
+                      - lambda.amazonaws.com
+                      - bedrock-agentcore.amazonaws.com
+                      - states.amazonaws.com
+                      - apigateway.amazonaws.com
+                      # The Budget Action's execution role (runbook step 13).
+                      - budgets.amazonaws.com
+              - Sid: ServiceLinkedRoles
+                Effect: Allow
+                Action: iam:CreateServiceLinkedRole
+                Resource: "*"
+              - Sid: AssumeNamedPersonasWithASlotTag
+                Effect: Allow
+                Action: [sts:AssumeRole, sts:TagSession]
+                Resource: !Sub "arn:${AWS::Partition}:iam::${AWS::AccountId}:role/aigp-${AigpEnvironmentName}-persona-*"
+                Condition:
+                  "Null": {"aws:RequestTag/aigp:slot": "false"}
+              # Build source documents (onboarding-agent tools/publish_docs.py): the docs/ prefix the stage data
+              # sources read and the content-addressed manifests; exact, though the work policies' s3 actions on * also cover it.
+              - Sid: BuildSourceDocuments
+                Effect: Allow
+                Action: [s3:GetObject, s3:PutObject]
+                Resource:
+                  - !Sub "arn:${AWS::Partition}:s3:::*-source-${AWS::AccountId}/docs/*"
+                  - !Sub "arn:${AWS::Partition}:s3:::*-source-${AWS::AccountId}/docs-manifests/*"
+              # A document the manifest no longer lists (publish_docs.py governed delete, DR26): docs/ only, never the
+              # manifests; the bucket is versioned, so the delete leaves a marker and the version stays recoverable.
+              - Sid: BuildSourceDocumentsRemove
+                Effect: Allow
+                Action: s3:DeleteObject
+                Resource: !Sub "arn:${AWS::Partition}:s3:::*-source-${AWS::AccountId}/docs/*"
+              - Sid: BuildSourceDocumentsList
+                Effect: Allow
+                Action: s3:ListBucket
+                Resource: !Sub "arn:${AWS::Partition}:s3:::*-source-${AWS::AccountId}"
+                Condition:
+                  StringLike: {s3:prefix: ["docs/", "docs/*"]}
+              - Sid: CallerIdentity
+                Effect: Allow
+                Action: sts:GetCallerIdentity
+                Resource: "*"
+      Tags:
+        - {Key: aigp:environment, Value: !Ref AigpEnvironmentName}
+        - {Key: aigp:component, Value: np-bootstrap}
+  # IAM-2: the live-check role's exact work actions outside IAM, STS and KMS (iam-catalog/live-check-actions.yaml).
+  # Named outside aigp-np-* so the role's NpManagedPolicies statement cannot rewrite them.
+  LiveCheckWorkA:
+    Type: AWS::IAM::ManagedPolicy
+    Metadata:
+      cfn-lint:
+        config:
+          ignore_checks: [W3037]  # access-analyzer:ListFindingsV2 is newer than cfn-lint's action list (iam-catalog/live-check-actions.yaml)
+    DeletionPolicy: Retain
+    UpdateReplacePolicy: Retain
+    Properties:
+      ManagedPolicyName: aigp-live-check-work-a
+      Description: !Sub "aigp-${AigpEnvironmentName}-live-check exact work actions (access-analyzer, apigateway, appconfig, agent-registry, bedrock, bedrock-agentcore, cloudformation, cloudfront)."
+      PolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Sid: AgentRegistry
+            Effect: Allow
+            Action: [agent-registry:CreateRegistryRecord, agent-registry:GetRegistryRecord, agent-registry:ListRegistryRecords, agent-registry:SubmitRegistryRecordForApproval, agent-registry:UpdateRegistryRecord, agent-registry:CreateRegistry, agent-registry:DeleteRegistry, agent-registry:GetRegistry,
+                     agent-registry:ListRegistries, agent-registry:ListTagsForResource, agent-registry:TagResource,
+                     agent-registry:UntagResource, agent-registry:UpdateRegistry]
+            Resource: "*"
+          - Sid: Apigateway
+            Effect: Allow
+            Action: [apigateway:DELETE, apigateway:GET, apigateway:PATCH, apigateway:POST, apigateway:PUT]
+            Resource: "*"
+          - Sid: Appconfig
+            Effect: Allow
+            Action: [appconfig:CreateApplication, appconfig:CreateConfigurationProfile,
+                     appconfig:CreateDeploymentStrategy, appconfig:CreateEnvironment,
+                     appconfig:CreateHostedConfigurationVersion, appconfig:DeleteApplication,
+                     appconfig:DeleteConfigurationProfile, appconfig:DeleteDeploymentStrategy,
+                     appconfig:DeleteEnvironment, appconfig:DeleteHostedConfigurationVersion, appconfig:GetApplication,
+                     appconfig:GetConfigurationProfile, appconfig:GetDeployment, appconfig:GetDeploymentStrategy,
+                     appconfig:GetEnvironment, appconfig:GetHostedConfigurationVersion, appconfig:ListApplications,
+                     appconfig:ListConfigurationProfiles, appconfig:ListDeploymentStrategies, appconfig:ListDeployments,
+                     appconfig:ListEnvironments, appconfig:ListHostedConfigurationVersions,
+                     appconfig:ListTagsForResource, appconfig:StartDeployment, appconfig:StopDeployment,
+                     appconfig:TagResource, appconfig:UntagResource, appconfig:UpdateApplication,
+                     appconfig:UpdateConfigurationProfile, appconfig:UpdateDeploymentStrategy,
+                     appconfig:UpdateEnvironment]
+            Resource: "*"
+          - Sid: Bedrock
+            Effect: Allow
+            Action: [bedrock:GetFoundationModelAvailability, bedrock:GetGuardrail, bedrock:GetKnowledgeBase, bedrock:GetModelInvocationLoggingConfiguration, bedrock:CreateInferenceProfile, bedrock:DeleteInferenceProfile, bedrock:GetInferenceProfile,
+                     bedrock:ListInferenceProfiles, bedrock:ListTagsForResource, bedrock:TagResource,
+                     bedrock:UntagResource]
+            Resource: "*"
+          - Sid: BedrockAgentcore
+            Effect: Allow
+            Action: [bedrock-agentcore:GetAgentRuntime, bedrock-agentcore:GetAgentRuntimeEndpoint, bedrock-agentcore:GetGatewayTarget, bedrock-agentcore:GetMemory, bedrock-agentcore:GetOauth2CredentialProvider, bedrock-agentcore:ListGatewayRules, bedrock-agentcore:ListGatewayTargets, bedrock-agentcore:ListMemories, bedrock-agentcore:AllowVendedLogDeliveryForResource, bedrock-agentcore:CreateGateway,
+                     bedrock-agentcore:CreateGatewayRateLimit, bedrock-agentcore:CreateGatewayTarget,
+                     bedrock-agentcore:CreatePolicyEngine, bedrock-agentcore:DeleteGatewayRateLimit,
+                     bedrock-agentcore:CreateWorkloadIdentity, bedrock-agentcore:DeleteGateway,
+                     bedrock-agentcore:DeletePolicyEngine, bedrock-agentcore:DeleteWorkloadIdentity,
+                     bedrock-agentcore:GetGateway, bedrock-agentcore:GetGatewayRateLimit, bedrock-agentcore:GetPolicy,
+                     bedrock-agentcore:GetPolicyEngine, bedrock-agentcore:GetWorkloadIdentity,
+                     bedrock-agentcore:ListGatewayRateLimits,
+                     bedrock-agentcore:ListGateways, bedrock-agentcore:ListPolicies,
+                     bedrock-agentcore:ListPolicyEngines, bedrock-agentcore:ListTagsForResource,
+                     bedrock-agentcore:SynchronizeGatewayTargets, bedrock-agentcore:TagResource,
+                     bedrock-agentcore:UntagResource, bedrock-agentcore:UpdateGateway,
+                     bedrock-agentcore:UpdateGatewayRateLimit, bedrock-agentcore:UpdatePolicyEngine]
+            Resource: "*"
+          # Live scratch tests (live-check-actions.yaml scratch_tests): only on aigpscratch* Gateways and engines.
+          - Sid: ScratchAgentCoreTests
+            Effect: Allow
+            # CreatePolicy also checks ManageResourceScopedPolicy and InvokeGateway on the Gateway (policy-permissions page).
+            Action: [bedrock-agentcore:CreatePolicy, bedrock-agentcore:DeleteGatewayTarget, bedrock-agentcore:DeletePolicy,
+                     bedrock-agentcore:InvokeGateway, bedrock-agentcore:ManageResourceScopedPolicy,
+                     bedrock-agentcore:UpdateGatewayTarget, bedrock-agentcore:UpdatePolicy]
+            Resource:
+              - !Sub "arn:${AWS::Partition}:bedrock-agentcore:${AWS::Region}:${AWS::AccountId}:gateway/aigpscratch*"
+              - !Sub "arn:${AWS::Partition}:bedrock-agentcore:${AWS::Region}:${AWS::AccountId}:policy-engine/aigpscratch*"
+          - Sid: Cloudformation
+            Effect: Allow
+            Action: [cloudformation:CreateChangeSet, cloudformation:DeleteChangeSet, cloudformation:DeleteStack,
+                     cloudformation:DescribeChangeSet, cloudformation:DescribeEvents,
+                     cloudformation:DescribeStackEvents, cloudformation:DescribeStackResource,
+                     cloudformation:DescribeStackResources, cloudformation:DescribeStacks,
+                     cloudformation:DescribeType, cloudformation:ExecuteChangeSet, cloudformation:GetResource, cloudformation:GetStackPolicy, cloudformation:GetTemplate,
+                     cloudformation:ListChangeSets, cloudformation:ListStackResources, cloudformation:SetStackPolicy,
+                     cloudformation:UpdateTerminationProtection, cloudformation:ValidateTemplate]
+            Resource: "*"
+          - Sid: Cloudfront
+            Effect: Allow
+            Action: [cloudfront:CreateCachePolicy, cloudfront:CreateConnectionGroup, cloudfront:CreateDistribution,
+                     cloudfront:CreateFunction, cloudfront:CreateInvalidation,
+                     cloudfront:CreateOriginAccessControl, cloudfront:CreateResponseHeadersPolicy,
+                     cloudfront:DeleteCachePolicy, cloudfront:DeleteDistribution, cloudfront:DeleteFunction,
+                     cloudfront:DeleteOriginAccessControl, cloudfront:DeleteResponseHeadersPolicy,
+                     cloudfront:DescribeFunction, cloudfront:GetCachePolicy, cloudfront:GetConnectionGroup,
+                     cloudfront:GetDistribution, cloudfront:GetDistributionConfig, cloudfront:GetFunction,
+                     cloudfront:GetOriginAccessControl, cloudfront:GetResponseHeadersPolicy, cloudfront:GetVpcOrigin,
+                     cloudfront:ListCachePolicies, cloudfront:ListDistributions, cloudfront:ListFunctions,
+                     cloudfront:ListOriginAccessControls, cloudfront:ListResponseHeadersPolicies,
+                     cloudfront:ListTagsForResource, cloudfront:PublishFunction, cloudfront:TagResource,
+                     cloudfront:UntagResource, cloudfront:UpdateCachePolicy, cloudfront:UpdateDistribution,
+                     cloudfront:UpdateDistributionWithStagingConfig, cloudfront:UpdateFunction,
+                     cloudfront:UpdateOriginAccessControl, cloudfront:UpdateResponseHeadersPolicy]
+            Resource: "*"
+  # IAM-2: the live-check role's exact work actions outside IAM, STS and KMS (iam-catalog/live-check-actions.yaml).
+  # Named outside aigp-np-* so the role's NpManagedPolicies statement cannot rewrite them.
+  LiveCheckWorkB:
+    Type: AWS::IAM::ManagedPolicy
+    DeletionPolicy: Retain
+    UpdateReplacePolicy: Retain
+    Properties:
+      ManagedPolicyName: aigp-live-check-work-b
+      Description: !Sub "aigp-${AigpEnvironmentName}-live-check exact work actions (billing, cloudtrail, cloudwatch, cognito-idp, dynamodb, ecr, events, lambda)."
+      PolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Sid: Billing
+            Effect: Allow
+            Action: [billing:GetBillingViewData]
+            Resource: "*"
+          - Sid: Cloudtrail
+            Effect: Allow
+            Action: [cloudtrail:AddTags, cloudtrail:CreateTrail, cloudtrail:DeleteTrail, cloudtrail:DescribeTrails,
+                     cloudtrail:GetEventConfiguration, cloudtrail:GetEventSelectors, cloudtrail:GetInsightSelectors,
+                     cloudtrail:GetTrail, cloudtrail:GetTrailStatus, cloudtrail:ListTags, cloudtrail:ListTrails,
+                     cloudtrail:LookupEvents, cloudtrail:PutEventConfiguration, cloudtrail:PutEventSelectors,
+                     cloudtrail:PutInsightSelectors, cloudtrail:RemoveTags, cloudtrail:StartLogging,
+                     cloudtrail:StopLogging, cloudtrail:UpdateTrail]
+            Resource: "*"
+          - Sid: Cloudwatch
+            Effect: Allow
+            Action: [cloudwatch:GetMetricStatistics, cloudwatch:DeleteAlarms, cloudwatch:DescribeAlarms, cloudwatch:ListTagsForResource,
+                     cloudwatch:PutMetricAlarm, cloudwatch:TagResource, cloudwatch:UntagResource]
+            Resource: "*"
+          - Sid: ServiceQuotas
+            Effect: Allow
+            Action: [servicequotas:GetServiceQuota]
+            Resource: "*"
+          - Sid: CognitoIdp
+            Effect: Allow
+            Action: [cognito-idp:AddCustomAttributes, cognito-idp:AdminAddUserToGroup, cognito-idp:AdminCreateUser,
+                     cognito-idp:AdminDeleteUser, cognito-idp:AdminGetUser, cognito-idp:AdminListGroupsForUser,
+                     cognito-idp:AdminSetUserPassword, cognito-idp:AdminUpdateUserAttributes, cognito-idp:CreateGroup,
+                     cognito-idp:CreateResourceServer, cognito-idp:CreateUserPool, cognito-idp:CreateUserPoolClient,
+                     cognito-idp:CreateUserPoolDomain, cognito-idp:DeleteGroup, cognito-idp:DeleteResourceServer,
+                     cognito-idp:DeleteUserPool, cognito-idp:DeleteUserPoolClient, cognito-idp:DeleteUserPoolDomain,
+                     cognito-idp:DescribeResourceServer, cognito-idp:DescribeUserPool,
+                     cognito-idp:DescribeUserPoolClient, cognito-idp:DescribeUserPoolDomain, cognito-idp:GetGroup,
+                     cognito-idp:GetUICustomization, cognito-idp:GetUserPoolMfaConfig, cognito-idp:ListGroups,
+                     cognito-idp:ListResourceServers, cognito-idp:ListTagsForResource,
+                     cognito-idp:ListUserPoolClientSecrets, cognito-idp:ListUserPoolClients, cognito-idp:ListUserPools,
+                     cognito-idp:ListUsers, cognito-idp:ListUsersInGroup, cognito-idp:SetUserPoolMfaConfig,
+                     cognito-idp:TagResource, cognito-idp:UntagResource, cognito-idp:UpdateGroup,
+                     cognito-idp:UpdateResourceServer, cognito-idp:UpdateUserPool, cognito-idp:UpdateUserPoolClient,
+                     cognito-idp:UpdateUserPoolDomain]
+            Resource: "*"
+          - Sid: Dynamodb
+            Effect: Allow
+            Action: [dynamodb:AssociateTableReplica, dynamodb:BatchWriteItem, dynamodb:ConditionCheckItem,
+                     dynamodb:CreateTable, dynamodb:CreateTableReplica, dynamodb:DeleteItem,
+                     dynamodb:DeleteResourcePolicy, dynamodb:DeleteTable, dynamodb:DescribeContinuousBackups,
+                     dynamodb:DescribeContributorInsights, dynamodb:DescribeImport,
+                     dynamodb:DescribeKinesisStreamingDestination, dynamodb:DescribeTable, dynamodb:DescribeTimeToLive,
+                     dynamodb:DisableKinesisStreamingDestination, dynamodb:EnableKinesisStreamingDestination,
+                     dynamodb:GetItem, dynamodb:GetResourcePolicy, dynamodb:ImportTable, dynamodb:ListTables,
+                     dynamodb:ListTagsOfResource, dynamodb:PutItem, dynamodb:PutResourcePolicy, dynamodb:Query,
+                     dynamodb:Scan, dynamodb:TagResource, dynamodb:UntagResource, dynamodb:UpdateContinuousBackups,
+                     dynamodb:UpdateContributorInsights, dynamodb:UpdateItem,
+                     dynamodb:UpdateKinesisStreamingDestination, dynamodb:UpdateTable, dynamodb:UpdateTimeToLive]
+            Resource: "*"
+          - Sid: Ecr
+            Effect: Allow
+            Action: [ecr:BatchCheckLayerAvailability, ecr:BatchGetImage, ecr:CompleteLayerUpload, ecr:CreateRepository,
+                     ecr:DeleteLifecyclePolicy, ecr:DeleteRepository, ecr:DeleteRepositoryPolicy, ecr:DescribeImages,
+                     ecr:DescribeRepositories, ecr:GetAuthorizationToken, ecr:GetLifecyclePolicy,
+                     ecr:GetRepositoryPolicy, ecr:InitiateLayerUpload, ecr:ListTagsForResource, ecr:PutImage,
+                     ecr:PutImageScanningConfiguration, ecr:PutImageTagMutability, ecr:PutLifecyclePolicy,
+                     ecr:SetRepositoryPolicy, ecr:TagResource, ecr:UntagResource, ecr:UploadLayerPart]
+            Resource: "*"
+          - Sid: Events
+            Effect: Allow
+            Action: [events:CreateEventBus, events:DeleteEventBus, events:DeleteRule, events:DescribeEventBus,
+                     events:DescribeRule, events:ListEventBuses, events:ListRules, events:ListTagsForResource,
+                     events:ListTargetsByRule, events:PutPermission, events:PutRule, events:PutTargets,
+                     events:RemovePermission, events:RemoveTargets, events:TagResource, events:UntagResource,
+                     events:UpdateEventBus]
+            Resource: "*"
+          - Sid: Lambda
+            Effect: Allow
+            Action: [lambda:GetFunctionConcurrency, lambda:AddPermission, lambda:CreateEventSourceMapping,
+                     lambda:CreateAlias, lambda:DeleteAlias, lambda:GetAlias, lambda:ListAliases, lambda:UpdateAlias,
+                     lambda:DeleteProvisionedConcurrencyConfig,
+                     lambda:CreateFunction, lambda:DeleteEventSourceMapping, lambda:DeleteFunction,
+                     lambda:DeleteFunctionCodeSigningConfig, lambda:DeleteFunctionConcurrency,
+                     lambda:GetAccountSettings, lambda:GetCodeSigningConfig, lambda:GetEventSourceMapping,
+                     lambda:GetFunction, lambda:GetFunctionCodeSigningConfig, lambda:GetFunctionConfiguration,
+                     lambda:GetFunctionRecursionConfig, lambda:GetFunctionScalingConfig, lambda:GetLayerVersion,
+                     lambda:GetPolicy, lambda:GetProvisionedConcurrencyConfig, lambda:GetRuntimeManagementConfig,
+                     lambda:InvokeFunction, lambda:ListEventSourceMappings, lambda:ListFunctions, lambda:ListTags,
+                     lambda:ListVersionsByFunction, lambda:PassCapacityProvider, lambda:PublishVersion,
+                     lambda:PutFunctionCodeSigningConfig, lambda:PutFunctionConcurrency,
+                     lambda:PutFunctionRecursionConfig, lambda:PutFunctionScalingConfig,
+                     lambda:PutProvisionedConcurrencyConfig, lambda:PutRuntimeManagementConfig, lambda:RemovePermission,
+                     lambda:TagResource, lambda:UntagResource, lambda:UpdateEventSourceMapping,
+                     lambda:UpdateFunctionCode, lambda:UpdateFunctionConfiguration]
+            Resource: "*"
+  # IAM-2: the live-check role's exact work actions outside IAM, STS and KMS (iam-catalog/live-check-actions.yaml).
+  # Named outside aigp-np-* so the role's NpManagedPolicies statement cannot rewrite them.
+  LiveCheckWorkC:
+    Type: AWS::IAM::ManagedPolicy
+    Metadata:
+      cfn-lint:
+        config:
+          ignore_checks: [W3037]  # s3:GetBucketDefaultStorageClass is newer than cfn-lint's action list (iam-catalog/live-check-actions.yaml)
+    DeletionPolicy: Retain
+    UpdateReplacePolicy: Retain
+    Properties:
+      ManagedPolicyName: aigp-live-check-work-c
+      Description: !Sub "aigp-${AigpEnvironmentName}-live-check exact work actions (budgets, codeartifact, logs, notifications-contacts, s3, secretsmanager, sqs, ssm, states, tag, xray)."
+      PolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Sid: AccessAnalyzer
+            Effect: Allow
+            Action: [access-analyzer:GetGeneratedPolicy, access-analyzer:StartPolicyGeneration, access-analyzer:CheckAccessNotGranted, access-analyzer:CheckNoPublicAccess,
+                     access-analyzer:ListAnalyzers, access-analyzer:ListFindingsV2, access-analyzer:ValidatePolicy]
+            Resource: "*"
+          - Sid: Budgets
+            Effect: Allow
+            Action: [budgets:CreateBudgetAction, budgets:DeleteBudgetAction, budgets:DescribeBudgetAction,
+                     budgets:DescribeBudgetActionHistories, budgets:DescribeBudgetActionsForAccount,
+                     budgets:DescribeBudgetActionsForBudget, budgets:ListTagsForResource, budgets:ModifyBudget,
+                     budgets:TagResource, budgets:UntagResource, budgets:UpdateBudgetAction, budgets:ViewBudget]
+            Resource: "*"
+          - Sid: Codeartifact
+            Effect: Allow
+            Action: [codeartifact:DescribePackageVersion, codeartifact:GetAuthorizationToken,
+                     codeartifact:GetRepositoryEndpoint, codeartifact:ListPackageVersionAssets,
+                     codeartifact:ListPackageVersions, codeartifact:PublishPackageVersion,
+                     codeartifact:PutPackageMetadata]
+            Resource: "*"
+          - Sid: Logs
+            Effect: Allow
+            Action: [logs:AssociateKmsKey, logs:CreateDelivery,
+                     logs:CreateLogDelivery, logs:CreateLogGroup, logs:CreateLogStream, logs:DeleteDataProtectionPolicy,
+                     logs:DeleteDelivery, logs:DeleteDeliveryDestination, logs:DeleteDeliveryDestinationPolicy,
+                     logs:DeleteDeliverySource, logs:DeleteIndexPolicy, logs:DeleteLogGroup, logs:DeleteResourcePolicy,
+                     logs:DeleteRetentionPolicy, logs:DescribeDeliveries, logs:DescribeDeliveryDestinations,
+                     logs:DescribeDeliverySources, logs:DescribeIndexPolicies, logs:DescribeLogGroups,
+                     logs:DescribeLogStreams, logs:DescribeResourcePolicies, logs:DisassociateKmsKey,
+                     logs:FilterLogEvents, logs:GetDataProtectionPolicy, logs:GetDelivery, logs:GetDeliveryDestination,
+                     logs:GetDeliveryDestinationPolicy, logs:GetDeliverySource, logs:ListTagsForResource,
+                     logs:PutBearerTokenAuthentication, logs:PutDataProtectionPolicy, logs:PutDeliveryDestination,
+                     logs:PutDeliveryDestinationPolicy, logs:PutDeliverySource, logs:PutIndexPolicy, logs:PutLogEvents,
+                     logs:PutLogGroupDeletionProtection, logs:PutResourcePolicy, logs:PutRetentionPolicy,
+                     logs:TagResource, logs:UntagResource, logs:UpdateDeliveryConfiguration]
+            Resource: "*"
+          - Sid: NotificationsContacts
+            Effect: Allow
+            Action: [notifications-contacts:CreateEmailContact, notifications-contacts:SendActivationCode]
+            Resource: "*"
+          - Sid: S3
+            Effect: Allow
+            Action: [s3:ListBucketVersions, s3:CreateBucket, s3:CreateBucketMetadataTableConfiguration, s3:DeleteBucket,
+                     s3:DeleteBucketMetadataTableConfiguration,
+                     s3:DeleteBucketPolicy,
+                     s3:DeleteBucketWebsite, s3:DeleteObject, s3:GetAccelerateConfiguration,
+                     s3:GetAnalyticsConfiguration, s3:GetBucketAbac, s3:GetBucketAcl, s3:GetBucketCORS,
+                     s3:GetBucketDefaultStorageClass, s3:GetBucketLogging, s3:GetBucketMetadataTableConfiguration,
+                     s3:GetBucketNotification, s3:GetBucketObjectLockConfiguration, s3:GetBucketOwnershipControls,
+                     s3:GetBucketPolicy, s3:GetBucketPublicAccessBlock, s3:GetBucketTagging, s3:GetBucketVersioning,
+                     s3:GetBucketWebsite, s3:GetEncryptionConfiguration, s3:GetIntelligentTieringConfiguration,
+                     s3:GetInventoryConfiguration, s3:GetLifecycleConfiguration, s3:GetMetricsConfiguration,
+                     s3:GetObject, s3:GetObjectVersion, s3:GetReplicationConfiguration,
+                     s3:ListAllMyBuckets, s3:ListBucket, s3:ListTagsForResource, s3:PutAccelerateConfiguration,
+                     s3:PutAnalyticsConfiguration, s3:PutBucketAbac, s3:PutBucketAcl, s3:PutBucketCORS,
+                     s3:PutBucketLogging, s3:PutBucketNotification,
+                     s3:PutBucketObjectLockConfiguration, s3:PutBucketOwnershipControls, s3:PutBucketPolicy,
+                     s3:PutBucketPublicAccessBlock, s3:PutBucketTagging,
+                     s3:PutBucketVersioning, s3:PutBucketWebsite, s3:PutEncryptionConfiguration,
+                     s3:PutIntelligentTieringConfiguration, s3:PutInventoryConfiguration, s3:PutLifecycleConfiguration,
+                     s3:PutMetricsConfiguration, s3:PutObject, s3:PutObjectAcl,
+                     s3:PutObjectTagging, s3:PutReplicationConfiguration, s3:TagResource, s3:UntagResource,
+                     s3:UpdateBucketMetadataAnnotationTableConfiguration,
+                     s3:UpdateBucketMetadataInventoryTableConfiguration,
+                     s3:UpdateBucketMetadataJournalTableConfiguration]
+            Resource: "*"
+          - Sid: Secretsmanager
+            Effect: Allow
+            Action: [secretsmanager:CreateSecret, secretsmanager:DeleteSecret, secretsmanager:DescribeSecret,
+                     secretsmanager:GetRandomPassword, secretsmanager:GetSecretValue, secretsmanager:ListSecrets,
+                     secretsmanager:RemoveRegionsFromReplication, secretsmanager:ReplicateSecretToRegions,
+                     secretsmanager:TagResource, secretsmanager:UntagResource, secretsmanager:UpdateSecret]
+            Resource: "*"
+          - Sid: Sqs
+            Effect: Allow
+            Action: [sqs:CreateQueue, sqs:DeleteQueue, sqs:GetQueueAttributes, sqs:GetQueueUrl, sqs:ListQueueTags,
+                     sqs:ListQueues, sqs:SetQueueAttributes, sqs:TagQueue, sqs:UntagQueue]
+            Resource: "*"
+          - Sid: Ssm
+            Effect: Allow
+            Action: [ssm:AddTagsToResource, ssm:DeleteParameter, ssm:DeleteParameters, ssm:DescribeParameters,
+                     ssm:GetParameter, ssm:GetParameters, ssm:GetParametersByPath, ssm:ListTagsForResource,
+                     ssm:PutParameter, ssm:RemoveTagsFromResource]
+            Resource: "*"
+          - Sid: States
+            Effect: Allow
+            Action: [states:CreateStateMachine, states:DeleteStateMachine, states:DescribeExecution,
+                     states:DescribeStateMachine, states:GetExecutionHistory, states:ListExecutions,
+                     states:ListStateMachines, states:ListTagsForResource, states:SendTaskSuccess,
+                     states:StartExecution, states:TagResource, states:UntagResource, states:UpdateStateMachine,
+                     states:ValidateStateMachineDefinition]
+            Resource: "*"
+          - Sid: Tag
+            Effect: Allow
+            Action: [tag:GetResources]
+            Resource: "*"
+          - Sid: Xray
+            Effect: Allow
+            Action: [xray:GetIndexingRules, xray:GetTraceSegmentDestination, xray:ListResourcePolicies, xray:PutResourcePolicy]
+            Resource: "*"
+  IdentityServiceRole:
+    Type: AWS::IAM::Role
+    Metadata:
+      cfn-lint:
+        config:
+          # bedrock-agentcore:CreateTokenVault is a real action (the OAuth2CredentialProvider registry create handler
+          # lists it) that cfn-lint 1.60's action table does not know yet.
+          ignore_checks: [W3037]
+    DeletionPolicy: RetainExceptOnCreate
+    UpdateReplacePolicy: Retain
+    Properties:
+      RoleName: !Sub "aigp-${AigpEnvironmentName}-identity-cfn"
+      Description: !Sub "The only principal that creates, updates and deletes the aigp-${AigpEnvironmentName}-identity stack."
+      AssumeRolePolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Effect: Allow
+            Principal: {Service: cloudformation.amazonaws.com}
+            Action: sts:AssumeRole
+            Condition:
+              StringEquals: {"aws:SourceAccount": !Ref "AWS::AccountId"}
+      Policies:
+        - PolicyName: !Sub "aigp-${AigpEnvironmentName}-identity-cfn"
+          PolicyDocument:
+            Version: "2012-10-17"
+            Statement:
+              - Sid: NpClientGroupsAndResourceServer
+                Effect: Allow
+                Action:
+                  - cognito-idp:CreateUserPoolClient
+                  - cognito-idp:UpdateUserPoolClient
+                  - cognito-idp:DeleteUserPoolClient
+                  - cognito-idp:DescribeUserPoolClient
+                  # The UserPoolClient read handler (resource-requirements; CloudFormation reads after every write).
+                  - cognito-idp:ListUserPoolClientSecrets
+                  - cognito-idp:CreateGroup
+                  - cognito-idp:DeleteGroup
+                  - cognito-idp:GetGroup
+                  - cognito-idp:CreateResourceServer
+                  - cognito-idp:UpdateResourceServer
+                  - cognito-idp:DeleteResourceServer
+                  - cognito-idp:DescribeResourceServer
+                  - cognito-idp:DescribeUserPool
+                Resource: !Sub "arn:${AWS::Partition}:cognito-idp:${AWS::Region}:${AWS::AccountId}:userpool/${SharedUserPoolId}"
+              # The agent's Gateway credential provider (shared-identity.yaml AgentGatewayCredentialProvider): the
+              # OAuth2CredentialProvider registry handlers on its own provider and the Token Vault secret it owns.
+              - Sid: AgentGatewayCredentialProvider
+                Effect: Allow
+                Action:
+                  - bedrock-agentcore:CreateOauth2CredentialProvider
+                  - bedrock-agentcore:CreateTokenVault  # the provider's create handler ensures the default vault exists (attempt 8)
+                  - bedrock-agentcore:GetOauth2CredentialProvider
+                  - bedrock-agentcore:UpdateOauth2CredentialProvider
+                  - bedrock-agentcore:DeleteOauth2CredentialProvider
+                  - bedrock-agentcore:TagResource
+                  - bedrock-agentcore:UntagResource
+                  - bedrock-agentcore:ListTagsForResource
+                Resource:
+                  - !Sub "arn:${AWS::Partition}:bedrock-agentcore:${AWS::Region}:${AWS::AccountId}:token-vault/default"
+                  - !Sub "arn:${AWS::Partition}:bedrock-agentcore:${AWS::Region}:${AWS::AccountId}:token-vault/default/oauth2credentialprovider/aigp-${AigpEnvironmentName}-identity-agent-gateway"
+                  # The Gateway's Runtime-target provider (shared-identity.yaml GatewayRuntimeCredentialProvider).
+                  - !Sub "arn:${AWS::Partition}:bedrock-agentcore:${AWS::Region}:${AWS::AccountId}:token-vault/default/oauth2credentialprovider/aigp-${AigpEnvironmentName}-identity-gateway-runtime"
+              - Sid: AgentGatewayCredentialSecret
+                Effect: Allow
+                Action:
+                  - secretsmanager:CreateSecret
+                  - secretsmanager:DescribeSecret
+                  - secretsmanager:GetSecretValue
+                  - secretsmanager:PutSecretValue
+                  - secretsmanager:DeleteSecret
+                Resource:
+                  - !Sub "arn:${AWS::Partition}:secretsmanager:${AWS::Region}:${AWS::AccountId}:secret:bedrock-agentcore-identity!default/oauth2/aigp-${AigpEnvironmentName}-identity-agent-gateway-*"
+                  - !Sub "arn:${AWS::Partition}:secretsmanager:${AWS::Region}:${AWS::AccountId}:secret:bedrock-agentcore-identity!default/oauth2/aigp-${AigpEnvironmentName}-identity-gateway-runtime-*"
+              - Sid: DenyPoolLevelActions
+                Effect: Deny
+                Action:
+                  - cognito-idp:DeleteUserPool
+                  - cognito-idp:UpdateUserPool
+                  - cognito-idp:DeleteUserPoolDomain
+                  - cognito-idp:UpdateUserPoolDomain
+                  - cognito-idp:CreateUserPoolDomain
+                  - cognito-idp:SetUserPoolMfaConfig
+                  - cognito-idp:SetUICustomization
+                  - cognito-idp:SetRiskConfiguration
+                  - cognito-idp:Admin*
+                Resource: "*"
+  ControlPersonaRole:
+    Type: AWS::IAM::Role
+    DeletionPolicy: RetainExceptOnCreate
+    UpdateReplacePolicy: Retain
+    Properties:
+      RoleName: !Sub "aigp-${AigpEnvironmentName}-persona-control"
+      PermissionsBoundary: !Ref NpBoundary
+      AssumeRolePolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Effect: Allow
+            Principal: {AWS: !GetAtt LiveCheckRole.Arn}
+            Action: [sts:AssumeRole, sts:TagSession]
+            Condition:
+              "Null": {"aws:RequestTag/aigp:slot": "false"}
+  BuildPersonaRole:
+    Type: AWS::IAM::Role
+    DeletionPolicy: RetainExceptOnCreate
+    UpdateReplacePolicy: Retain
+    Properties:
+      RoleName: !Sub "aigp-${AigpEnvironmentName}-persona-build"
+      PermissionsBoundary: !Ref NpBoundary
+      AssumeRolePolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Effect: Allow
+            Principal: {AWS: !GetAtt LiveCheckRole.Arn}
+            Action: [sts:AssumeRole, sts:TagSession]
+            Condition:
+              "Null": {"aws:RequestTag/aigp:slot": "false"}
+  ControllerFlowPersonaRole:
+    Type: AWS::IAM::Role
+    DeletionPolicy: RetainExceptOnCreate
+    UpdateReplacePolicy: Retain
+    Properties:
+      RoleName: !Sub "aigp-${AigpEnvironmentName}-persona-controller-flow"
+      PermissionsBoundary: !Ref NpBoundary
+      AssumeRolePolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Effect: Allow
+            Principal: {AWS: !GetAtt LiveCheckRole.Arn}
+            Action: [sts:AssumeRole, sts:TagSession]
+            Condition:
+              "Null": {"aws:RequestTag/aigp:slot": "false"}
+  ExecutorOnePersonaRole:
+    Type: AWS::IAM::Role
+    DeletionPolicy: RetainExceptOnCreate
+    UpdateReplacePolicy: Retain
+    Properties:
+      RoleName: !Sub "aigp-${AigpEnvironmentName}-persona-executor-1"
+      PermissionsBoundary: !Ref NpBoundary
+      AssumeRolePolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Effect: Allow
+            Principal: {AWS: !GetAtt LiveCheckRole.Arn}
+            Action: [sts:AssumeRole, sts:TagSession]
+            Condition:
+              "Null": {"aws:RequestTag/aigp:slot": "false"}
+  ExecutorTwoPersonaRole:
+    Type: AWS::IAM::Role
+    DeletionPolicy: RetainExceptOnCreate
+    UpdateReplacePolicy: Retain
+    Properties:
+      RoleName: !Sub "aigp-${AigpEnvironmentName}-persona-executor-2"
+      PermissionsBoundary: !Ref NpBoundary
+      AssumeRolePolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Effect: Allow
+            Principal: {AWS: !GetAtt LiveCheckRole.Arn}
+            Action: [sts:AssumeRole, sts:TagSession]
+            Condition:
+              "Null": {"aws:RequestTag/aigp:slot": "false"}
+  LiveLeaseTable:
+    Type: AWS::DynamoDB::Table
+    DeletionPolicy: RetainExceptOnCreate
+    UpdateReplacePolicy: Retain
+    Properties:
+      TableName: !Sub "aigp-${AigpEnvironmentName}-live-lease"
+      BillingMode: PAY_PER_REQUEST
+      AttributeDefinitions: [{AttributeName: lease_id, AttributeType: S}]
+      KeySchema: [{AttributeName: lease_id, KeyType: HASH}]
+      SSESpecification: {SSEEnabled: true, SSEType: KMS, KMSMasterKeyId: !Ref NpGatewayKeyArn}
+      PointInTimeRecoverySpecification: {PointInTimeRecoveryEnabled: true}
+      DeletionProtectionEnabled: true
+      TimeToLiveSpecification: {AttributeName: expires_at_epoch, Enabled: true}
+      Tags:
+        - {Key: aigp:environment, Value: !Ref AigpEnvironmentName}
+        - {Key: aigp:component, Value: np-bootstrap}
+  EvidenceBucket:
+    Type: AWS::S3::Bucket
+    DeletionPolicy: RetainExceptOnCreate
+    UpdateReplacePolicy: Retain
+    Properties:
+      BucketName: !Sub "aigp-${AigpEnvironmentName}-evidence-${AWS::AccountId}"
+      BucketEncryption:
+        ServerSideEncryptionConfiguration:
+          - ServerSideEncryptionByDefault: {SSEAlgorithm: "aws:kms", KMSMasterKeyID: !Ref NpGatewayKeyArn}
+            BucketKeyEnabled: true
+      VersioningConfiguration: {Status: Enabled}
+      OwnershipControls: {Rules: [{ObjectOwnership: BucketOwnerEnforced}]}
+      PublicAccessBlockConfiguration:
+        BlockPublicAcls: true
+        BlockPublicPolicy: true
+        IgnorePublicAcls: true
+        RestrictPublicBuckets: true
+      Tags:
+        - {Key: aigp:environment, Value: !Ref AigpEnvironmentName}
+        - {Key: aigp:component, Value: np-bootstrap}
+  EvidenceBucketPolicy:
+    Type: AWS::S3::BucketPolicy
+    DeletionPolicy: Retain
+    UpdateReplacePolicy: Retain
+    Properties:
+      Bucket: !Ref EvidenceBucket
+      PolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Sid: DenyInsecureTransport
+            Effect: Deny
+            Principal: "*"
+            Action: s3:*
+            Resource: [!GetAtt EvidenceBucket.Arn, !Sub "${EvidenceBucket.Arn}/*"]
+            Condition:
+              Bool: {"aws:SecureTransport": "false"}
+Outputs:
+  LiveCheckRoleArn:
+    Value: !GetAtt LiveCheckRole.Arn
+  BoundaryArn:
+    Value: !Ref NpBoundary
+  IdentityServiceRoleArn:
+    Value: !GetAtt IdentityServiceRole.Arn
+  PersonaRoleArns:
+    Value: !Join
+      - ","
+      - [!GetAtt ControlPersonaRole.Arn, !GetAtt BuildPersonaRole.Arn, !GetAtt ControllerFlowPersonaRole.Arn,
+         !GetAtt ExecutorOnePersonaRole.Arn, !GetAtt ExecutorTwoPersonaRole.Arn]
+  LiveLeaseTableName:
+    Value: !Ref LiveLeaseTable
+  EvidenceBucketName:
+    Value: !Ref EvidenceBucket

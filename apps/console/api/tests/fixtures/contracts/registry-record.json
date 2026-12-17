@@ -1,0 +1,32 @@
+{
+  "customMetadata": {
+    "artifact_digest": "sha256:eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee",
+    "data_classification": "internal",
+    "keywords": "onboarding",
+    "owner": "team-sample",
+    "owner_contact": "sample@example.com",
+    "publisher": "team-sample",
+    "risk_tier": "low",
+    "source_revision": "abc123",
+    "use_case": "use-case:sample"
+  },
+  "description": "Searches the sample documents.",
+  "descriptors": {
+    "mcpServer": {
+      "additionalData": {
+        "tools": {
+          "data": "{\"tools\":[{\"name\":\"search_docs\",\"description\":\"Search\",\"inputSchema\":{\"type\":\"object\"}}]}",
+          "dataSchemaVersion": "2025-11-25"
+        }
+      },
+      "data": "{\"name\":\"use-case.sample/sample.SearchDocsTarget\",\"description\":\"Searches the sample documents.\",\"version\":\"1\"}",
+      "dataSchemaVersion": "2025-12-11"
+    }
+  },
+  "name": "sample.SearchDocsTarget",
+  "recordId": "rec000000001",
+  "recordType": "MCP",
+  "recordVersion": "1",
+  "registryId": "devregistry0001",
+  "status": "APPROVED"
+}

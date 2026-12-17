@@ -1,0 +1,81 @@
+{
+  "schema_version": "1",
+  "capability": "inference",
+  "owner": "aigp-agentic-harness",
+  "catalog_ref": "inference",
+  "fingerprint_paths": [
+    "blueprints/execution/inference/**",
+    "sdk/runtime/src/agentic_harness/execution/inference/**",
+    "tests/unit/agentic_inference/**"
+  ],
+  "probes": [
+    {
+      "probe_id": "inference.contracts",
+      "title": "Inference normalized contracts and evidence",
+      "owner": "aigp-agentic-harness",
+      "phase": "contracts",
+      "runner_kind": "adapter",
+      "runner_ref": "blueprints.execution.inference.certification.adapters:contracts"
+    },
+    {
+      "probe_id": "inference.architecture",
+      "title": "Inference exact-target architecture",
+      "owner": "aigp-agentic-harness",
+      "phase": "architecture",
+      "dependencies": [
+        "inference.contracts"
+      ],
+      "runner_kind": "adapter",
+      "runner_ref": "blueprints.execution.inference.certification.adapters:architecture"
+    },
+    {
+      "probe_id": "inference.local",
+      "title": "Inference local provider normalization",
+      "owner": "aigp-agentic-harness",
+      "phase": "local",
+      "dependencies": [
+        "inference.architecture"
+      ],
+      "runner_kind": "adapter",
+      "runner_ref": "blueprints.execution.inference.certification.adapters:local"
+    }
+  ],
+  "integration_edges": [
+    {
+      "edge_id": "inference.contracts.invocation",
+      "provider": "contracts",
+      "consumer": "inference",
+      "contract": "agentic.contracts.inference@v1",
+      "probe_id": "inference.contracts"
+    },
+    {
+      "edge_id": "inference.aws.client",
+      "provider": "aws",
+      "consumer": "inference",
+      "contract": "agentic.aws.client-factory@v1",
+      "probe_id": "inference.architecture"
+    },
+    {
+      "edge_id": "inference.guardrails.llm",
+      "provider": "guardrails",
+      "consumer": "inference",
+      "contract": "agentic.guardrails.llm@v1",
+      "probe_id": "inference.local"
+    },
+    {
+      "edge_id": "inference.observability.instrumentation",
+      "provider": "observability",
+      "consumer": "inference",
+      "contract": "agentic.observability.instrumentation@v1",
+      "probe_id": "inference.contracts"
+    }
+  ],
+  "provider_live_requirements": [
+    {
+      "requirement_id": "provider-live.inference",
+      "evidence_contract": "agentic.testing.provider-live-evidence@v1",
+      "description": "The adopting workload must prove inference behavior against its selected live provider through content-bound certification evidence.",
+      "required": true
+    }
+  ]
+}

@@ -1,0 +1,11 @@
+# AWS::Cognito::UserPoolClient: deploy-time permissions (registry handlers + overlay), IAM module (README.md).
+type: AWS::Cognito::UserPoolClient
+doc: https://docs.aws.amazon.com/AWSCloudFormation/latest/TemplateReference/aws-resource-cognito-userpoolclient.html
+registry: {schema_sha256: a589918d2bf981f34f322cdb13b13c25866d9f1d754547d65ec93e1d8a6b8837, time_created: '2023-07-31T15:49:39.474000+00:00',
+  fetched: '2026-11-11'}
+deploy:
+  create: ['cognito-idp:CreateUserPoolClient', 'iam:CreateServiceLinkedRole', 'iam:PassRole', 'iam:PutRolePolicy']
+  read: ['cognito-idp:DescribeUserPoolClient', 'cognito-idp:ListUserPoolClientSecrets']
+  update: ['cognito-idp:UpdateUserPoolClient', 'iam:PassRole', 'iam:PutRolePolicy']
+  delete: ['cognito-idp:DeleteUserPoolClient', 'iam:DeleteRolePolicy', 'iam:PutRolePolicy']
+  list: ['cognito-idp:ListUserPoolClients']

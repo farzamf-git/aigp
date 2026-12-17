@@ -1,0 +1,48 @@
+# One isolated binding per application: retained keys and credentials, hardening-driven tables,
+# and a machine-only workload client inside the existing shared pool.
+let tables = Resources.*[ Type == 'AWS::DynamoDB::Table' ]
+let secrets = Resources.*[ Type == 'AWS::SecretsManager::Secret' ]
+let clients = Resources.*[ Type == 'AWS::Cognito::UserPoolClient' ]
+
+rule inherits_shared_identity {
+    Resources.*[ Type == 'AWS::Cognito::UserPool' ] empty
+    Resources.*[ Type == 'AWS::BedrockAgentCore::Gateway' ] empty
+    Parameters.UserPoolId exists
+}
+
+rule hardening_driven_encrypted_tables when %tables !empty {
+    %tables.Properties.SSESpecification.SSEEnabled == true
+    %tables.Properties.SSESpecification.SSEType == 'KMS'
+    %tables.Properties.SSESpecification.KMSMasterKeyId.Ref == 'PlatformEncryptionKeyArn'
+    %tables.Properties.PointInTimeRecoverySpecification.PointInTimeRecoveryEnabled.Ref == 'PointInTimeRecovery'
+    %tables.Properties.DeletionProtectionEnabled.Ref == 'TableDeletionProtection'
+    %tables.DeletionPolicy.Ref == 'NamedDataDeletionPolicy'
+    %tables.UpdateReplacePolicy.Ref == 'DataDeletionPolicy'
+    Parameters.DataDeletionPolicy.Default == 'Retain'
+    Parameters.NamedDataDeletionPolicy.Default == 'RetainExceptOnCreate'
+    Parameters.PointInTimeRecovery.Default == 'true'
+    Parameters.TableDeletionProtection.Default == 'true'
+}
+
+rule retained_encrypted_credentials when %secrets !empty {
+    %secrets.Properties.KmsKeyId.Ref == 'PlatformEncryptionKeyArn'
+    %secrets.UpdateReplacePolicy == 'Retain'
+}
+
+rule retained_signing_key {
+    Resources.SourceSigningKey.Properties.KeyUsage == 'SIGN_VERIFY'
+    Resources.SourceSigningKey.DeletionPolicy == 'Retain'
+    Resources.SourceSigningKey.UpdateReplacePolicy == 'Retain'
+}
+
+rule machine_only_workload_client when %clients !empty {
+    %clients.Properties.GenerateSecret == true
+    %clients.Properties.AllowedOAuthFlows == ['client_credentials']
+    %clients.Properties.ExplicitAuthFlows == ['ALLOW_REFRESH_TOKEN_AUTH']
+    %clients.Properties.AccessTokenValidity == 5
+    %clients.Properties.TokenValidityUnits.AccessToken == 'minutes'
+    %clients.Properties.CallbackURLs !exists
+    %clients.Properties.LogoutURLs !exists
+    %clients.DeletionPolicy == 'Retain'
+    %clients.UpdateReplacePolicy == 'Retain'
+}

@@ -1,0 +1,274 @@
+AWSTemplateFormatVersion: "2010-09-09"
+Description: >-
+  Application-neutral Amazon Bedrock Managed Knowledge Base foundation with a
+  governed S3 connector, customer-managed encryption, and least-privilege role.
+
+Parameters:
+  ApplicationId:
+    Type: String
+    AllowedPattern: "^[a-z][a-z0-9-]{1,30}$"
+    Description: Portable identifier supplied by the consuming application.
+  Environment:
+    Type: String
+    AllowedPattern: "^[a-z][a-z0-9-]{1,30}$"
+    Description: Deployment environment identifier.
+  SourcePrefix:
+    Type: String
+    Default: published/
+    AllowedPattern: "^(?!/)(?!.*//)[A-Za-z0-9!_.*'()/-]{1,299}/$"
+    Description: Approved publication prefix made visible to ingestion.
+  MetadataPrefix:
+    Type: String
+    Default: metadata/
+    AllowedPattern: "^(?!/)(?!.*//)[A-Za-z0-9!_.*'()/-]{1,299}/$"
+    Description: Prefix containing governed metadata sidecars.
+  MaximumFileSizeInMegaBytes:
+    Type: Number
+    Default: 50
+    MinValue: 1
+    MaxValue: 500
+    Description: Per-object ingestion bound.
+  DeletionProtectionThreshold:
+    Type: Number
+    Default: 15
+    MinValue: 0
+    MaxValue: 100
+    Description: Maximum percentage of indexed documents a sync may delete.
+  AclEnabled:
+    Type: String
+    Default: "false"
+    AllowedValues: ["true", "false"]
+    Description: Enable connector document ACL enforcement.
+  GlobalAclS3Uri:
+    Type: String
+    Default: ""
+    AllowedPattern: "^$|^s3://[a-z0-9][a-z0-9.-]{1,61}[a-z0-9]/.+$"
+    Description: Required global ACL file URI when ACL enforcement is enabled.
+
+Conditions:
+  UseDocumentAcls: !Equals [!Ref AclEnabled, "true"]
+
+Resources:
+  SourceEncryptionKey:
+    Type: AWS::KMS::Key
+    DeletionPolicy: Retain
+    UpdateReplacePolicy: Retain
+    Properties:
+      Description: !Sub "${ApplicationId} ${Environment} RAG source encryption"
+      EnableKeyRotation: true
+      KeyPolicy:
+        Version: "2012-10-17"
+        Statement:
+          - Sid: EnableAccountAdministration
+            Effect: Allow
+            Principal:
+              AWS: !Sub "arn:${AWS::Partition}:iam::${AWS::AccountId}:root"
+            Action: "kms:*"
+            Resource: "*"
+      Tags:
+        - Key: aigp:application-id
+          Value: !Ref ApplicationId
+        - Key: aigp:environment
+          Value: !Ref Environment
+        - Key: aigp:capability
+          Value: rag
+
+  RagEncryptionKey:
+    Type: AWS::KMS::Key
+    DeletionPolicy: Retain
+    UpdateReplacePolicy: Retain
+    Properties:
+      Description: !Sub "${ApplicationId} ${Environment} managed RAG encryption"
+      EnableKeyRotation: true
+      KeyPolicy:
+        Version: "2012-10-17"
+        Statement:
+          - Sid: EnableAccountAdministration
+            Effect: Allow
+            Principal:
+              AWS: !Sub "arn:${AWS::Partition}:iam::${AWS::AccountId}:root"
+            Action: "kms:*"
+            Resource: "*"
+      Tags:
+        - Key: aigp:application-id
+          Value: !Ref ApplicationId
+        - Key: aigp:environment
+          Value: !Ref Environment
+        - Key: aigp:capability
+          Value: rag
+
+  SourceBucket:
+    Type: AWS::S3::Bucket
+    DeletionPolicy: Retain
+    UpdateReplacePolicy: Retain
+    Properties:
+      BucketEncryption:
+        ServerSideEncryptionConfiguration:
+          - BucketKeyEnabled: true
+            ServerSideEncryptionByDefault:
+              SSEAlgorithm: aws:kms
+              KMSMasterKeyID: !GetAtt SourceEncryptionKey.Arn
+      OwnershipControls:
+        Rules:
+          - ObjectOwnership: BucketOwnerEnforced
+      PublicAccessBlockConfiguration:
+        BlockPublicAcls: true
+        BlockPublicPolicy: true
+        IgnorePublicAcls: true
+        RestrictPublicBuckets: true
+      VersioningConfiguration:
+        Status: Enabled
+      Tags:
+        - Key: aigp:application-id
+          Value: !Ref ApplicationId
+        - Key: aigp:environment
+          Value: !Ref Environment
+        - Key: aigp:capability
+          Value: rag
+
+  SourceBucketPolicy:
+    Type: AWS::S3::BucketPolicy
+    Properties:
+      Bucket: !Ref SourceBucket
+      PolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Sid: DenyInsecureTransport
+            Effect: Deny
+            Principal: "*"
+            Action: "s3:*"
+            Resource:
+              - !GetAtt SourceBucket.Arn
+              - !Sub "${SourceBucket.Arn}/*"
+            Condition:
+              Bool:
+                aws:SecureTransport: "false"
+
+  KnowledgeBaseServiceRole:
+    Type: AWS::IAM::Role
+    Properties:
+      Description: Reads only approved managed RAG source and metadata prefixes.
+      AssumeRolePolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Effect: Allow
+            Principal:
+              Service: !Sub bedrock.${AWS::URLSuffix}
+            Action: sts:AssumeRole
+            Condition:
+              StringEquals:
+                aws:SourceAccount: !Ref AWS::AccountId
+              ArnLike:
+                aws:SourceArn: !Sub >-
+                  arn:${AWS::Partition}:bedrock:${AWS::Region}:${AWS::AccountId}:knowledge-base/*
+      Policies:
+        - PolicyName: ManagedRagSourceRead
+          PolicyDocument:
+            Version: "2012-10-17"
+            Statement:
+              - Sid: ListApprovedPrefixes
+                Effect: Allow
+                Action: s3:ListBucket
+                Resource: !GetAtt SourceBucket.Arn
+                Condition:
+                  StringLike:
+                    s3:prefix:
+                      - !Sub "${SourcePrefix}*"
+                      - !Sub "${MetadataPrefix}*"
+              - Sid: ReadApprovedObjects
+                Effect: Allow
+                Action:
+                  - s3:GetObject
+                  - s3:GetObjectVersion
+                Resource:
+                  - !Sub "${SourceBucket.Arn}/${SourcePrefix}*"
+                  - !Sub "${SourceBucket.Arn}/${MetadataPrefix}*"
+              - Sid: DecryptSourceObjects
+                Effect: Allow
+                Action:
+                  - kms:Decrypt
+                  - kms:DescribeKey
+                Resource: !GetAtt SourceEncryptionKey.Arn
+                Condition:
+                  StringEquals:
+                    kms:ViaService: !Sub "s3.${AWS::Region}.${AWS::URLSuffix}"
+              - Sid: EncryptManagedKnowledgeBaseData
+                Effect: Allow
+                Action:
+                  - kms:Decrypt
+                  - kms:DescribeKey
+                  - kms:GenerateDataKey
+                Resource: !GetAtt RagEncryptionKey.Arn
+
+  KnowledgeBase:
+    Type: AWS::Bedrock::KnowledgeBase
+    Properties:
+      Description: !Sub "${ApplicationId} ${Environment} governed managed knowledge base"
+      Name: !Sub "${ApplicationId}-${Environment}-knowledge"
+      RoleArn: !GetAtt KnowledgeBaseServiceRole.Arn
+      KnowledgeBaseConfiguration:
+        Type: MANAGED
+        ManagedKnowledgeBaseConfiguration:
+          EmbeddingModelType: MANAGED
+          ServerSideEncryptionConfiguration:
+            KmsKeyArn: !GetAtt RagEncryptionKey.Arn
+      Tags:
+        aigp:application-id: !Ref ApplicationId
+        aigp:environment: !Ref Environment
+        aigp:capability: rag
+
+  SourceDataSource:
+    Type: AWS::Bedrock::DataSource
+    Properties:
+      DataDeletionPolicy: RETAIN
+      Description: !Sub "${ApplicationId} ${Environment} governed S3 connector"
+      KnowledgeBaseId: !Ref KnowledgeBase
+      Name: !Sub "${ApplicationId}-${Environment}-source"
+      DataSourceConfiguration:
+        Type: MANAGED_KNOWLEDGE_BASE_CONNECTOR
+        ManagedKnowledgeBaseConnectorConfiguration:
+          DeletionProtectionConfiguration:
+            DeletionProtectionStatus: ENABLED
+            DeletionProtectionThreshold: !Ref DeletionProtectionThreshold
+          ConnectorParameters:
+            type: S3
+            version: "1"
+            connectionConfiguration:
+              bucketName: !Ref SourceBucket
+              bucketOwnerAccountId: !Ref AWS::AccountId
+            filterConfiguration:
+              inclusionPrefixes:
+                - !Ref SourcePrefix
+              maxFileSizeInMegaBytes: !Sub "${MaximumFileSizeInMegaBytes}"
+            metadataFilesPrefix: !Ref MetadataPrefix
+            aclEnabled: !If [UseDocumentAcls, true, false]
+            aclConfiguration: !If
+              - UseDocumentAcls
+              - globalAccessControlListS3Uri: !Ref GlobalAclS3Uri
+              - !Ref AWS::NoValue
+
+Outputs:
+  KnowledgeBaseId:
+    Description: Managed Knowledge Base identifier.
+    Value: !Ref KnowledgeBase
+  KnowledgeBaseArn:
+    Description: Managed Knowledge Base ARN.
+    Value: !GetAtt KnowledgeBase.KnowledgeBaseArn
+  DataSourceId:
+    Description: Managed connector data source identifier.
+    Value: !GetAtt SourceDataSource.DataSourceId
+  SourceBucketName:
+    Description: Governed source bucket name.
+    Value: !Ref SourceBucket
+  SourceBucketArn:
+    Description: Governed source bucket ARN.
+    Value: !GetAtt SourceBucket.Arn
+  EncryptionKeyArn:
+    Description: Customer-managed Knowledge Base KMS key ARN.
+    Value: !GetAtt RagEncryptionKey.Arn
+  SourceEncryptionKeyArn:
+    Description: Customer-managed source-bucket KMS key ARN.
+    Value: !GetAtt SourceEncryptionKey.Arn
+  KnowledgeBaseServiceRoleArn:
+    Description: Bedrock Knowledge Base service-role ARN.
+    Value: !GetAtt KnowledgeBaseServiceRole.Arn

@@ -1,0 +1,238 @@
+<mxfile host="Electron" agent="AIGP architecture source map" version="24.7.17" modified="2026-10-26T03:19:44.118594+00:00">
+  <diagram id="aigp-architecture" name="AIGP architecture">
+    <mxGraphModel dx="1800" dy="1620" grid="1" gridSize="10" guides="1" tooltips="1" connect="1" arrows="1" fold="1" page="1" pageScale="1" pageWidth="1800" pageHeight="1620" background="#FFFFFF" math="0" shadow="0">
+      <root>
+        <mxCell id="0" />
+        <mxCell id="1" parent="0" />
+        <mxCell id="title" value="&lt;b&gt;AIGP Foundations&lt;/b&gt;&lt;br&gt;Composable SDK capabilities and governed Console workflows" style="rounded=1;whiteSpace=wrap;html=1;fontFamily=Arial;fontSize=29;fontColor=#161D26;fillColor=#FFFFFF;strokeColor=#9BA7B6;align=center;verticalAlign=middle;spacing=12;shape=label;strokeColor=none;fillColor=none;" vertex="1" parent="1">
+          <mxGeometry as="geometry" x="50" y="20" width="1700" height="75" />
+        </mxCell>
+        <mxCell id="scope" value="Implementation and responsibility map · provider-neutral ports · configured metadata is not observed running state" style="rounded=1;whiteSpace=wrap;html=1;fontFamily=Arial;fontSize=17;fontColor=#161D26;fillColor=#FFFFFF;strokeColor=#9BA7B6;align=center;verticalAlign=middle;spacing=12;shape=label;strokeColor=none;fillColor=none;" vertex="1" parent="1">
+          <mxGeometry as="geometry" x="70" y="92" width="1660" height="35" />
+        </mxCell>
+        <mxCell id="application" value="&lt;b&gt;Consumer application&lt;/b&gt;&lt;br&gt;Business models · source/exporter · runtime&lt;br&gt;Owns concrete adapters and provider bindings" style="rounded=1;whiteSpace=wrap;html=1;fontFamily=Arial;fontSize=19;fontColor=#161D26;fillColor=#EAF2FC;strokeColor=#165DA4;align=center;verticalAlign=middle;spacing=12;" vertex="1" parent="1">
+          <mxGeometry as="geometry" x="60" y="150" width="445" height="110" />
+        </mxCell>
+        <mxCell id="core" value="&lt;b&gt;Core composition — platform&lt;/b&gt;&lt;br&gt;Catalog · dependency-closed profiles · adoption stages&lt;br&gt;Typed integrations · execution scope · startup checks" style="rounded=1;whiteSpace=wrap;html=1;fontFamily=Arial;fontSize=19;fontColor=#161D26;fillColor=#F1EBFB;strokeColor=#6741AE;align=center;verticalAlign=middle;spacing=12;" vertex="1" parent="1">
+          <mxGeometry as="geometry" x="565" y="150" width="640" height="110" />
+        </mxCell>
+        <mxCell id="testing" value="&lt;b&gt;Testing — platform&lt;/b&gt;&lt;br&gt;Certification · evidence · explicit live probes&lt;br&gt;Controlled results remain distinct from native results" style="rounded=1;whiteSpace=wrap;html=1;fontFamily=Arial;fontSize=18;fontColor=#161D26;fillColor=#E9F5F5;strokeColor=#006B70;align=center;verticalAlign=middle;spacing=12;" vertex="1" parent="1">
+          <mxGeometry as="geometry" x="1265" y="150" width="475" height="110" />
+        </mxCell>
+        <mxCell id="compose" style="edgeStyle=orthogonalEdgeStyle;rounded=0;orthogonalLoop=1;jettySize=auto;html=1;endArrow=block;endFill=1;strokeWidth=2;strokeColor=#586878;" edge="1" parent="1" source="application" target="core">
+          <mxGeometry as="geometry" relative="1" />
+        </mxCell>
+        <mxCell id="testing-evidence" style="edgeStyle=orthogonalEdgeStyle;rounded=0;orthogonalLoop=1;jettySize=auto;html=1;endArrow=block;endFill=1;strokeWidth=2;strokeColor=#586878;dashed=1;" edge="1" parent="1" source="testing" target="core">
+          <mxGeometry as="geometry" relative="1" />
+        </mxCell>
+        <mxCell id="shared-panel" value="" style="rounded=1;whiteSpace=wrap;html=1;fontFamily=Arial;fontSize=18;fontColor=#161D26;fillColor=#EAF2FC;strokeColor=#165DA4;align=center;verticalAlign=middle;spacing=12;" vertex="1" parent="1">
+          <mxGeometry as="geometry" x="60" y="300" width="1680" height="130" />
+        </mxCell>
+        <mxCell id="shared-title" value="&lt;b&gt;SHARED — six mandatory foundations, plus optional AWS foundation&lt;/b&gt;" style="rounded=1;whiteSpace=wrap;html=1;fontFamily=Arial;fontSize=20;fontColor=#161D26;fillColor=#FFFFFF;strokeColor=#9BA7B6;align=center;verticalAlign=middle;spacing=12;shape=label;strokeColor=none;fillColor=none;" vertex="1" parent="1">
+          <mxGeometry as="geometry" x="75" y="307" width="1650" height="36" />
+        </mxCell>
+        <mxCell id="cap-contracts" value="Contracts" style="rounded=1;whiteSpace=wrap;html=1;fontFamily=Arial;fontSize=18;fontColor=#161D26;fillColor=#FFFFFF;strokeColor=#A6C3E5;align=center;verticalAlign=middle;spacing=12;" vertex="1" parent="1">
+          <mxGeometry as="geometry" x="80" y="355" width="220" height="55" />
+        </mxCell>
+        <mxCell id="cap-config" value="Configuration" style="rounded=1;whiteSpace=wrap;html=1;fontFamily=Arial;fontSize=18;fontColor=#161D26;fillColor=#FFFFFF;strokeColor=#A6C3E5;align=center;verticalAlign=middle;spacing=12;" vertex="1" parent="1">
+          <mxGeometry as="geometry" x="315" y="355" width="220" height="55" />
+        </mxCell>
+        <mxCell id="cap-context" value="Context compilation" style="rounded=1;whiteSpace=wrap;html=1;fontFamily=Arial;fontSize=18;fontColor=#161D26;fillColor=#FFFFFF;strokeColor=#A6C3E5;align=center;verticalAlign=middle;spacing=12;" vertex="1" parent="1">
+          <mxGeometry as="geometry" x="550" y="355" width="220" height="55" />
+        </mxCell>
+        <mxCell id="cap-identity" value="Identity" style="rounded=1;whiteSpace=wrap;html=1;fontFamily=Arial;fontSize=18;fontColor=#161D26;fillColor=#FFFFFF;strokeColor=#A6C3E5;align=center;verticalAlign=middle;spacing=12;" vertex="1" parent="1">
+          <mxGeometry as="geometry" x="785" y="355" width="220" height="55" />
+        </mxCell>
+        <mxCell id="cap-observability" value="Observability" style="rounded=1;whiteSpace=wrap;html=1;fontFamily=Arial;fontSize=18;fontColor=#161D26;fillColor=#FFFFFF;strokeColor=#A6C3E5;align=center;verticalAlign=middle;spacing=12;" vertex="1" parent="1">
+          <mxGeometry as="geometry" x="1020" y="355" width="220" height="55" />
+        </mxCell>
+        <mxCell id="cap-prompts" value="Prompts" style="rounded=1;whiteSpace=wrap;html=1;fontFamily=Arial;fontSize=18;fontColor=#161D26;fillColor=#FFFFFF;strokeColor=#A6C3E5;align=center;verticalAlign=middle;spacing=12;" vertex="1" parent="1">
+          <mxGeometry as="geometry" x="1255" y="355" width="220" height="55" />
+        </mxCell>
+        <mxCell id="cap-aws" value="AWS (optional)" style="rounded=1;whiteSpace=wrap;html=1;fontFamily=Arial;fontSize=18;fontColor=#161D26;fillColor=#FFFFFF;strokeColor=#A6C3E5;align=center;verticalAlign=middle;spacing=12;" vertex="1" parent="1">
+          <mxGeometry as="geometry" x="1490" y="355" width="220" height="55" />
+        </mxCell>
+        <mxCell id="foundations" style="edgeStyle=orthogonalEdgeStyle;rounded=0;orthogonalLoop=1;jettySize=auto;html=1;endArrow=block;endFill=1;strokeWidth=2;strokeColor=#586878;" edge="1" parent="1" source="core" target="shared-panel">
+          <mxGeometry as="geometry" relative="1" />
+        </mxCell>
+        <mxCell id="governance-panel" value="" style="rounded=1;whiteSpace=wrap;html=1;fontFamily=Arial;fontSize=18;fontColor=#161D26;fillColor=#F1EBFB;strokeColor=#6741AE;align=center;verticalAlign=middle;spacing=12;" vertex="1" parent="1">
+          <mxGeometry as="geometry" x="60" y="465" width="390" height="295" />
+        </mxCell>
+        <mxCell id="governance-title" value="&lt;b&gt;GOVERNANCE&lt;/b&gt;" style="rounded=1;whiteSpace=wrap;html=1;fontFamily=Arial;fontSize=21;fontColor=#161D26;fillColor=#FFFFFF;strokeColor=#9BA7B6;align=center;verticalAlign=middle;spacing=12;shape=label;strokeColor=none;fillColor=none;" vertex="1" parent="1">
+          <mxGeometry as="geometry" x="70" y="478" width="370" height="40" />
+        </mxCell>
+        <mxCell id="cap-policies" value="Policies" style="rounded=1;whiteSpace=wrap;html=1;fontFamily=Arial;fontSize=15;fontColor=#161D26;fillColor=#FFFFFF;strokeColor=#6741AE;align=center;verticalAlign=middle;spacing=12;" vertex="1" parent="1">
+          <mxGeometry as="geometry" x="80" y="535" width="170" height="35" />
+        </mxCell>
+        <mxCell id="cap-guardrails" value="Guardrails" style="rounded=1;whiteSpace=wrap;html=1;fontFamily=Arial;fontSize=15;fontColor=#161D26;fillColor=#FFFFFF;strokeColor=#6741AE;align=center;verticalAlign=middle;spacing=12;" vertex="1" parent="1">
+          <mxGeometry as="geometry" x="260" y="535" width="170" height="35" />
+        </mxCell>
+        <mxCell id="cap-hitl" value="Human review / HITL" style="rounded=1;whiteSpace=wrap;html=1;fontFamily=Arial;fontSize=15;fontColor=#161D26;fillColor=#FFFFFF;strokeColor=#6741AE;align=center;verticalAlign=middle;spacing=12;" vertex="1" parent="1">
+          <mxGeometry as="geometry" x="80" y="577" width="170" height="35" />
+        </mxCell>
+        <mxCell id="cap-evaluation" value="Evaluation" style="rounded=1;whiteSpace=wrap;html=1;fontFamily=Arial;fontSize=15;fontColor=#161D26;fillColor=#FFFFFF;strokeColor=#6741AE;align=center;verticalAlign=middle;spacing=12;" vertex="1" parent="1">
+          <mxGeometry as="geometry" x="260" y="577" width="170" height="35" />
+        </mxCell>
+        <mxCell id="cap-health" value="Health" style="rounded=1;whiteSpace=wrap;html=1;fontFamily=Arial;fontSize=15;fontColor=#161D26;fillColor=#FFFFFF;strokeColor=#6741AE;align=center;verticalAlign=middle;spacing=12;" vertex="1" parent="1">
+          <mxGeometry as="geometry" x="80" y="619" width="170" height="35" />
+        </mxCell>
+        <mxCell id="cap-finops" value="FinOps" style="rounded=1;whiteSpace=wrap;html=1;fontFamily=Arial;fontSize=15;fontColor=#161D26;fillColor=#FFFFFF;strokeColor=#6741AE;align=center;verticalAlign=middle;spacing=12;" vertex="1" parent="1">
+          <mxGeometry as="geometry" x="260" y="619" width="170" height="35" />
+        </mxCell>
+        <mxCell id="governance-footer" value="Policy and safety boundaries;&lt;br&gt;health/cost evidence does not grant authority" style="rounded=1;whiteSpace=wrap;html=1;fontFamily=Arial;fontSize=14;fontColor=#161D26;fillColor=#FFFFFF;strokeColor=#9BA7B6;align=center;verticalAlign=middle;spacing=12;shape=label;strokeColor=none;fillColor=none;" vertex="1" parent="1">
+          <mxGeometry as="geometry" x="74" y="710" width="362" height="40" />
+        </mxCell>
+        <mxCell id="execution-panel" value="" style="rounded=1;whiteSpace=wrap;html=1;fontFamily=Arial;fontSize=18;fontColor=#161D26;fillColor=#FFF2E5;strokeColor=#9F4C08;align=center;verticalAlign=middle;spacing=12;" vertex="1" parent="1">
+          <mxGeometry as="geometry" x="490" y="465" width="390" height="295" />
+        </mxCell>
+        <mxCell id="execution-title" value="&lt;b&gt;EXECUTION&lt;/b&gt;" style="rounded=1;whiteSpace=wrap;html=1;fontFamily=Arial;fontSize=21;fontColor=#161D26;fillColor=#FFFFFF;strokeColor=#9BA7B6;align=center;verticalAlign=middle;spacing=12;shape=label;strokeColor=none;fillColor=none;" vertex="1" parent="1">
+          <mxGeometry as="geometry" x="500" y="478" width="370" height="40" />
+        </mxCell>
+        <mxCell id="cap-agentcore_runtime" value="AgentCore runtime" style="rounded=1;whiteSpace=wrap;html=1;fontFamily=Arial;fontSize=15;fontColor=#161D26;fillColor=#FFFFFF;strokeColor=#9F4C08;align=center;verticalAlign=middle;spacing=12;" vertex="1" parent="1">
+          <mxGeometry as="geometry" x="510" y="535" width="170" height="35" />
+        </mxCell>
+        <mxCell id="cap-inference" value="Inference" style="rounded=1;whiteSpace=wrap;html=1;fontFamily=Arial;fontSize=15;fontColor=#161D26;fillColor=#FFFFFF;strokeColor=#9F4C08;align=center;verticalAlign=middle;spacing=12;" vertex="1" parent="1">
+          <mxGeometry as="geometry" x="690" y="535" width="170" height="35" />
+        </mxCell>
+        <mxCell id="cap-orchestration" value="Orchestration" style="rounded=1;whiteSpace=wrap;html=1;fontFamily=Arial;fontSize=15;fontColor=#161D26;fillColor=#FFFFFF;strokeColor=#9F4C08;align=center;verticalAlign=middle;spacing=12;" vertex="1" parent="1">
+          <mxGeometry as="geometry" x="510" y="577" width="170" height="35" />
+        </mxCell>
+        <mxCell id="cap-durable" value="Durable execution" style="rounded=1;whiteSpace=wrap;html=1;fontFamily=Arial;fontSize=15;fontColor=#161D26;fillColor=#FFFFFF;strokeColor=#9F4C08;align=center;verticalAlign=middle;spacing=12;" vertex="1" parent="1">
+          <mxGeometry as="geometry" x="690" y="577" width="170" height="35" />
+        </mxCell>
+        <mxCell id="cap-memory" value="Memory" style="rounded=1;whiteSpace=wrap;html=1;fontFamily=Arial;fontSize=15;fontColor=#161D26;fillColor=#FFFFFF;strokeColor=#9F4C08;align=center;verticalAlign=middle;spacing=12;" vertex="1" parent="1">
+          <mxGeometry as="geometry" x="510" y="619" width="170" height="35" />
+        </mxCell>
+        <mxCell id="cap-cache" value="Cache" style="rounded=1;whiteSpace=wrap;html=1;fontFamily=Arial;fontSize=15;fontColor=#161D26;fillColor=#FFFFFF;strokeColor=#9F4C08;align=center;verticalAlign=middle;spacing=12;" vertex="1" parent="1">
+          <mxGeometry as="geometry" x="690" y="619" width="170" height="35" />
+        </mxCell>
+        <mxCell id="cap-rag" value="RAG" style="rounded=1;whiteSpace=wrap;html=1;fontFamily=Arial;fontSize=15;fontColor=#161D26;fillColor=#FFFFFF;strokeColor=#9F4C08;align=center;verticalAlign=middle;spacing=12;" vertex="1" parent="1">
+          <mxGeometry as="geometry" x="510" y="661" width="170" height="35" />
+        </mxCell>
+        <mxCell id="execution-footer" value="Host and endpoint selected explicitly;&lt;br&gt;optional durable backend is separately operated" style="rounded=1;whiteSpace=wrap;html=1;fontFamily=Arial;fontSize=14;fontColor=#161D26;fillColor=#FFFFFF;strokeColor=#9BA7B6;align=center;verticalAlign=middle;spacing=12;shape=label;strokeColor=none;fillColor=none;" vertex="1" parent="1">
+          <mxGeometry as="geometry" x="504" y="710" width="362" height="40" />
+        </mxCell>
+        <mxCell id="control-panel" value="" style="rounded=1;whiteSpace=wrap;html=1;fontFamily=Arial;fontSize=18;fontColor=#161D26;fillColor=#EAF2FC;strokeColor=#165DA4;align=center;verticalAlign=middle;spacing=12;" vertex="1" parent="1">
+          <mxGeometry as="geometry" x="920" y="465" width="390" height="295" />
+        </mxCell>
+        <mxCell id="control-title" value="&lt;b&gt;CONTROL PLANE&lt;/b&gt;" style="rounded=1;whiteSpace=wrap;html=1;fontFamily=Arial;fontSize=21;fontColor=#161D26;fillColor=#FFFFFF;strokeColor=#9BA7B6;align=center;verticalAlign=middle;spacing=12;shape=label;strokeColor=none;fillColor=none;" vertex="1" parent="1">
+          <mxGeometry as="geometry" x="930" y="478" width="370" height="40" />
+        </mxCell>
+        <mxCell id="cap-gateway" value="Gateway" style="rounded=1;whiteSpace=wrap;html=1;fontFamily=Arial;fontSize=15;fontColor=#161D26;fillColor=#FFFFFF;strokeColor=#165DA4;align=center;verticalAlign=middle;spacing=12;" vertex="1" parent="1">
+          <mxGeometry as="geometry" x="940" y="535" width="170" height="35" />
+        </mxCell>
+        <mxCell id="cap-registry" value="Registry" style="rounded=1;whiteSpace=wrap;html=1;fontFamily=Arial;fontSize=15;fontColor=#161D26;fillColor=#FFFFFF;strokeColor=#165DA4;align=center;verticalAlign=middle;spacing=12;" vertex="1" parent="1">
+          <mxGeometry as="geometry" x="1120" y="535" width="170" height="35" />
+        </mxCell>
+        <mxCell id="cap-routing" value="Routing" style="rounded=1;whiteSpace=wrap;html=1;fontFamily=Arial;fontSize=15;fontColor=#161D26;fillColor=#FFFFFF;strokeColor=#165DA4;align=center;verticalAlign=middle;spacing=12;" vertex="1" parent="1">
+          <mxGeometry as="geometry" x="940" y="577" width="170" height="35" />
+        </mxCell>
+        <mxCell id="control-footer" value="Registry supplies candidates; Routing selects.&lt;br&gt;Gateway authenticates and mediates invocation" style="rounded=1;whiteSpace=wrap;html=1;fontFamily=Arial;fontSize=14;fontColor=#161D26;fillColor=#FFFFFF;strokeColor=#9BA7B6;align=center;verticalAlign=middle;spacing=12;shape=label;strokeColor=none;fillColor=none;" vertex="1" parent="1">
+          <mxGeometry as="geometry" x="934" y="710" width="362" height="40" />
+        </mxCell>
+        <mxCell id="delivery-panel" value="" style="rounded=1;whiteSpace=wrap;html=1;fontFamily=Arial;fontSize=18;fontColor=#161D26;fillColor=#E9F5F5;strokeColor=#006B70;align=center;verticalAlign=middle;spacing=12;" vertex="1" parent="1">
+          <mxGeometry as="geometry" x="1350" y="465" width="390" height="295" />
+        </mxCell>
+        <mxCell id="delivery-title" value="&lt;b&gt;DELIVERY&lt;/b&gt;" style="rounded=1;whiteSpace=wrap;html=1;fontFamily=Arial;fontSize=21;fontColor=#161D26;fillColor=#FFFFFF;strokeColor=#9BA7B6;align=center;verticalAlign=middle;spacing=12;shape=label;strokeColor=none;fillColor=none;" vertex="1" parent="1">
+          <mxGeometry as="geometry" x="1360" y="478" width="370" height="40" />
+        </mxCell>
+        <mxCell id="cap-deployment" value="Deployment" style="rounded=1;whiteSpace=wrap;html=1;fontFamily=Arial;fontSize=15;fontColor=#161D26;fillColor=#FFFFFF;strokeColor=#006B70;align=center;verticalAlign=middle;spacing=12;" vertex="1" parent="1">
+          <mxGeometry as="geometry" x="1370" y="535" width="170" height="35" />
+        </mxCell>
+        <mxCell id="cap-iam" value="IAM" style="rounded=1;whiteSpace=wrap;html=1;fontFamily=Arial;fontSize=15;fontColor=#161D26;fillColor=#FFFFFF;strokeColor=#006B70;align=center;verticalAlign=middle;spacing=12;" vertex="1" parent="1">
+          <mxGeometry as="geometry" x="1550" y="535" width="170" height="35" />
+        </mxCell>
+        <mxCell id="cap-ci" value="CI" style="rounded=1;whiteSpace=wrap;html=1;fontFamily=Arial;fontSize=15;fontColor=#161D26;fillColor=#FFFFFF;strokeColor=#006B70;align=center;verticalAlign=middle;spacing=12;" vertex="1" parent="1">
+          <mxGeometry as="geometry" x="1370" y="577" width="170" height="35" />
+        </mxCell>
+        <mxCell id="cap-cd" value="CD" style="rounded=1;whiteSpace=wrap;html=1;fontFamily=Arial;fontSize=15;fontColor=#161D26;fillColor=#FFFFFF;strokeColor=#006B70;align=center;verticalAlign=middle;spacing=12;" vertex="1" parent="1">
+          <mxGeometry as="geometry" x="1550" y="577" width="170" height="35" />
+        </mxCell>
+        <mxCell id="delivery-footer" value="Exact source → tests → signed candidate;&lt;br&gt;reviewed deployment and independent acceptance" style="rounded=1;whiteSpace=wrap;html=1;fontFamily=Arial;fontSize=14;fontColor=#161D26;fillColor=#FFFFFF;strokeColor=#9BA7B6;align=center;verticalAlign=middle;spacing=12;shape=label;strokeColor=none;fillColor=none;" vertex="1" parent="1">
+          <mxGeometry as="geometry" x="1364" y="710" width="362" height="40" />
+        </mxCell>
+        <mxCell id="runtime-title" value="&lt;b&gt;Application runtime path — only when the selected adapters are wired&lt;/b&gt;" style="rounded=1;whiteSpace=wrap;html=1;fontFamily=Arial;fontSize=21;fontColor=#161D26;fillColor=#FFFFFF;strokeColor=#9BA7B6;align=center;verticalAlign=middle;spacing=12;shape=label;strokeColor=none;fillColor=none;" vertex="1" parent="1">
+          <mxGeometry as="geometry" x="60" y="786" width="1680" height="40" />
+        </mxCell>
+        <mxCell id="ingress" value="API · MCP · A2A&lt;br&gt;Application input" style="rounded=1;whiteSpace=wrap;html=1;fontFamily=Arial;fontSize=18;fontColor=#161D26;fillColor=#F1F3F3;strokeColor=#9BA7B6;align=center;verticalAlign=middle;spacing=12;" vertex="1" parent="1">
+          <mxGeometry as="geometry" x="60" y="850" width="210" height="100" />
+        </mxCell>
+        <mxCell id="authorization" value="Gateway + Identity + Policies&lt;br&gt;Authenticate · authorize&lt;br&gt;Validate contracts" style="rounded=1;whiteSpace=wrap;html=1;fontFamily=Arial;fontSize=18;fontColor=#161D26;fillColor=#F1EBFB;strokeColor=#6741AE;align=center;verticalAlign=middle;spacing=12;" vertex="1" parent="1">
+          <mxGeometry as="geometry" x="320" y="850" width="300" height="100" />
+        </mxCell>
+        <mxCell id="selection" value="Authorized cache + Routing&lt;br&gt;Registry supplies candidates&lt;br&gt;Exact target selection" style="rounded=1;whiteSpace=wrap;html=1;fontFamily=Arial;fontSize=18;fontColor=#161D26;fillColor=#EAF2FC;strokeColor=#165DA4;align=center;verticalAlign=middle;spacing=12;" vertex="1" parent="1">
+          <mxGeometry as="geometry" x="670" y="850" width="300" height="100" />
+        </mxCell>
+        <mxCell id="invocation" value="Execution + FinOps&lt;br&gt;Reserve before paid work&lt;br&gt;Selected provider port" style="rounded=1;whiteSpace=wrap;html=1;fontFamily=Arial;fontSize=18;fontColor=#161D26;fillColor=#FFF2E5;strokeColor=#9F4C08;align=center;verticalAlign=middle;spacing=12;" vertex="1" parent="1">
+          <mxGeometry as="geometry" x="1020" y="850" width="300" height="100" />
+        </mxCell>
+        <mxCell id="response" value="Contract-checked response&lt;br&gt;Preserve native MCP / JSON-RPC body&lt;br&gt;Settle actuals; retain uncertainty" style="rounded=1;whiteSpace=wrap;html=1;fontFamily=Arial;fontSize=17;fontColor=#161D26;fillColor=#E9F5F5;strokeColor=#006B70;align=center;verticalAlign=middle;spacing=12;" vertex="1" parent="1">
+          <mxGeometry as="geometry" x="1370" y="850" width="370" height="100" />
+        </mxCell>
+        <mxCell id="request-0" style="edgeStyle=orthogonalEdgeStyle;rounded=0;orthogonalLoop=1;jettySize=auto;html=1;endArrow=block;endFill=1;strokeWidth=2;strokeColor=#586878;" edge="1" parent="1" source="ingress" target="authorization">
+          <mxGeometry as="geometry" relative="1" />
+        </mxCell>
+        <mxCell id="request-1" style="edgeStyle=orthogonalEdgeStyle;rounded=0;orthogonalLoop=1;jettySize=auto;html=1;endArrow=block;endFill=1;strokeWidth=2;strokeColor=#586878;" edge="1" parent="1" source="authorization" target="selection">
+          <mxGeometry as="geometry" relative="1" />
+        </mxCell>
+        <mxCell id="request-2" style="edgeStyle=orthogonalEdgeStyle;rounded=0;orthogonalLoop=1;jettySize=auto;html=1;endArrow=block;endFill=1;strokeWidth=2;strokeColor=#586878;" edge="1" parent="1" source="selection" target="invocation">
+          <mxGeometry as="geometry" relative="1" />
+        </mxCell>
+        <mxCell id="request-3" style="edgeStyle=orthogonalEdgeStyle;rounded=0;orthogonalLoop=1;jettySize=auto;html=1;endArrow=block;endFill=1;strokeWidth=2;strokeColor=#586878;" edge="1" parent="1" source="invocation" target="response">
+          <mxGeometry as="geometry" relative="1" />
+        </mxCell>
+        <mxCell id="console-panel" value="" style="rounded=1;whiteSpace=wrap;html=1;fontFamily=Arial;fontSize=18;fontColor=#161D26;fillColor=#F5F6F7;strokeColor=#7D8998;align=center;verticalAlign=middle;spacing=12;" vertex="1" parent="1">
+          <mxGeometry as="geometry" x="60" y="1000" width="1680" height="275" />
+        </mxCell>
+        <mxCell id="console-title" value="&lt;b&gt;Console application — current server-owned role/scope grants and approved host integrations&lt;/b&gt;" style="rounded=1;whiteSpace=wrap;html=1;fontFamily=Arial;fontSize=21;fontColor=#161D26;fillColor=#FFFFFF;strokeColor=#9BA7B6;align=center;verticalAlign=middle;spacing=12;shape=label;strokeColor=none;fillColor=none;" vertex="1" parent="1">
+          <mxGeometry as="geometry" x="75" y="1008" width="1650" height="45" />
+        </mxCell>
+        <mxCell id="console-control" value="&lt;b&gt;CONTROL&lt;/b&gt;&lt;br&gt;Versioned profiles&lt;br&gt;Inherited owner constraints" style="rounded=1;whiteSpace=wrap;html=1;fontFamily=Arial;fontSize=17;fontColor=#161D26;fillColor=#F1EBFB;strokeColor=#6741AE;align=center;verticalAlign=middle;spacing=12;" vertex="1" parent="1">
+          <mxGeometry as="geometry" x="80" y="1080" width="260" height="115" />
+        </mxCell>
+        <mxCell id="console-onboarding" value="&lt;b&gt;MANIFEST ONBOARDING&lt;/b&gt;&lt;br&gt;Allocate · signed source inventory&lt;br&gt;Actual Settings / schema validation" style="rounded=1;whiteSpace=wrap;html=1;fontFamily=Arial;fontSize=17;fontColor=#161D26;fillColor=#EAF2FC;strokeColor=#165DA4;align=center;verticalAlign=middle;spacing=12;" vertex="1" parent="1">
+          <mxGeometry as="geometry" x="390" y="1080" width="325" height="115" />
+        </mxCell>
+        <mxCell id="console-build" value="&lt;b&gt;BUILD&lt;/b&gt;&lt;br&gt;Compile intent · required CI&lt;br&gt;Immutable signed candidate" style="rounded=1;whiteSpace=wrap;html=1;fontFamily=Arial;fontSize=17;fontColor=#161D26;fillColor=#E9F5F5;strokeColor=#006B70;align=center;verticalAlign=middle;spacing=12;" vertex="1" parent="1">
+          <mxGeometry as="geometry" x="765" y="1080" width="275" height="115" />
+        </mxCell>
+        <mxCell id="console-execute" value="&lt;b&gt;EXECUTE&lt;/b&gt;&lt;br&gt;Exact plan · approval · current grant&lt;br&gt;Atomic intent · provider read-back" style="rounded=1;whiteSpace=wrap;html=1;fontFamily=Arial;fontSize=17;fontColor=#161D26;fillColor=#FFF2E5;strokeColor=#9F4C08;align=center;verticalAlign=middle;spacing=12;" vertex="1" parent="1">
+          <mxGeometry as="geometry" x="1090" y="1080" width="330" height="115" />
+        </mxCell>
+        <mxCell id="console-operations" value="&lt;b&gt;OPERATIONS&lt;/b&gt;&lt;br&gt;Exact allocated resource&lt;br&gt;Scoped observations and lineage" style="rounded=1;whiteSpace=wrap;html=1;fontFamily=Arial;fontSize=17;fontColor=#161D26;fillColor=#EAF2FC;strokeColor=#165DA4;align=center;verticalAlign=middle;spacing=12;" vertex="1" parent="1">
+          <mxGeometry as="geometry" x="1470" y="1080" width="250" height="115" />
+        </mxCell>
+        <mxCell id="workflow-0" style="edgeStyle=orthogonalEdgeStyle;rounded=0;orthogonalLoop=1;jettySize=auto;html=1;endArrow=block;endFill=1;strokeWidth=2;strokeColor=#586878;" edge="1" parent="1" source="console-control" target="console-onboarding">
+          <mxGeometry as="geometry" relative="1" />
+        </mxCell>
+        <mxCell id="workflow-1" style="edgeStyle=orthogonalEdgeStyle;rounded=0;orthogonalLoop=1;jettySize=auto;html=1;endArrow=block;endFill=1;strokeWidth=2;strokeColor=#586878;" edge="1" parent="1" source="console-onboarding" target="console-build">
+          <mxGeometry as="geometry" relative="1" />
+        </mxCell>
+        <mxCell id="workflow-2" style="edgeStyle=orthogonalEdgeStyle;rounded=0;orthogonalLoop=1;jettySize=auto;html=1;endArrow=block;endFill=1;strokeWidth=2;strokeColor=#586878;" edge="1" parent="1" source="console-build" target="console-execute">
+          <mxGeometry as="geometry" relative="1" />
+        </mxCell>
+        <mxCell id="workflow-3" style="edgeStyle=orthogonalEdgeStyle;rounded=0;orthogonalLoop=1;jettySize=auto;html=1;endArrow=block;endFill=1;strokeWidth=2;strokeColor=#586878;" edge="1" parent="1" source="console-execute" target="console-operations">
+          <mxGeometry as="geometry" relative="1" />
+        </mxCell>
+        <mxCell id="lifecycle-safety" value="No caller-selected code or credentials · idempotency / revision checks · immutable history&lt;br&gt;Owner-approved maintenance and terminal nonacceptance preserve fences, obligations and financial facts" style="rounded=1;whiteSpace=wrap;html=1;fontFamily=Arial;fontSize=16;fontColor=#161D26;fillColor=#FFFFFF;strokeColor=#9BA7B6;align=center;verticalAlign=middle;spacing=12;shape=label;strokeColor=none;fillColor=none;" vertex="1" parent="1">
+          <mxGeometry as="geometry" x="85" y="1215" width="1630" height="45" />
+        </mxCell>
+        <mxCell id="evidence" value="&lt;b&gt;Identity-aware observability and operating evidence&lt;/b&gt;&lt;br&gt;Purpose-separated safe references; exact application / environment / resource joins&lt;br&gt;Sampled telemetry · unsampled authorization audit · provider API audit&lt;br&gt;Budget constraints overlap: committed balances are not a fleet cost total.&lt;br&gt;Configured catalogue entries, native resources, health and final billing remain separate facts." style="rounded=1;whiteSpace=wrap;html=1;fontFamily=Arial;fontSize=18;fontColor=#161D26;fillColor=#EAF2FC;strokeColor=#165DA4;align=center;verticalAlign=middle;spacing=12;" vertex="1" parent="1">
+          <mxGeometry as="geometry" x="60" y="1340" width="1190" height="185" />
+        </mxCell>
+        <mxCell id="temporal" value="&lt;b&gt;OPTIONAL / DEFERRED&lt;/b&gt;&lt;br&gt;Durable adapters and operations surfaces exist.&lt;br&gt;Production Temporal hosting is deferred.&lt;br&gt;No assumed running service or native certification." style="rounded=1;whiteSpace=wrap;html=1;fontFamily=Arial;fontSize=19;fontColor=#161D26;fillColor=#FFF8E1;strokeColor=#B56F00;align=center;verticalAlign=middle;spacing=12;" vertex="1" parent="1">
+          <mxGeometry as="geometry" x="1300" y="1340" width="440" height="185" />
+        </mxCell>
+        <mxCell id="legend" value="27 capability owners + Core / Testing platform entries · Solid: reviewed/request flow · Dashed: evidence integration&lt;br&gt;Installed → configured → wired → tested → live-certified are distinct evidence stages; this map grants no deployment authority." style="rounded=1;whiteSpace=wrap;html=1;fontFamily=Arial;fontSize=16;fontColor=#161D26;fillColor=#FFFFFF;strokeColor=#9BA7B6;align=center;verticalAlign=middle;spacing=12;shape=label;strokeColor=none;fillColor=none;" vertex="1" parent="1">
+          <mxGeometry as="geometry" x="60" y="1550" width="1680" height="55" />
+        </mxCell>
+        <mxCell id="evidence-port" value="Runtime and Console connect through identity-aware observability and evidence ports" style="rounded=1;whiteSpace=wrap;html=1;fontFamily=Arial;fontSize=17;fontColor=#161D26;fillColor=#FFFFFF;strokeColor=#165DA4;align=center;verticalAlign=middle;spacing=8;" vertex="1" parent="1">
+          <mxGeometry as="geometry" x="60" y="1292" width="1190" height="38" />
+        </mxCell>
+        <mxCell id="evidence-link" style="edgeStyle=orthogonalEdgeStyle;rounded=0;html=1;endArrow=block;endFill=1;strokeWidth=2;strokeColor=#586878;dashed=1;" edge="1" parent="1" source="evidence-port" target="evidence">
+          <mxGeometry as="geometry" relative="1" />
+        </mxCell>
+      </root>
+    </mxGraphModel>
+  </diagram>
+</mxfile>

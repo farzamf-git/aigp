@@ -1,0 +1,48 @@
+# Per-stage CloudFormation service role (EXE-1, BLD-1 v23): bounded, trusted only by CloudFormation in this
+# account, and it creates or passes only the use case's own roles, each with the Control boundary.
+let roles = Resources.*[ Type == 'AWS::IAM::Role' ]
+let statements = Resources.StageServiceRole.Properties.Policies[*].PolicyDocument.Statement[*]
+
+rule one_bounded_role_trusted_only_by_cloudformation {
+    %roles !empty
+    %roles[*] {
+        Properties.PermissionsBoundary.Ref == 'PermissionsBoundaryArn'
+        Properties.RoleName !exists
+        Properties.AssumeRolePolicyDocument.Statement[*].Principal.Service == 'cloudformation.amazonaws.com'
+        Properties.AssumeRolePolicyDocument.Statement[*].Condition.StringEquals."aws:SourceAccount".Ref == 'AWS::AccountId'
+    }
+}
+
+rule role_writes_need_the_boundary {
+    Resources.StageServiceRole.Properties.Policies[*].PolicyDocument.Statement[ Sid == 'RolesWithBoundary' ] {
+        Condition.StringEquals."iam:PermissionsBoundary".Ref == 'PermissionsBoundaryArn'
+    }
+}
+
+rule no_iam_wildcards_and_no_boundary_escape {
+    %statements.Action[*] != 'iam:*'
+    %statements.Action[*] != '*'
+    %statements.Action[*] != 'iam:DeleteRolePermissionsBoundary'
+    %statements.Action[*] != 'iam:PutRolePermissionsBoundary'
+    %statements.Action[*] != 'iam:CreateUser'
+    %statements.Action[*] != 'bedrock-agentcore:UpdateGateway'
+    %statements.Action[*] != 'bedrock-agentcore:DeleteGateway'
+}
+
+# One key per use case (owner rule, prod option A): the stage only uses the use case's key and its Gateway's key, by
+# exact ARN; it never creates, administers or deletes a key (the use-case key stack does, use-case-key.yaml). The
+# actions are the kms-access-matrix rows (consumes, derived from resource-requirements; test_deploy_coverage.py).
+rule stage_uses_only_the_use_case_and_gateway_keys {
+    %statements[ Action[*] == /^kms:/ or Action == /^kms:/ ] {
+        Sid in ['UseCaseKey', 'GatewayKey']
+    }
+    %statements[ Sid == 'UseCaseKey' ] {
+        Action[*] in ['kms:CreateGrant', 'kms:Decrypt', 'kms:DescribeKey', 'kms:GenerateDataKey',
+                      'kms:GenerateDataKeyWithoutPlaintext', 'kms:ReEncryptFrom', 'kms:ReEncryptTo', 'kms:RetireGrant']
+        Resource.Ref == 'UseCaseKeyArn'
+    }
+    %statements[ Sid == 'GatewayKey' ] {
+        Action[*] in ['kms:Decrypt', 'kms:GenerateDataKey', 'kms:ListGrants']
+        Resource.Ref == 'NpGatewayKeyArn'
+    }
+}

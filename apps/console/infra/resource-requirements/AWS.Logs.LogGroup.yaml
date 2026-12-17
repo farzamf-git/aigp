@@ -1,0 +1,3 @@
+# AWS::Logs::LogGroup: resource requirements, non-IAM facts only (tools/resource_requirements.py, README.md).
+type: AWS::Logs::LogGroup
+key_property: KmsKeyId

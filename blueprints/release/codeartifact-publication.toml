@@ -1,0 +1,68 @@
+schema_version = "1"
+stack_name = "aigp-agentic-harness-packages"
+format = "pypi"
+deployment_outputs_path = "build/release/codeartifact-outputs.json"
+candidate_manifest_path = "build/release/harness-candidate.json"
+publication_evidence_directory = "build/packaging/harness/publication"
+promotion_evidence_directory = "build/release/promotions"
+
+# This is an independent operator-controlled gate. Deployment outputs alone do
+# not authorize publication. Enable it in a reviewed release change only after
+# the CodeArtifact stack and its role assumptions have been certified.
+publication_enabled = false
+
+# Every staging, promotion, and consumer verification operation must re-check
+# the exact local wheel/sdist assets, SHA256SUMS, CycloneDX SBOM, canonical
+# manifest, and detached KMS signature. The ARN is an operator/deployment input,
+# not source-controlled state.
+signature_required = true
+signing_provider = "aws-kms"
+signing_key_arn_environment = "HARNESS_RELEASE_SIGNING_KEY_ARN"
+signing_region_environment = "AWS_REGION"
+allowed_signing_algorithms = [
+  "ECDSA_SHA_256",
+  "RSASSA_PSS_SHA_256",
+]
+
+required_stack_outputs = [
+  "AccountId",
+  "Region",
+  "DomainName",
+  "DomainArn",
+  "DomainOwner",
+  "StagingRepositoryName",
+  "StagingRepositoryArn",
+  "ReleaseRepositoryName",
+  "ReleaseRepositoryArn",
+  "PackageGroupArn",
+  "ReleaseSigningKeyArn",
+  "PublisherRoleArn",
+  "PromoterRoleArn",
+  "ReaderRoleArn",
+  "GitHubOidcProviderArn",
+  "GitHubActionsReaderRoleArn",
+  "ConsumerCodeBuildReaderRoleArn",
+  "AuditLogGroupName",
+  "AuditLogGroupArn",
+]
+
+packages = [
+  "aigp-agentic-harness",
+  "aigp-agentic-harness-delivery",
+  "aigp-agentic-harness-testing",
+]
+
+# Plan X-10: np pre-releases (`.devN` cut from merged main by tools/release.py) go
+# to their own repository pair in their own stack, never the release repository.
+# tools/release.py refuses a deployment binding that names any other repository.
+[channels.np]
+stack_name = "aigp-np-packages"
+staging_repository_name = "harness-np-staging"
+release_repository_name = "harness-np"
+
+# Plan X-4: the production release. Same ceremony, the release repository pair, a final
+# version only and only under the production gate profile (race fix E2).
+[channels.release]
+stack_name = "aigp-agentic-harness-packages"
+staging_repository_name = "harness-staging"
+release_repository_name = "harness-release"

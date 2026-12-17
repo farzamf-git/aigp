@@ -1,0 +1,19 @@
+# X-5 server-side Guard hook, STACK target. The hook bundle is this file plus ../guard/common.guard
+# (the X-1 generic rules), built by tools/stack_protection.py. Input: the proposed template at the
+# top level and the last deployed template under `Previous` (empty on create).
+# shortcut: only a literal retained policy is visible here; a parameter-driven DeletionPolicy
+# (DataDeletionPolicy) resolves outside the template, so host.py refuse_protection_downgrade stays its guard.
+
+let retained_before = Previous.Resources[ id | DeletionPolicy in ['Retain', 'RetainExceptOnCreate', 'Snapshot'] ]
+
+# A resource deployed with a literal retained DeletionPolicy keeps one.
+rule retained_resources_stay_retained when %retained_before !empty {
+    let proposed = Resources[ keys == %id ]
+    when %proposed !empty {
+        %proposed.DeletionPolicy in ['Retain', 'RetainExceptOnCreate', 'Snapshot']
+        <<
+            Violation: a resource deployed with a retained DeletionPolicy may not lose it on an np stack.
+            Fix: keep Retain, RetainExceptOnCreate or Snapshot; deploy the lower profile to a new stack.
+        >>
+    }
+}

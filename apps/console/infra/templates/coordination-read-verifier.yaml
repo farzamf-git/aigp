@@ -1,0 +1,208 @@
+AWSTemplateFormatVersion: "2010-09-09"
+Transform: AWS::LanguageExtensions
+Description: AIGP private fixed-version Cognito metadata verifier with immutable inventory and digest-only replies.
+Parameters:
+  ExpectedAccountId:
+    Type: String
+    AllowedPattern: "^[0-9]{12}$"
+  ExpectedRegion:
+    Type: String
+    AllowedPattern: "^[a-z0-9-]{3,32}$"
+  CodeBucket:
+    Type: String
+    AllowedPattern: "^[a-z0-9][a-z0-9.-]{1,61}[a-z0-9]$"
+  CodeKey:
+    Type: String
+    AllowedPattern: "^console/[a-f0-9]{40}/[a-f0-9]{64}\\.zip$"
+  CodeObjectVersion:
+    Type: String
+    AllowedPattern: "^(?!null$)[A-Za-z0-9._~+/=-]{1,1024}$"
+  CodeSha256:
+    Type: String
+    AllowedPattern: "^[A-Za-z0-9+/]{43}=$"
+  InventoryBucket:
+    Type: String
+    AllowedPattern: "^[a-z0-9][a-z0-9.-]{1,61}[a-z0-9]$"
+  InventoryKey:
+    Type: String
+    AllowedPattern: "^approved-platform/native-read/[a-f0-9]{64}\\.json$"
+  InventoryObjectVersion:
+    Type: String
+    AllowedPattern: "^(?!null$)[A-Za-z0-9._~+/=-]{1,128}$"
+  InventorySha256:
+    Type: String
+    AllowedPattern: "^[a-f0-9]{64}$"
+  InventoryBucketKeyEnabled:
+    Type: String
+    AllowedValues: ["false", "true"]
+    Default: "false"
+    Description: Match the actual versioned inventory object's BucketKeyEnabled receipt.
+  PlatformEncryptionKeyId:
+    Type: String
+    AllowedPattern: "^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$"
+    Description: Existing owned CMK UUID in the fenced account and Region; no key or grant is created.
+  CognitoUserPoolId:
+    Type: String
+    AllowedPattern: "^[a-z0-9-]+_[A-Za-z0-9]+$"
+    MaxLength: 55
+    Description: Existing approved workload identity pool; this stack never creates or changes it.
+  ConsoleApiRoleName:
+    Type: String
+    AllowedPattern: "^[A-Za-z0-9+=,.@_-]{1,64}$"
+    Description: Existing root-path Console API role; only this exact principal receives qualified invocation.
+  # Hardening parameters: defaults are production; host.py passes production/hardening.toml values.
+  DataDeletionPolicy:
+    Type: String
+    Default: Retain
+    AllowedValues: [Retain, Delete]
+  NamedDataDeletionPolicy:
+    Type: String
+    Default: RetainExceptOnCreate
+    AllowedValues: [RetainExceptOnCreate, Delete]
+    Description: DeletionPolicy of data resources with a fixed physical name (F23.4); UpdateReplacePolicy stays DataDeletionPolicy.
+  LogRetentionDays:
+    Type: Number
+    Default: 30
+    AllowedValues: [7, 30]
+Rules:
+  FencedDeployment:
+    Assertions:
+      - Assert: !Equals [!Ref ExpectedAccountId, !Ref AWS::AccountId]
+        AssertDescription: Deploy only in the reviewed inventory account.
+      - Assert: !Equals [!Ref ExpectedRegion, !Ref AWS::Region]
+        AssertDescription: Deploy only in the reviewed inventory Region.
+Conditions:
+  InventoryUsesBucketKey: !Equals [!Ref InventoryBucketKeyEnabled, "true"]
+Resources:
+  VerifierLog:
+    Type: AWS::Logs::LogGroup
+    DeletionPolicy: !Ref NamedDataDeletionPolicy
+    UpdateReplacePolicy: !Ref DataDeletionPolicy
+    Properties:
+      LogGroupName: !Sub "/aigp/console/${AWS::StackName}/read-verifier"
+      RetentionInDays: !Ref LogRetentionDays
+      KmsKeyId: !Sub "arn:${AWS::Partition}:kms:${AWS::Region}:${AWS::AccountId}:key/${PlatformEncryptionKeyId}"
+      Tags:
+        - {Key: aigp:project, Value: AIGP}
+        - {Key: aigp:owner, Value: AIGP}
+        - {Key: aigp:layer, Value: platform}
+        - {Key: aigp:capability, Value: identity}
+        - {Key: aigp:purpose, Value: operational}
+        - {Key: aigp:managed-by, Value: cloudformation}
+        - {Key: aigp:source-stack, Value: !Ref AWS::StackId}
+  VerifierRole:
+    Type: AWS::IAM::Role
+    Properties:
+      AssumeRolePolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Effect: Allow
+            Principal: {Service: lambda.amazonaws.com}
+            Action: sts:AssumeRole
+      Policies:
+        - PolicyName: IsolatedNativeRead
+          PolicyDocument:
+            Version: "2012-10-17"
+            Statement:
+              - Sid: ExactApprovedIdentityPool
+                Effect: Allow
+                Action: cognito-idp:DescribeUserPoolClient
+                Resource: !Sub "arn:${AWS::Partition}:cognito-idp:${AWS::Region}:${AWS::AccountId}:userpool/${CognitoUserPoolId}"
+              - Sid: ExactInventoryVersion
+                Effect: Allow
+                Action: s3:GetObjectVersion
+                Resource: !Sub "arn:${AWS::Partition}:s3:::${InventoryBucket}/${InventoryKey}"
+                Condition:
+                  StringEquals:
+                    s3:VersionId: !Ref InventoryObjectVersion
+                    s3:ResourceAccount: !Ref AWS::AccountId
+              - Sid: ExactInventoryDecryption
+                Effect: Allow
+                Action: kms:Decrypt
+                Resource: !Sub "arn:${AWS::Partition}:kms:${AWS::Region}:${AWS::AccountId}:key/${PlatformEncryptionKeyId}"
+                Condition:
+                  StringEquals:
+                    kms:CallerAccount: !Ref AWS::AccountId
+                    kms:ViaService: !Sub "s3.${AWS::Region}.${AWS::URLSuffix}"
+                    kms:EncryptionContext:aws:s3:arn: !If
+                      - InventoryUsesBucketKey
+                      - !Sub "arn:${AWS::Partition}:s3:::${InventoryBucket}"
+                      - !Sub "arn:${AWS::Partition}:s3:::${InventoryBucket}/${InventoryKey}"
+              - Sid: OwnLogStreams
+                Effect: Allow
+                Action: [logs:CreateLogStream, logs:PutLogEvents]
+                Resource: {Fn::GetAtt: [VerifierLog, Arn]}
+      Tags:
+        - {Key: aigp:project, Value: AIGP}
+        - {Key: aigp:owner, Value: AIGP}
+        - {Key: aigp:layer, Value: platform}
+        - {Key: aigp:capability, Value: identity}
+        - {Key: aigp:purpose, Value: operational}
+        - {Key: aigp:managed-by, Value: cloudformation}
+        - {Key: aigp:source-stack, Value: !Ref AWS::StackId}
+  VerifierFunction:
+    Type: AWS::Lambda::Function
+    Properties:
+      # The version Description's inputs, so a new version always has a changed function to publish
+      # (resource-requirements/AWS.Lambda.Version.yaml replacement_coupling).
+      Description: !Sub "${CodeSha256}:${InventorySha256}:${InventoryObjectVersion}"
+      Runtime: python3.12
+      Architectures: [arm64]
+      Handler: aigp_console_api.providers.aws.coordination_read_verifier.lambda_handler
+      Role: !GetAtt VerifierRole.Arn
+      Timeout: 15
+      MemorySize: 256
+      ReservedConcurrentExecutions: 2
+      Code:
+        S3Bucket: !Ref CodeBucket
+        S3Key: !Ref CodeKey
+        S3ObjectVersion: !Ref CodeObjectVersion
+      Environment:
+        Variables:
+          AIGP_CONSOLE_AUTH_MODE: oidc  # S4: every function packaging aigp_console_api (check_cfn A1)
+          AIGP_NATIVE_READ_ACCOUNT_ID: !Ref AWS::AccountId
+          AIGP_NATIVE_READ_REGION: !Ref AWS::Region
+          AIGP_NATIVE_READ_INVENTORY_BUCKET: !Ref InventoryBucket
+          AIGP_NATIVE_READ_INVENTORY_KEY: !Ref InventoryKey
+          AIGP_NATIVE_READ_INVENTORY_VERSION: !Ref InventoryObjectVersion
+          AIGP_NATIVE_READ_INVENTORY_SHA256: !Ref InventorySha256
+      LoggingConfig:
+        LogGroup: !Ref VerifierLog
+        LogFormat: JSON
+        ApplicationLogLevel: WARN
+        SystemLogLevel: WARN
+      Tags:
+        - {Key: aigp:project, Value: AIGP}
+        - {Key: aigp:owner, Value: AIGP}
+        - {Key: aigp:layer, Value: platform}
+        - {Key: aigp:capability, Value: identity}
+        - {Key: aigp:purpose, Value: operational}
+        - {Key: aigp:managed-by, Value: cloudformation}
+        - {Key: aigp:source-stack, Value: !Ref AWS::StackId}
+  VerifierVersion:
+    Type: AWS::Lambda::Version
+    DeletionPolicy: Retain
+    UpdateReplacePolicy: Retain
+    Properties:
+      FunctionName: !Ref VerifierFunction
+      CodeSha256: !Ref CodeSha256
+      Description: !Sub "${CodeSha256}:${InventorySha256}:${InventoryObjectVersion}"
+  ConsoleApiInvocation:
+    Type: AWS::Lambda::Permission
+    Properties:
+      Action: lambda:InvokeFunction
+      FunctionName: !Ref VerifierVersion
+      Principal: !Sub "arn:${AWS::Partition}:iam::${AWS::AccountId}:role/${ConsoleApiRoleName}"
+Outputs:
+  NativeReadVerifierArn:
+    Description: Exact numeric Lambda version for the approved NativeReadVerifierBinding.
+    Value: !Ref VerifierVersion
+  NativeReadVerifierRoleArn:
+    Description: Dedicated verifier role for independent native least-privilege review.
+    Value: !GetAtt VerifierRole.Arn
+  NativeReadInventorySha256:
+    Description: Raw SHA256 of the exact reviewed inventory S3 object version.
+    Value: !Ref InventorySha256
+  NativeReadVerifierLogGroup:
+    Description: Owned encrypted retained log group; handler emits no credential metadata.
+    Value: !Ref VerifierLog

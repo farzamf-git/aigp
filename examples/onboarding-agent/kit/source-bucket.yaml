@@ -1,0 +1,48 @@
+# The Build-owned retained source bucket (R10): its own stack, never in the environment's stacks or the X-2
+# teardown plan. The bucket is tagged aigp:owner=build; its stack carries AIGP's tag policy stack tags (host.py),
+# aigp:environment included: teardown never deletes a stack by tag alone, and it is on the do-not-delete list.
+# It exports the two SSM parameters the kit reads (/aigp/<environment>/build/SourceBucketName and SourceBucketKeyArn).
+AWSTemplateFormatVersion: "2010-09-09"
+Parameters:
+  AigpEnvironmentName:
+    Type: String
+    AllowedPattern: "^[a-z][a-z0-9]{1,7}$"
+    Description: The environment name; agentic-harness host.py fills it when it plans the template (np renders as before).
+Resources:
+  SourceBucket:
+    Type: AWS::S3::Bucket
+    DeletionPolicy: Retain
+    UpdateReplacePolicy: Retain
+    Properties:
+      BucketName: !Sub "onboarding-agent-source-${AWS::AccountId}"
+      VersioningConfiguration: {Status: Enabled}
+      BucketEncryption:
+        ServerSideEncryptionConfiguration:
+          # SSE-KMS with the AWS managed aws/s3 key: owner rule, one customer-managed key per use case.
+          - ServerSideEncryptionByDefault: {SSEAlgorithm: "aws:kms"}
+            BucketKeyEnabled: true
+      PublicAccessBlockConfiguration:
+        BlockPublicAcls: true
+        BlockPublicPolicy: true
+        IgnorePublicAcls: true
+        RestrictPublicBuckets: true
+      OwnershipControls: {Rules: [{ObjectOwnership: BucketOwnerEnforced}]}
+      Tags:
+        - {Key: aigp:owner, Value: build}
+        - {Key: aigp:component, Value: source-data}
+  SourceBucketNameParameter:
+    Type: AWS::SSM::Parameter
+    Properties:
+      Name: !Sub "/aigp/${AigpEnvironmentName}/build/SourceBucketName"
+      Type: String
+      Value: !Ref SourceBucket
+  SourceBucketKeyParameter:
+    Type: AWS::SSM::Parameter
+    Properties:
+      Name: !Sub "/aigp/${AigpEnvironmentName}/build/SourceBucketKeyArn"
+      Type: String
+      Value: !Sub "arn:${AWS::Partition}:kms:${AWS::Region}:${AWS::AccountId}:alias/aws/s3"
+Outputs:
+  # The hook-up flow's KitBucket (agentic-harness np.toml np-hookup): signed kits go under kits/.
+  SourceBucketName:
+    Value: !Ref SourceBucket

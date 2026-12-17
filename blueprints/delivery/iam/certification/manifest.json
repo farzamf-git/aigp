@@ -1,0 +1,139 @@
+{
+  "schema_version": "1",
+  "capability": "iam",
+  "owner": "aigp-agentic-harness-delivery",
+  "catalog_ref": "iam",
+  "fingerprint_paths": [
+    "blueprints/delivery/iam/**",
+    "sdk/delivery/src/agentic_harness_delivery/iam/**"
+  ],
+  "probes": [
+    {
+      "probe_id": "iam.contracts",
+      "title": "IAM public role, trust, plan, and simulation contracts",
+      "owner": "aigp-agentic-harness-delivery",
+      "phase": "contracts",
+      "runner_kind": "adapter",
+      "runner_ref": "blueprints.delivery.iam.certification.adapters:contracts"
+    },
+    {
+      "probe_id": "iam.architecture",
+      "title": "IAM ownership and dependency-direction architecture",
+      "owner": "aigp-agentic-harness-delivery",
+      "phase": "architecture",
+      "dependencies": [
+        "iam.contracts"
+      ],
+      "runner_kind": "adapter",
+      "runner_ref": "blueprints.delivery.iam.certification.adapters:architecture"
+    },
+    {
+      "probe_id": "iam.local",
+      "title": "IAM documents and deterministic desired-state plans",
+      "owner": "aigp-agentic-harness-delivery",
+      "phase": "local",
+      "dependencies": [
+        "iam.architecture"
+      ],
+      "runner_kind": "adapter",
+      "runner_ref": "blueprints.delivery.iam.certification.adapters:local"
+    },
+    {
+      "probe_id": "iam.least-privilege",
+      "title": "IAM least-privilege and escalation validation",
+      "owner": "aigp-agentic-harness-delivery",
+      "phase": "local",
+      "dependencies": [
+        "iam.architecture"
+      ],
+      "runner_kind": "adapter",
+      "runner_ref": "blueprints.delivery.iam.certification.adapters:least_privilege"
+    },
+    {
+      "probe_id": "iam.deployment.edge",
+      "title": "IAM lifecycle is composed through Deployment",
+      "owner": "aigp-agentic-harness-delivery",
+      "phase": "local",
+      "dependencies": [
+        "iam.least-privilege"
+      ],
+      "runner_kind": "adapter",
+      "runner_ref": "blueprints.delivery.iam.certification.adapters:integration_deployment"
+    },
+    {
+      "probe_id": "iam.identity.edge",
+      "title": "IAM attributed sessions consume trusted Identity evidence",
+      "owner": "aigp-agentic-harness-delivery",
+      "phase": "local",
+      "dependencies": [
+        "iam.least-privilege"
+      ],
+      "runner_kind": "adapter",
+      "runner_ref": "blueprints.delivery.iam.certification.adapters:integration_identity"
+    },
+    {
+      "probe_id": "iam.policies.edge",
+      "title": "IAM policy-management roles consume governed Policy intent",
+      "owner": "aigp-agentic-harness-delivery",
+      "phase": "local",
+      "dependencies": [
+        "iam.least-privilege"
+      ],
+      "runner_kind": "adapter",
+      "runner_ref": "blueprints.delivery.iam.certification.adapters:integration_policies"
+    },
+    {
+      "probe_id": "iam.observability.edge",
+      "title": "IAM emits privacy-safe operation evidence",
+      "owner": "aigp-agentic-harness-delivery",
+      "phase": "local",
+      "dependencies": [
+        "iam.least-privilege"
+      ],
+      "runner_kind": "adapter",
+      "runner_ref": "blueprints.delivery.iam.certification.adapters:integration_observability"
+    }
+  ],
+  "integration_edges": [
+    {
+      "edge_id": "iam.deployment.lifecycle",
+      "provider": "deployment",
+      "consumer": "iam",
+      "contract": "agentic.deployment.iam-lifecycle@v1",
+      "probe_id": "iam.deployment.edge",
+      "required": true
+    },
+    {
+      "edge_id": "iam.identity.sessions",
+      "provider": "identity",
+      "consumer": "iam",
+      "contract": "agentic.identity.session-evidence@v1",
+      "probe_id": "iam.identity.edge",
+      "required": true
+    },
+    {
+      "edge_id": "iam.policies.management",
+      "provider": "policies",
+      "consumer": "iam",
+      "contract": "agentic.policies.management-role@v1",
+      "probe_id": "iam.policies.edge",
+      "required": true
+    },
+    {
+      "edge_id": "iam.observability.evidence",
+      "provider": "observability",
+      "consumer": "iam",
+      "contract": "agentic.observability.operation-evidence@v1",
+      "probe_id": "iam.observability.edge",
+      "required": true
+    }
+  ],
+  "provider_live_requirements": [
+    {
+      "requirement_id": "provider-live.iam",
+      "evidence_contract": "agentic.testing.provider-live-evidence@v1",
+      "description": "The adopting workload must prove iam behavior against its selected live provider through content-bound certification evidence.",
+      "required": true
+    }
+  ]
+}

@@ -1,0 +1,34 @@
+AWSTemplateFormatVersion: "2010-09-09"
+Description: AIGP approved portable application adapter layer; platform dependencies remain in the platform bundle.
+Parameters:
+  ContentBucket:
+    Type: String
+    AllowedPattern: "^[a-z0-9][a-z0-9.-]{1,61}[a-z0-9]$"
+  ContentKey:
+    Type: String
+    AllowedPattern: "^approved-applications/layers/[a-f0-9]{64}\\.zip$"
+  ContentObjectVersion:
+    Type: String
+    MinLength: 1
+    MaxLength: 1024
+  ContentSha256:
+    Type: String
+    AllowedPattern: "^[a-f0-9]{64}$"
+Resources:
+  ApplicationLayer:
+    Type: AWS::Lambda::LayerVersion
+    DeletionPolicy: Retain
+    UpdateReplacePolicy: Retain
+    Properties:
+      Description: !Ref ContentSha256
+      CompatibleRuntimes: [python3.12]
+      CompatibleArchitectures: [arm64]
+      Content:
+        S3Bucket: !Ref ContentBucket
+        S3Key: !Ref ContentKey
+        S3ObjectVersion: !Ref ContentObjectVersion
+Outputs:
+  LayerVersionArn:
+    Value: !Ref ApplicationLayer
+  ReviewedContentDigest:
+    Value: !Ref ContentSha256

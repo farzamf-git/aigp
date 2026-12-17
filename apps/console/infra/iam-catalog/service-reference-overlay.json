@@ -1,0 +1,6 @@
+{
+  "_about": "Hand-maintained entries for services the AWS service reference index does not list yet; empty since the index lists agent-registry (2026-12-07). resource_types.py --refresh merges these into service-reference.json; edit them here, never in the generated file. A key the service reference also returns fails the refresh: remove it here.",
+  "actions": {},
+  "required": {},
+  "resources": {}
+}

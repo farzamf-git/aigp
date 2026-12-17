@@ -1,0 +1,30 @@
+# AWS::BedrockAgentCore::GatewayTarget: deploy-time permissions (registry handlers + overlay), IAM module (README.md).
+type: AWS::BedrockAgentCore::GatewayTarget
+doc: https://docs.aws.amazon.com/AWSCloudFormation/latest/TemplateReference/aws-resource-bedrockagentcore-gatewaytarget.html
+registry: {schema_sha256: 3a233ec0580412f80f17fbaf106d3a8c3f15c20b84c069286fdff4b885135758, time_created: '2025-10-01T20:45:25.043000+00:00',
+  fetched: '2026-11-11'}
+deploy:
+  create: ['apigateway:GET', 'bedrock-agentcore:CreateGatewayTarget', 'bedrock-agentcore:GetAgentRuntime', 'bedrock-agentcore:GetGatewayTarget',
+    'bedrock-agentcore:GetResourceOauth2Token', 'bedrock-agentcore:GetWorkloadAccessToken', 'bedrock-agentcore:GetWorkloadAccessTokenForUserId',
+    'bedrock-agentcore:SynchronizeGatewayTargets', 'bedrock-mantle:GetModel', 'bedrock-mantle:ListModels', 'bedrock:ListCustomModelDeployments',
+    'bedrock:ListFoundationModels', 'bedrock:ListImportedModels', 'bedrock:ListInferenceProfiles', 'bedrock:ListMarketplaceModelEndpoints',
+    'bedrock:ListPromptRouters', 'bedrock:ListProvisionedModelThroughputs', 'ec2:CreateNetworkInterface', 'ec2:DescribeSecurityGroups',
+    'ec2:DescribeSubnets', 'ec2:DescribeVpcs', 'iam:CreateServiceLinkedRole', 's3:GetObject', 'secretsmanager:GetSecretValue',
+    'vpc-lattice:AssociateViaAWSService', 'vpc-lattice:CreateResourceConfiguration', 'vpc-lattice:CreateResourceGateway',
+    'vpc-lattice:CreateServiceNetworkResourceAssociation', 'vpc-lattice:DeleteResourceConfiguration', 'vpc-lattice:DeleteResourceGateway',
+    'vpc-lattice:DeleteServiceNetworkResourceAssociation', 'vpc-lattice:GetResourceConfiguration', 'vpc-lattice:GetServiceNetworkResourceAssociation',
+    'vpc-lattice:ListServiceNetworkResourceAssociations']
+  read: ['bedrock-agentcore:GetGatewayTarget']
+  update: ['apigateway:GET', 'bedrock-agentcore:GetAgentRuntime', 'bedrock-agentcore:GetGatewayTarget', 'bedrock-agentcore:GetResourceOauth2Token',
+    'bedrock-agentcore:GetWorkloadAccessToken', 'bedrock-agentcore:GetWorkloadAccessTokenForUserId', 'bedrock-agentcore:SynchronizeGatewayTargets',
+    'bedrock-agentcore:UpdateGatewayTarget', 'bedrock-mantle:GetModel', 'bedrock-mantle:ListModels', 'bedrock:ListCustomModelDeployments',
+    'bedrock:ListFoundationModels', 'bedrock:ListImportedModels', 'bedrock:ListInferenceProfiles', 'bedrock:ListMarketplaceModelEndpoints',
+    'bedrock:ListPromptRouters', 'bedrock:ListProvisionedModelThroughputs', 'ec2:CreateNetworkInterface', 'ec2:DescribeSecurityGroups',
+    'ec2:DescribeSubnets', 'ec2:DescribeVpcs', 'iam:CreateServiceLinkedRole', 's3:GetObject', 'secretsmanager:GetSecretValue',
+    'vpc-lattice:AssociateViaAWSService', 'vpc-lattice:CreateResourceConfiguration', 'vpc-lattice:CreateResourceGateway',
+    'vpc-lattice:CreateServiceNetworkResourceAssociation', 'vpc-lattice:DeleteResourceConfiguration', 'vpc-lattice:DeleteResourceGateway',
+    'vpc-lattice:DeleteServiceNetworkResourceAssociation', 'vpc-lattice:GetResourceConfiguration', 'vpc-lattice:GetServiceNetworkResourceAssociation',
+    'vpc-lattice:ListServiceNetworkResourceAssociations']
+  delete: ['bedrock-agentcore:DeleteGatewayTarget', 'bedrock-agentcore:GetGatewayTarget', 'vpc-lattice:DeleteResourceConfiguration',
+    'vpc-lattice:DeleteResourceGateway', 'vpc-lattice:DeleteServiceNetworkResourceAssociation']
+  list: ['bedrock-agentcore:ListGatewayTargets']

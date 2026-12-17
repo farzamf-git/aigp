@@ -1,0 +1,18 @@
+# AWS::Logs::Delivery: deploy-time permissions (registry handlers + overlay), IAM module (README.md).
+type: AWS::Logs::Delivery
+doc: https://docs.aws.amazon.com/AWSCloudFormation/latest/TemplateReference/aws-resource-logs-delivery.html
+registry: {schema_sha256: 5943d4e3e116cf526d54757c6ee62f6e0e39f5128b258562c96b836556cd78cf, time_created: '2023-11-10T21:08:48.837000+00:00',
+  fetched: '2026-11-11'}
+deploy:
+  create: ['logs:CreateDelivery', 'logs:DescribeDeliveries', 'logs:GetDelivery', 'logs:GetDeliveryDestination', 'logs:GetDeliverySource',
+    'logs:ListTagsForResource', 'logs:TagResource']
+  read: ['logs:GetDelivery', 'logs:ListTagsForResource']
+  update: ['logs:GetDelivery', 'logs:ListTagsForResource', 'logs:TagResource', 'logs:UntagResource', 'logs:UpdateDeliveryConfiguration']
+  delete: ['logs:DeleteDelivery', 'logs:ListTagsForResource', 'logs:UntagResource']
+  list: ['logs:DescribeDeliveries', 'logs:ListTagsForResource']
+overlay:
+- handlers: [create]
+  actions: ['xray:GetTraceSegmentDestination', 'xray:ListResourcePolicies', 'xray:PutResourcePolicy']
+  evidence: CloudTrail 2026-11-06T08:19:14Z, aigp-np-gw-traces CreateDelivery to an XRAY destination followed by all three calls
+    invokedBy logs.amazonaws.com as the caller (forward access session); CloudWatch Logs "Traces sent to X-Ray"
+    https://docs.aws.amazon.com/AmazonCloudWatch/latest/logs/AWS-logs-infrastructure-V2-XRayTraces.html

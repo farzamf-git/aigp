@@ -1,0 +1,13 @@
+# KMS access matrix (plan F1.1): the key inventory, not one key. live_state.py refresh lists every key of the account and
+# Region and records each with its matrix row or unmapped and its owner (aigp, foreign, unknown-owner); the live
+# preflight refuses a wave while an Enabled AIGP key is unmapped. These rows are the only kms: actions a role may hold on Resource key/* without a finding, and only
+# metadata reads (test_kms_access_matrix.py). kms:ListKeys and kms:ListAliases come from KmsAliasesAndLists (baselined,
+# KMS-4); CloudTrail LookupEvents (keys the boundary hides) from WorkOutsideIamAndSts.
+key: KeyInventory
+scope: every key of the account and Region (Resource key/*)
+rows:
+  - principal: LiveCheckRole
+    path_kind: iam-policy (np-live-check-role.yaml LiveCheckRole; the boundary's DenyKmsOutsideNp still applies)
+    statements: [KmsKeyInventory]
+    operations: [kms:DescribeKey, kms:ListResourceTags]
+    evidence: "live_state.py refresh 2026-11-11 as aigp-np-live-check: DescribeKey and ListResourceTags answer for np-tagged keys, AccessDeniedException for the rest (owner and creator from CloudTrail CreateKey)"

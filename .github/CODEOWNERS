@@ -1,0 +1,24 @@
+* @farzamf-git
+/sdk/runtime/ @farzamf-git
+/sdk/delivery/ @farzamf-git
+/sdk/testing/ @farzamf-git
+/blueprints/shared/ @farzamf-git
+/blueprints/governance/ @farzamf-git
+/blueprints/execution/ @farzamf-git
+/blueprints/control_plane/ @farzamf-git
+
+# G6a plane-critical paths: one owner approval before merge (plan section 3, G6).
+# Keep this block last (the last matching pattern wins) and in step with
+# tests/architecture/test_codeowners.py.
+/apps/console/infra/kms-access-matrix/ @farzamf-git
+/apps/console/infra/templates/shared-identity*.yaml @farzamf-git
+/apps/console/infra/templates/np-live-check-role.yaml @farzamf-git
+/apps/console/infra/templates/guard-hook.yaml @farzamf-git
+/apps/console/infra/templates/shared-gateway-execution-role.yaml @farzamf-git
+/apps/console/infra/iam-catalog/grants/shared-interceptors.*.yaml @farzamf-git
+/apps/console/infra/templates/hookup-flow.yaml @farzamf-git
+/apps/console/infra/tools/shared_gateway_bootstrap.py @farzamf-git
+/apps/console/infra/tools/shared_identity.py @farzamf-git
+/sdk/runtime/src/agentic_harness/governance/policies/backends/agentcore/control_plane.py @farzamf-git
+/blueprints/delivery/iam/manifests/ @farzamf-git
+**/identity_prefix_guard.py @farzamf-git

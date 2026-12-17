@@ -1,0 +1,64 @@
+<mxfile host="app.diagrams.net" agent="Codex">
+  <diagram id="hitl-ownership" name="HITL Ownership">
+    <mxGraphModel dx="1500" dy="850" grid="1" gridSize="10" guides="1" tooltips="1" connect="1" arrows="1" fold="1" page="1" pageScale="1" pageWidth="1500" pageHeight="850" math="0" shadow="0">
+      <root>
+        <mxCell id="0"/>
+        <mxCell id="1" parent="0"/>
+        <mxCell id="title" value="AIGP HITL capability — ownership and Consumer adoption" style="text;html=1;align=left;verticalAlign=middle;fontSize=22;fontStyle=1;fontColor=#232F3E;" vertex="1" parent="1">
+          <mxGeometry x="40" y="20" width="1000" height="40" as="geometry"/>
+        </mxCell>
+        <mxCell id="harness" value="Reusable HITL capability" style="rounded=1;whiteSpace=wrap;html=1;verticalAlign=top;spacingTop=10;fontSize=16;fontStyle=1;strokeWidth=2;strokeColor=#8C4FFF;fillColor=#F7F0FF;fontColor=#232F3E;" vertex="1" parent="1">
+          <mxGeometry x="340" y="110" width="820" height="450" as="geometry"/>
+        </mxCell>
+        <mxCell id="contracts" value="contracts&#xa;ReviewTask · commands&#xa;decision/event schemas" style="rounded=1;whiteSpace=wrap;html=1;fontSize=12;fontStyle=1;strokeColor=#8C4FFF;fillColor=#FFFFFF;" vertex="1" parent="1">
+          <mxGeometry x="380" y="170" width="210" height="100" as="geometry"/>
+        </mxCell>
+        <mxCell id="lifecycle" value="lifecycle&#xa;claim · release · resolve&#xa;expire · cancel" style="rounded=1;whiteSpace=wrap;html=1;fontSize=12;fontStyle=1;strokeColor=#8C4FFF;fillColor=#FFFFFF;" vertex="1" parent="1">
+          <mxGeometry x="640" y="170" width="210" height="100" as="geometry"/>
+        </mxCell>
+        <mxCell id="decisions" value="decisions&#xa;atomic commit plans&#xa;versions · idempotency" style="rounded=1;whiteSpace=wrap;html=1;fontSize=12;fontStyle=1;strokeColor=#8C4FFF;fillColor=#FFFFFF;" vertex="1" parent="1">
+          <mxGeometry x="900" y="170" width="210" height="100" as="geometry"/>
+        </mxCell>
+        <mxCell id="queueing" value="queueing&#xa;bounded filters&#xa;priority/due ordering" style="rounded=1;whiteSpace=wrap;html=1;fontSize=12;fontStyle=1;strokeColor=#8C4FFF;fillColor=#FFFFFF;" vertex="1" parent="1">
+          <mxGeometry x="380" y="330" width="210" height="100" as="geometry"/>
+        </mxCell>
+        <mxCell id="streaming" value="streaming&#xa;SSE cursor · frames&#xa;heartbeat · short reconnect" style="rounded=1;whiteSpace=wrap;html=1;fontSize=12;fontStyle=1;strokeColor=#8C4FFF;fillColor=#FFFFFF;" vertex="1" parent="1">
+          <mxGeometry x="640" y="330" width="210" height="100" as="geometry"/>
+        </mxCell>
+        <mxCell id="ports" value="ports + telemetry&#xa;repository/resume seams&#xa;optional safe evidence" style="rounded=1;whiteSpace=wrap;html=1;fontSize=12;fontStyle=1;strokeColor=#8C4FFF;fillColor=#FFFFFF;" vertex="1" parent="1">
+          <mxGeometry x="900" y="330" width="210" height="100" as="geometry"/>
+        </mxCell>
+        <mxCell id="identity" value="Identity + Policies&#xa;authenticate · authorize&#xa;step-up · SoD · opaque refs" style="rounded=1;whiteSpace=wrap;html=1;fontSize=12;fontStyle=1;strokeColor=#C7131F;fillColor=#FFF1F1;" vertex="1" parent="1">
+          <mxGeometry x="40" y="170" width="240" height="115" as="geometry"/>
+        </mxCell>
+        <mxCell id="consumer" value="Consumer composition&#xa;redacted context API + due-task scheduler&#xa;accepted Update + terminal completion activity" style="rounded=1;whiteSpace=wrap;html=1;fontSize=13;fontStyle=1;strokeWidth=2;strokeColor=#1473E6;fillColor=#EAF3FF;" vertex="1" parent="1">
+          <mxGeometry x="420" y="630" width="660" height="120" as="geometry"/>
+        </mxCell>
+        <mxCell id="gateway" value="Gateway / API Gateway&#xa;authenticated network boundary&#xa;Cognito · rate limits · stream delivery" style="rounded=1;whiteSpace=wrap;html=1;fontSize=12;fontStyle=1;strokeColor=#116D5B;fillColor=#EAF8F4;" vertex="1" parent="1">
+          <mxGeometry x="1210" y="160" width="240" height="125" as="geometry"/>
+        </mxCell>
+        <mxCell id="durable" value="Durable&#xa;Temporal / local backend&#xa;accept · resume/expire · finalize" style="rounded=1;whiteSpace=wrap;html=1;fontSize=12;fontStyle=1;strokeColor=#116D5B;fillColor=#EAF8F4;" vertex="1" parent="1">
+          <mxGeometry x="1210" y="330" width="240" height="115" as="geometry"/>
+        </mxCell>
+        <mxCell id="observability" value="Observability + CloudTrail&#xa;traces · metrics · logs · audit joins" style="rounded=1;whiteSpace=wrap;html=1;fontSize=12;fontStyle=1;strokeColor=#BC1356;fillColor=#FFF0F7;" vertex="1" parent="1">
+          <mxGeometry x="1210" y="490" width="240" height="100" as="geometry"/>
+        </mxCell>
+        <mxCell id="e1" value="authorized command" style="edgeStyle=orthogonalEdgeStyle;rounded=0;html=1;endArrow=block;strokeColor=#C7131F;fontSize=10;" edge="1" parent="1" source="identity" target="contracts">
+          <mxGeometry relative="1" as="geometry"/>
+        </mxCell>
+        <mxCell id="e2" value="compose" style="edgeStyle=orthogonalEdgeStyle;rounded=0;html=1;endArrow=block;strokeColor=#1473E6;fontSize=10;" edge="1" parent="1" source="harness" target="consumer">
+          <mxGeometry relative="1" as="geometry"/>
+        </mxCell>
+        <mxCell id="e3" value="HTTPS / SSE" style="edgeStyle=orthogonalEdgeStyle;rounded=0;html=1;endArrow=block;strokeColor=#116D5B;fontSize=10;" edge="1" parent="1" source="gateway" target="consumer">
+          <mxGeometry relative="1" as="geometry"/>
+        </mxCell>
+        <mxCell id="e4" value="typed decision result" style="edgeStyle=orthogonalEdgeStyle;rounded=0;html=1;endArrow=block;strokeColor=#116D5B;fontSize=10;" edge="1" parent="1" source="consumer" target="durable">
+          <mxGeometry relative="1" as="geometry"/>
+        </mxCell>
+        <mxCell id="e5" value="bounded evidence" style="edgeStyle=orthogonalEdgeStyle;rounded=0;html=1;endArrow=block;strokeColor=#BC1356;fontSize=10;" edge="1" parent="1" source="consumer" target="observability">
+          <mxGeometry relative="1" as="geometry"/>
+        </mxCell>
+      </root>
+    </mxGraphModel>
+  </diagram>
+</mxfile>

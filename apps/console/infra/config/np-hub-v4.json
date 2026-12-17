@@ -1,0 +1,125 @@
+{
+  "scope_ref": "hub:np",
+  "display_name": "AIGP np hub",
+  "profile_id": "np-hub",
+  "version": 4,
+  "stages": [
+    "dev",
+    "test",
+    "prod"
+  ],
+  "denied_iam_actions": [
+    "iam:CreateUser",
+    "iam:CreateAccessKey",
+    "iam:DeleteRolePermissionsBoundary",
+    "iam:PutRolePermissionsBoundary",
+    "kms:ScheduleKeyDeletion",
+    "cognito-idp:UpdateUserPool",
+    "cognito-idp:DeleteUserPool",
+    "bedrock-agentcore:UpdateGateway",
+    "bedrock-agentcore:DeleteGateway"
+  ],
+  "encryption_required_resource_types": [
+    "AWS::BedrockAgentCore::Memory",
+    "AWS::DynamoDB::Table",
+    "AWS::Logs::LogGroup",
+    "AWS::S3::Bucket"
+  ],
+  "retention_days": 7,
+  "ci_cd": {
+    "ci_required_gates": [
+      "tests"
+    ],
+    "cd_stages": [
+      "dev",
+      "test",
+      "prod"
+    ],
+    "flow_steps": [
+      "preflight",
+      "apply",
+      "read_back",
+      "test_call"
+    ],
+    "promotion_approval_required": true,
+    "rollback_rule_ref": "rollback:v1",
+    "retirement_rule_ref": "retire:v1"
+  },
+  "profiles": {
+    "identity_profile_ref": "identity:console@1",
+    "policy_profile_refs": [
+      "policy:reference@1"
+    ],
+    "contract_profile_refs": [
+      "contracts:reference@1"
+    ],
+    "observability_profile_ref": "observability:console@1",
+    "health_profile_ref": "health:reference@1",
+    "ci_profile_ref": "ci:reference@1",
+    "cd_profile_ref": "cd:reviewed@1",
+    "deployment_profile_ref": "deployment:reviewed@1"
+  },
+  "model_fallback": {
+    "status_codes": [
+      "429",
+      "5XX"
+    ],
+    "errors": [
+      "CONNECTION_ERROR",
+      "FIRST_BYTE_TIMEOUT"
+    ],
+    "first_byte_timeout_ms": 60000,
+    "circuit_breaker": "ENABLED"
+  },
+  "fallback_drills": [
+    {
+      "model_id": "us.anthropic.claude-haiku-5-5",
+      "unservable_model": "anthropic.claude-aigp-unservable",
+      "trigger_on": {
+        "status_codes": [
+          "400",
+          "404"
+        ],
+        "errors": [
+          "UNROUTABLE"
+        ],
+        "first_byte_timeout_ms": 60000,
+        "circuit_breaker": "DISABLED"
+      }
+    }
+  ],
+  "model_alias_pattern": "{use_case}-{stage}-{kind}.{model_id}",
+  "gateway_budget": {
+    "single_request_limit_usd": "1.00",
+    "limits": [
+      {
+        "level": "use_case",
+        "window": "day",
+        "amount_usd": 50
+      },
+      {
+        "level": "agent",
+        "window": "day",
+        "amount_usd": 50
+      }
+    ]
+  },
+  "model_request": {
+    "system_chars": 1024,
+    "history_turns": 6,
+    "history_turn_chars": 8000,
+    "documents": 4,
+    "document_chars": 20000,
+    "request_turn_chars": 90000,
+    "max_tokens": 600,
+    "temperature_max": 1.0
+  },
+  "aws_budgets_backstop": {
+    "monthly_limit_usd": "200",
+    "action_threshold_percent": 80
+  },
+  "models": {
+    "primary": "us.anthropic.claude-haiku-5-5",
+    "fallback": "us.anthropic.claude-opus-5-5"
+  }
+}

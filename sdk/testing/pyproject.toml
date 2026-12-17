@@ -1,0 +1,31 @@
+[project]
+name = "aigp-agentic-harness-testing"
+version = "1.0.0"
+description = "Local-first certification, evidence, and live-probe SDK for AIGP"
+readme = "README.md"
+requires-python = ">=3.12"
+license = "Apache-2.0"
+license-files = ["LICENSE", "NOTICE"]
+dependencies = [
+  "aigp-agentic-harness==1.0.0",
+  "aigp-agentic-harness-delivery==1.0.0",
+  "pydantic==2.13.5",
+]
+
+[tool.uv.sources]
+aigp-agentic-harness = { workspace = true }
+aigp-agentic-harness-delivery = { workspace = true }
+
+[project.scripts]
+agentic-harness-test = "agentic_harness_testing.cli:main"
+agentic-harness-release = "agentic_harness_testing.publication.__main__:main"
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.hooks.custom]
+path = "hatch_build.py"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/agentic_harness_testing"]

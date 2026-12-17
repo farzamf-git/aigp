@@ -1,0 +1,81 @@
+# The one switch between demo and hardened production: edit `mode`, then run
+# production/switch.sh. Every difference between the two is a value below;
+# code reads values, never the mode name. See docs/production-hardening.md.
+mode = "demo"
+
+[profiles.production]
+# Test files (repo-relative prefixes) and local gate steps to skip.
+skip_tests = []
+skip_gate_steps = []
+
+[profiles.production.console]
+# Console API extension hooks (module:function); "" leaves the hook unset.
+# One onboarding factory in both profiles (plan WP BLD-3); the profiles differ only by approval issuer.
+AIGP_CONSOLE_ONBOARDING_FACTORY = "aigp_console_api.providers.aws.platform_onboarding:configure"
+AIGP_CONSOLE_APPROVAL_ISSUER = "aigp_console_api.providers.aws.reference:approval_issuer_factory"
+
+[profiles.production.infra]
+# CloudFormation parameters. host.py passes them to the Console stack; switch.sh writes
+# production/generated/parameters/<template>.txt for templates deployed by hand.
+DataDeletionPolicy = "Retain"
+NamedDataDeletionPolicy = "RetainExceptOnCreate"
+PointInTimeRecovery = "true"
+BucketVersioning = "Enabled"
+LogRetentionDays = "30"
+TableDeletionProtection = "true"
+HardeningMode = "production"
+
+[profiles.production.platform]
+# Plane values (plan 5.8). Build, Control and Execution read each value by name, never the mode.
+policy_engine_mode = "ENFORCE"
+guardrails_default = "on"
+iam_analysis = "block"
+evaluations_default = "on"
+key_mode = "per_purpose"  # historic name: the same one key per use case (use-case-key.yaml, rotation on)
+sdk_release = "published"  # Console hosting installs only a published SDK with receipt and attestation
+onboarding_window_hours = 4
+model_fault_injection = "off"  # a forced model failure and a hub fallback drill (acceptance E5) are refused
+report_live_reads = "run"  # DR35: a deploy runs every wiring stage, even one whose families only report
+use_case_approvers = 2  # T8.5: two distinct Admins (preparer never approves); an unreadable value means 2
+separation_of_duties = true  # owner 2026-12-12: the preparer never approves its own request; missing or unreadable means true
+
+[profiles.demo]
+skip_tests = [
+  "tests/packaging/",
+  "tests/architecture/test_repository_hygiene.py",
+  "tests/architecture/test_repository_product_neutrality.py",
+  "tests/unit/test_local_ci.py",
+  "tests/unit/test_codeartifact_delivery.py",
+  "blueprints/testing/tests/unit/test_source_identity.py",
+  "apps/console/api/tests/test_hosting_release_trust.py",
+  "apps/console/api/tests/test_hosting_bundle_portability.py",
+  "apps/console/api/tests/test_console_bundle_versions.py",
+  "apps/console/api/tests/test_runtime_schema_packaging.py",
+]
+skip_gate_steps = ["release-receipts", "sdk-build", "detached-signature-verifier", "browser-desktop-and-narrow"]
+
+[profiles.demo.console]
+AIGP_CONSOLE_ONBOARDING_FACTORY = "aigp_console_api.providers.aws.platform_onboarding:configure"
+AIGP_CONSOLE_APPROVAL_ISSUER = "aigp_console_api.demo_mode:approval_issuer_factory"
+
+[profiles.demo.infra]
+DataDeletionPolicy = "Delete"
+NamedDataDeletionPolicy = "Delete"
+PointInTimeRecovery = "false"
+BucketVersioning = "Suspended"
+LogRetentionDays = "7"
+TableDeletionProtection = "false"
+HardeningMode = "demo"
+
+[profiles.demo.platform]
+policy_engine_mode = "LOG_ONLY"
+guardrails_default = "off"
+iam_analysis = "report"
+evaluations_default = "off"
+key_mode = "per_use_case"  # one customer-managed key per use case (use-case-key.yaml, rotation on: prod option A)
+sdk_release = "signed-candidate"  # KMS-signed candidate wheels, no CodeArtifact or attestation (v24, gap 27)
+onboarding_window_hours = 8
+model_fault_injection = "on"  # np only: Try the agent may request the fallback drill alias (acceptance E5)
+report_live_reads = "skip"  # DR35: a deploy skips a wiring stage that can only report; host.py <stage> runs it
+use_case_approvers = 1  # owner 2026-12-07: one Admin may approve their own use-case version ("single-approver (demo)")
+separation_of_duties = false  # owner 2026-12-12: one person may approve their own request; approvals record "off (demo)"

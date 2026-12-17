@@ -1,0 +1,14 @@
+# AWS::CloudFront::Distribution: deploy-time permissions (registry handlers + overlay), IAM module (README.md).
+type: AWS::CloudFront::Distribution
+doc: https://docs.aws.amazon.com/AWSCloudFormation/latest/TemplateReference/aws-resource-cloudfront-distribution.html
+registry: {schema_sha256: 53bb8dacf73c7c80b13bec5e02392762e71d31485e2a441dc40fc67764b3c9d9, time_created: '2021-01-05T22:12:39.740000+00:00',
+  fetched: '2026-11-11'}
+deploy:
+  create: ['cloudfront:CreateConnectionGroup', 'cloudfront:CreateDistribution', 'cloudfront:CreateDistributionWithTags', 'cloudfront:GetConnectionGroup',
+    'cloudfront:GetDistribution', 'cloudfront:GetDistributionConfig', 'cloudfront:GetVpcOrigin', 'cloudfront:TagResource']
+  read: ['cloudfront:GetDistribution', 'cloudfront:GetDistributionConfig', 'cloudfront:ListTagsForResource']
+  update: ['cloudfront:CreateConnectionGroup', 'cloudfront:GetConnectionGroup', 'cloudfront:GetDistribution', 'cloudfront:GetDistributionConfig',
+    'cloudfront:GetVpcOrigin', 'cloudfront:ListTagsForResource', 'cloudfront:TagResource', 'cloudfront:UntagResource', 'cloudfront:UpdateDistribution',
+    'cloudfront:UpdateDistributionWithStagingConfig']
+  delete: ['cloudfront:DeleteDistribution', 'cloudfront:GetDistribution', 'cloudfront:GetDistributionConfig']
+  list: ['cloudfront:ListDistributions', 'cloudfront:ListTagsForResource']

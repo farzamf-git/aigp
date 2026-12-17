@@ -1,0 +1,177 @@
+# Build-owned fragment (BLD-5): the search_docs retrieval tool as a Gateway Lambda target (RAG is a tool, v25).
+# Composed after the AIGP use-case dedicated-services template; it reuses that template's parameters,
+# its KnowledgeBase and its boundary. The tool is read-only: one Knowledge Base Retrieve call.
+AWSTemplateFormatVersion: "2010-09-09"
+Resources:
+  SearchDocsRole:
+    Type: AWS::IAM::Role
+    Properties:
+      RoleName: !Sub "${ResourcePrefix}-search-docs"
+      PermissionsBoundary: !Ref PermissionsBoundaryArn
+      AssumeRolePolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Effect: Allow
+            Principal: {Service: lambda.amazonaws.com}
+            Action: sts:AssumeRole
+            Condition: {StringEquals: {aws:SourceAccount: !Ref AWS::AccountId}}
+      Policies:
+        - PolicyName: search-docs
+          PolicyDocument:
+            Version: "2012-10-17"
+            Statement:
+              - Sid: RetrieveOnly
+                Effect: Allow
+                Action: bedrock:Retrieve
+                Resource: !GetAtt KnowledgeBase.KnowledgeBaseArn
+              - Sid: Logs
+                Effect: Allow
+                Action: [logs:CreateLogStream, logs:PutLogEvents]
+                Resource: !Sub "arn:${AWS::Partition}:logs:${AWS::Region}:${AWS::AccountId}:log-group:/aigp/use-case/${ResourcePrefix}/search-docs:*"
+              # Active tracing (the AIGP e2e observability mandate, Lambda entry).
+              - Sid: Traces
+                Effect: Allow
+                Action: [xray:PutTraceSegments, xray:PutTelemetryRecords]
+                Resource: "*"
+      Tags:
+        - {Key: aigp:system, Value: aigp}
+        - {Key: aigp:component, Value: tool}
+        - {Key: aigp:use-case-ref, Value: !Ref UseCaseRef}
+        - {Key: aigp:project, Value: AIGP}
+        - {Key: aigp:owner, Value: AIGP}
+        - {Key: aigp:managed-by, Value: cloudformation}
+        - {Key: aigp:capability, Value: use-case}
+        - {Key: aigp:environment, Value: !Ref AigpEnvironment}
+        - {Key: aigp:stage, Value: !Ref AigpStage}
+  # The AIGP e2e observability mandate (agentic-harness config/target-observability.yaml, Lambda entry): the tool's
+  # log group on the use-case key with the edition's retention and PII masking, and Active tracing on the function.
+  # Not /aws/lambda/<prefix>-search-docs: Lambda already auto-created that group in every stage, so a stack create fails.
+  SearchDocsLogGroup:
+    Type: AWS::Logs::LogGroup
+    DeletionPolicy: !Ref NamedDataDeletionPolicy
+    UpdateReplacePolicy: !Ref DataDeletionPolicy
+    Properties:
+      LogGroupName: !Sub "/aigp/use-case/${ResourcePrefix}/search-docs"
+      RetentionInDays: !Ref LogRetentionDays
+      KmsKeyId: !Ref UseCaseKeyArn
+      DataProtectionPolicy:
+        Name: aigp-tool-log-masking
+        Version: "2021-06-01"
+        Statement:
+          - Sid: audit
+            DataIdentifier:
+              - arn:aws:dataprotection::aws:data-identifier/EmailAddress
+              - arn:aws:dataprotection::aws:data-identifier/Name
+              - arn:aws:dataprotection::aws:data-identifier/Address
+            Operation: {Audit: {FindingsDestination: {}}}
+          - Sid: mask
+            DataIdentifier:
+              - arn:aws:dataprotection::aws:data-identifier/EmailAddress
+              - arn:aws:dataprotection::aws:data-identifier/Name
+              - arn:aws:dataprotection::aws:data-identifier/Address
+            Operation: {Deidentify: {MaskConfig: {}}}
+      Tags:
+        - {Key: aigp:system, Value: aigp}
+        - {Key: aigp:component, Value: tool}
+        - {Key: aigp:project, Value: AIGP}
+        - {Key: aigp:owner, Value: AIGP}
+        - {Key: aigp:managed-by, Value: cloudformation}
+        - {Key: aigp:capability, Value: use-case}
+        - {Key: aigp:environment, Value: !Ref AigpEnvironment}
+        - {Key: aigp:stage, Value: !Ref AigpStage}
+        - {Key: aigp:use-case-ref, Value: !Ref UseCaseRef}
+  SearchDocsFunction:
+    Type: AWS::Lambda::Function
+    Properties:
+      FunctionName: !Sub "${ResourcePrefix}-search-docs"
+      Runtime: python3.13
+      Handler: index.handler
+      Role: !GetAtt SearchDocsRole.Arn
+      Timeout: 15
+      MemorySize: 256
+      TracingConfig: {Mode: Active}
+      LoggingConfig: {LogGroup: !Ref SearchDocsLogGroup}
+      Environment:
+        Variables:
+          KNOWLEDGE_BASE_ID: !Ref KnowledgeBase
+      Code:
+        ZipFile: |
+          import json, os, boto3
+          _client = boto3.client("bedrock-agent-runtime")
+          CHUNK_POOL = 50  # about the whole ~47k-character corpus at the default chunk size; Retrieve allows 100
+          def handler(event, context):
+              query = event.get("query")
+              top_k = event.get("top_k", 4)
+              aigp = event.get("_aigp") if isinstance(event.get("_aigp"), dict) else {}
+              # The join line: which keys arrived, and the pseudonymous conversation and trace IDs (no user, no query).
+              line = {"event": "aigp.tool.search_docs", "aigp_keys": sorted(aigp),
+                      "session.id": aigp.get("session"), "trace_id": aigp.get("trace")}
+              if not isinstance(query, str) or not query.strip() or len(query) > 2000:
+                  raise ValueError("search_docs needs a non-empty query of at most 2000 characters")
+              if not isinstance(top_k, int) or not 1 <= top_k <= 10:
+                  raise ValueError("top_k is an integer from 1 to 10")
+              # The Knowledge Base returns ~300-token chunks, not documents: top_k chunks often missed the one chunk
+              # holding the answer (T7.7 q06/q08/q09). Retrieve a wider chunk pool and return the top_k documents,
+              # ranked by their best chunk, each with all of its retrieved chunks in rank order.
+              result = _client.retrieve(
+                  knowledgeBaseId=os.environ["KNOWLEDGE_BASE_ID"], retrievalQuery={"text": query},
+                  retrievalConfiguration={"vectorSearchConfiguration": {"numberOfResults": CHUNK_POOL}})
+              chunks = {}
+              for item in result["retrievalResults"]:
+                  uri = item["location"]["s3Location"]["uri"]
+                  chunks.setdefault(uri.rsplit("/", 1)[-1].removesuffix(".md"), []).append(item["content"]["text"])
+              docs = [{"doc_id": doc_id, "text": "\n\n...\n\n".join(texts)[:20000]}
+                      for doc_id, texts in list(chunks.items())[:top_k]]
+              print(json.dumps({**line, "results": len(docs)}))  # the response side: its size, never the text
+              return {"results": docs}
+      Tags:
+        - {Key: aigp:system, Value: aigp}
+        - {Key: aigp:component, Value: tool}
+        - {Key: aigp:project, Value: AIGP}
+        - {Key: aigp:owner, Value: AIGP}
+        - {Key: aigp:managed-by, Value: cloudformation}
+        - {Key: aigp:capability, Value: use-case}
+        - {Key: aigp:environment, Value: !Ref AigpEnvironment}
+        - {Key: aigp:stage, Value: !Ref AigpStage}
+        - {Key: aigp:use-case-ref, Value: !Ref UseCaseRef}
+  SearchDocsGatewayInvoke:
+    Type: AWS::Lambda::Permission
+    Properties:
+      FunctionName: !Ref SearchDocsFunction
+      Action: lambda:InvokeFunction
+      Principal: bedrock-agentcore.amazonaws.com
+      SourceAccount: !Ref AWS::AccountId
+      SourceArn: !Sub "arn:${AWS::Partition}:bedrock-agentcore:${AWS::Region}:${AWS::AccountId}:gateway/${GatewayIdentifier}"
+  SearchDocsTarget:
+    Type: AWS::BedrockAgentCore::GatewayTarget
+    Properties:
+      GatewayIdentifier: !Ref GatewayIdentifier
+      Name: !Sub "${ResourcePrefix}-search-docs"
+      Description: Read-only retrieval over the onboarding documents (one Knowledge Base Retrieve call).
+      CredentialProviderConfigurations: [{CredentialProviderType: GATEWAY_IAM_ROLE}]
+      TargetConfiguration:
+        Mcp:
+          Lambda:
+            LambdaArn: !GetAtt SearchDocsFunction.Arn
+            ToolSchema:
+              InlinePayload:
+                - Name: search_docs
+                  Description: Return the onboarding documents most relevant to a question, with their doc_id.
+                  InputSchema:
+                    Type: object
+                    Properties:
+                      query: {Type: string, Description: "The user's question."}
+                      top_k: {Type: integer, Description: "Number of documents, 1 to 10."}
+                      # The Gateway interceptor adds the request's IDs; the tool only logs which ones arrived.
+                      _aigp:
+                        Type: object
+                        Properties:
+                          user: {Type: string}
+                          client: {Type: string}
+                          session: {Type: string}
+                          job: {Type: string}
+                          trace: {Type: string}
+                    Required: [query]
+Outputs:
+  SearchDocsTargetId: {Value: !GetAtt SearchDocsTarget.TargetId}
+  SearchDocsFunctionArn: {Value: !GetAtt SearchDocsFunction.Arn}

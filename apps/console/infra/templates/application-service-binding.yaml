@@ -1,0 +1,222 @@
+AWSTemplateFormatVersion: "2010-09-09"
+Transform: AWS::LanguageExtensions
+Description: AIGP-owned isolated application service binding; inherits shared identity and Gateway.
+Parameters:
+  UserPoolId:
+    Type: String
+    AllowedPattern: "^[a-z]{2}-[a-z]+-[0-9]_[A-Za-z0-9]+$"
+  BindingName:
+    Type: String
+    AllowedPattern: "^[a-z][a-z0-9-]{2,47}$"
+  ApplicationRef:
+    Type: String
+    AllowedPattern: "^application:[A-Za-z0-9:._-]+$"
+  EnvironmentRef:
+    Type: String
+    AllowedPattern: "^environment:[A-Za-z0-9:._-]+$"
+  AuthorityScopeRef:
+    Type: String
+    AllowedPattern: "^[A-Za-z0-9:._-]+$"
+  PlatformEncryptionKeyArn:
+    Type: String
+    AllowedPattern: "^arn:aws:kms:[a-z0-9-]+:[0-9]{12}:key/[a-f0-9-]{36}$"
+  MachineOAuthScope:
+    Type: String
+    Default: aigp-gateway/invoke
+    AllowedPattern: "^[A-Za-z0-9._-]+/[A-Za-z0-9._-]+$"
+  # Hardening parameters: defaults are production; host.py passes production/hardening.toml values.
+  # Tables only; the KMS key, secrets and Cognito client stay Retain.
+  DataDeletionPolicy:
+    Type: String
+    Default: Retain
+    AllowedValues: [Retain, Delete]
+  NamedDataDeletionPolicy:
+    Type: String
+    Default: RetainExceptOnCreate
+    AllowedValues: [RetainExceptOnCreate, Delete]
+    Description: DeletionPolicy of data resources with a fixed physical name (F23.4); UpdateReplacePolicy stays DataDeletionPolicy.
+  PointInTimeRecovery:
+    Type: String
+    Default: "true"
+    AllowedValues: ["true", "false"]
+  TableDeletionProtection:
+    Type: String
+    Default: "true"
+    AllowedValues: ["true", "false"]
+    Description: Must be "false" with DataDeletionPolicy Delete, or stack deletion stops at the tables.
+Resources:
+  SourceSigningKey:
+    Type: AWS::KMS::Key
+    DeletionPolicy: Retain
+    UpdateReplacePolicy: Retain
+    Properties:
+      Description: !Sub "AIGP ${BindingName} source admission signatures; no runtime signing authority."
+      KeySpec: ECC_NIST_P256
+      KeyUsage: SIGN_VERIFY
+      KeyPolicy:
+        Version: "2012-10-17"
+        Statement:
+          - Sid: ReviewedAccountIdentityPolicies
+            Effect: Allow
+            Principal: {AWS: !Sub "arn:${AWS::Partition}:iam::${AWS::AccountId}:root"}
+            Action: "kms:*"
+            Resource: "*"
+      Tags:
+        - {Key: aigp:system, Value: aigp}
+        - {Key: aigp:component, Value: source-admission}
+        - {Key: aigp:application-ref, Value: !Ref ApplicationRef}
+        - {Key: aigp:environment-ref, Value: !Ref EnvironmentRef}
+        - {Key: aigp:scope-ref, Value: !Ref AuthorityScopeRef}
+  AttributionSecret:
+    Type: AWS::SecretsManager::Secret
+    DeletionPolicy: RetainExceptOnCreate
+    UpdateReplacePolicy: Retain
+    Properties:
+      Name: !Sub "aigp/application-bindings/${BindingName}/attribution"
+      KmsKeyId: !Ref PlatformEncryptionKeyArn
+      Description: Correlation proof only; never application authorization.
+      GenerateSecretString:
+        SecretStringTemplate: "{}"
+        GenerateStringKey: attribution_key
+        PasswordLength: 64
+        ExcludePunctuation: true
+      Tags:
+        - {Key: aigp:system, Value: aigp}
+        - {Key: aigp:component, Value: finops}
+        - {Key: aigp:application-ref, Value: !Ref ApplicationRef}
+        - {Key: aigp:environment-ref, Value: !Ref EnvironmentRef}
+        - {Key: aigp:scope-ref, Value: !Ref AuthorityScopeRef}
+  MachineClient:
+    Type: AWS::Cognito::UserPoolClient
+    DeletionPolicy: Retain
+    UpdateReplacePolicy: Retain
+    Properties:
+      UserPoolId: !Ref UserPoolId
+      ClientName: !Sub "aigp-${BindingName}-workload"
+      GenerateSecret: true
+      AllowedOAuthFlowsUserPoolClient: true
+      AllowedOAuthFlows: [client_credentials]
+      ExplicitAuthFlows: [ALLOW_REFRESH_TOKEN_AUTH]
+      AllowedOAuthScopes: [!Ref MachineOAuthScope]
+      SupportedIdentityProviders: [COGNITO]
+      AccessTokenValidity: 5
+      TokenValidityUnits: {AccessToken: minutes}
+      EnableTokenRevocation: true
+      PreventUserExistenceErrors: ENABLED
+  MachineClientSecret:
+    Type: AWS::SecretsManager::Secret
+    DeletionPolicy: RetainExceptOnCreate
+    UpdateReplacePolicy: Retain
+    Properties:
+      Name: !Sub "aigp/application-bindings/${BindingName}/machine-client"
+      KmsKeyId: !Ref PlatformEncryptionKeyArn
+      Description: Isolated AIGP workload client; browser identities never consume this credential.
+      SecretString: !Sub
+        - '{"client_id":"${ClientId}","client_secret":"${ClientSecret}"}'
+        - ClientId: !Ref MachineClient
+          ClientSecret: !GetAtt MachineClient.ClientSecret
+      Tags:
+        - {Key: aigp:system, Value: aigp}
+        - {Key: aigp:component, Value: identity}
+        - {Key: aigp:application-ref, Value: !Ref ApplicationRef}
+        - {Key: aigp:environment-ref, Value: !Ref EnvironmentRef}
+        - {Key: aigp:scope-ref, Value: !Ref AuthorityScopeRef}
+  BudgetLedger:
+    Type: AWS::DynamoDB::Table
+    DeletionPolicy: !Ref NamedDataDeletionPolicy
+    UpdateReplacePolicy: !Ref DataDeletionPolicy
+    Properties:
+      TableName: !Sub "aigp-${BindingName}-budget-ledger"
+      BillingMode: PAY_PER_REQUEST
+      AttributeDefinitions:
+        - {AttributeName: pk, AttributeType: S}
+        - {AttributeName: sk, AttributeType: S}
+        - {AttributeName: gsi1pk, AttributeType: S}
+        - {AttributeName: gsi1sk, AttributeType: S}
+      KeySchema:
+        - {AttributeName: pk, KeyType: HASH}
+        - {AttributeName: sk, KeyType: RANGE}
+      GlobalSecondaryIndexes:
+        - IndexName: runtime-timeout
+          KeySchema:
+            - {AttributeName: gsi1pk, KeyType: HASH}
+            - {AttributeName: gsi1sk, KeyType: RANGE}
+          Projection: {ProjectionType: ALL}
+      SSESpecification: {SSEEnabled: true, SSEType: KMS, KMSMasterKeyId: !Ref PlatformEncryptionKeyArn}
+      PointInTimeRecoverySpecification: {PointInTimeRecoveryEnabled: !Ref PointInTimeRecovery}
+      DeletionProtectionEnabled: !Ref TableDeletionProtection
+      TimeToLiveSpecification: {AttributeName: ttl, Enabled: false}
+      Tags:
+        - {Key: aigp:system, Value: aigp}
+        - {Key: aigp:component, Value: finops}
+        - {Key: aigp:application-ref, Value: !Ref ApplicationRef}
+        - {Key: aigp:environment-ref, Value: !Ref EnvironmentRef}
+        - {Key: aigp:scope-ref, Value: !Ref AuthorityScopeRef}
+  GatewayCorrelation:
+    Type: AWS::DynamoDB::Table
+    DeletionPolicy: !Ref NamedDataDeletionPolicy
+    UpdateReplacePolicy: !Ref DataDeletionPolicy
+    Properties:
+      TableName: !Sub "aigp-${BindingName}-gateway-correlation"
+      BillingMode: PAY_PER_REQUEST
+      AttributeDefinitions:
+        - {AttributeName: request_id, AttributeType: S}
+        - {AttributeName: status, AttributeType: S}
+        - {AttributeName: expires_at_epoch, AttributeType: N}
+      KeySchema: [{AttributeName: request_id, KeyType: HASH}]
+      GlobalSecondaryIndexes:
+        - IndexName: pending-expiry
+          KeySchema:
+            - {AttributeName: status, KeyType: HASH}
+            - {AttributeName: expires_at_epoch, KeyType: RANGE}
+          Projection: {ProjectionType: ALL}
+      SSESpecification: {SSEEnabled: true, SSEType: KMS, KMSMasterKeyId: !Ref PlatformEncryptionKeyArn}
+      PointInTimeRecoverySpecification: {PointInTimeRecoveryEnabled: !Ref PointInTimeRecovery}
+      DeletionProtectionEnabled: !Ref TableDeletionProtection
+      TimeToLiveSpecification: {AttributeName: ttl, Enabled: false}
+      Tags:
+        - {Key: aigp:system, Value: aigp}
+        - {Key: aigp:component, Value: gateway}
+        - {Key: aigp:application-ref, Value: !Ref ApplicationRef}
+        - {Key: aigp:environment-ref, Value: !Ref EnvironmentRef}
+        - {Key: aigp:scope-ref, Value: !Ref AuthorityScopeRef}
+  ObservationProjection:
+    Type: AWS::DynamoDB::Table
+    DeletionPolicy: !Ref NamedDataDeletionPolicy
+    UpdateReplacePolicy: !Ref DataDeletionPolicy
+    Properties:
+      TableName: !Sub "aigp-${BindingName}-observations"
+      BillingMode: PAY_PER_REQUEST
+      AttributeDefinitions:
+        - {AttributeName: pk, AttributeType: S}
+        - {AttributeName: sk, AttributeType: S}
+      KeySchema:
+        - {AttributeName: pk, KeyType: HASH}
+        - {AttributeName: sk, KeyType: RANGE}
+      SSESpecification: {SSEEnabled: true, SSEType: KMS, KMSMasterKeyId: !Ref PlatformEncryptionKeyArn}
+      PointInTimeRecoverySpecification: {PointInTimeRecoveryEnabled: !Ref PointInTimeRecovery}
+      DeletionProtectionEnabled: !Ref TableDeletionProtection
+      TimeToLiveSpecification: {AttributeName: ttl, Enabled: true}
+      Tags:
+        - {Key: aigp:system, Value: aigp}
+        - {Key: aigp:component, Value: observability}
+        - {Key: aigp:application-ref, Value: !Ref ApplicationRef}
+        - {Key: aigp:environment-ref, Value: !Ref EnvironmentRef}
+        - {Key: aigp:scope-ref, Value: !Ref AuthorityScopeRef}
+Outputs:
+  SourceSigningKeyArn:
+    Value: !GetAtt SourceSigningKey.Arn
+  AttributionSecretArn:
+    Value: !Ref AttributionSecret
+  MachineClientId:
+    Value: !Ref MachineClient
+  MachineClientSecretArn:
+    Value: !Ref MachineClientSecret
+  BudgetLedgerArn:
+    Value: !GetAtt BudgetLedger.Arn
+  GatewayCorrelationArn:
+    Value: !GetAtt GatewayCorrelation.Arn
+  ObservationProjectionArn:
+    Value: !GetAtt ObservationProjection.Arn
+  AuthorityScopeRef:
+    Value: !Ref AuthorityScopeRef

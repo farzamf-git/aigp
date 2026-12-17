@@ -1,0 +1,173 @@
+AWSTemplateFormatVersion: "2010-09-09"
+Description: AIGP-owned public client and resource server in an existing, separately owned Cognito pool (persona groups are the live console-* groups, not created here).
+Parameters:
+  UserPoolId:
+    Type: String
+    AllowedPattern: "^[a-z]{2}-[a-z]+-[0-9]_[A-Za-z0-9]+$"
+  CallbackOrigin:
+    Type: String
+    AllowedPattern: "^https://[^/]+$"
+  # np (stack aigp-np-identity, plan X-2) adds only its own client and the aigp-np resource server:
+  # the existing pool keeps its aigp resource server and console-* groups untouched.
+  ResourceServerIdentifier:
+    Type: String
+    Default: aigp
+    AllowedPattern: "^[a-z0-9-]+$"
+  # Kept so host.py and np.toml can assert it; this template creates no groups (CON-1 G6a).
+  CreateGroups:
+    Type: String
+    Default: "false"
+    AllowedValues: ["false"]
+  GatewayInvokeScope:
+    Type: String
+    Default: "false"
+    AllowedValues: ["true", "false"]
+    Description: '"true" adds the invoke scope, so a Gateway in the same pool needs no resource server of its own.'
+Rules:
+  NoPersonaGroups:
+    Assertions:
+      - Assert: !Equals [!Ref CreateGroups, "false"]
+        AssertDescription: This template creates no console groups (CON-1 G6a); the personas are the live console-* groups.
+Conditions:
+  HasInvokeScope: !Equals [!Ref GatewayInvokeScope, "true"]
+Resources:
+  ResourceServer:
+    Type: AWS::Cognito::UserPoolResourceServer
+    Properties:
+      UserPoolId: !Ref UserPoolId
+      Identifier: !Ref ResourceServerIdentifier
+      Name: AIGP Console API
+      Scopes: !If
+        - HasInvokeScope
+        # The token catalog's platform_scopes fill each entry at plan time (iam_render, T4.2).
+        - - {"Aigp::ScopeEntry": console}
+          - {"Aigp::ScopeEntry": invoke}
+          - {"Aigp::ScopeEntry": runtime}
+        - - {"Aigp::ScopeEntry": console}
+  BrowserClient:
+    Type: AWS::Cognito::UserPoolClient
+    DependsOn: ResourceServer
+    Properties:
+      UserPoolId: !Ref UserPoolId
+      ClientName: !Sub "${AWS::StackName}-browser"
+      GenerateSecret: false
+      AllowedOAuthFlowsUserPoolClient: true
+      AllowedOAuthFlows: [code]
+      AllowedOAuthScopes: [openid, email, profile, !Sub "${ResourceServerIdentifier}/console"]
+      SupportedIdentityProviders: [COGNITO]
+      CallbackURLs: [!Sub "${CallbackOrigin}/authenticate/"]
+      LogoutURLs: [!Sub "${CallbackOrigin}/"]
+      # The one human token lifetime (F4.3): fixed here, never derived from the onboarding window.
+      AccessTokenValidity: 20
+      IdTokenValidity: 20
+      RefreshTokenValidity: 1
+      TokenValidityUnits: {AccessToken: minutes, IdToken: minutes, RefreshToken: days}
+      EnableTokenRevocation: true
+      RefreshTokenRotation: {Feature: ENABLED, RetryGracePeriodSeconds: 10}
+      PreventUserExistenceErrors: ENABLED
+      ExplicitAuthFlows: [ALLOW_USER_SRP_AUTH]
+      ReadAttributes: [email, name]
+      WriteAttributes: [email, name]
+  # The probe agent's own machine identity on the Runtime -> Gateway hop (add-only: no pool or existing client change).
+  # A CUSTOM_JWT Gateway refuses SigV4 and Cognito has no on-behalf-of token exchange, so the agent presents a
+  # client_credentials token minted by AgentCore Identity (GetResourceOauth2Token, M2M) from the Token Vault provider
+  # below; the secret goes straight from Cognito into the Token Vault (GetAtt), never into SSM, env or code.
+  AgentMachineClient:
+    Type: AWS::Cognito::UserPoolClient
+    Condition: HasInvokeScope
+    DependsOn: ResourceServer
+    Properties:
+      UserPoolId: !Ref UserPoolId
+      ClientName: !Sub "${AWS::StackName}-agent"
+      GenerateSecret: true
+      AllowedOAuthFlowsUserPoolClient: true
+      AllowedOAuthFlows: [client_credentials]
+      ExplicitAuthFlows: [ALLOW_REFRESH_TOKEN_AUTH]
+      AllowedOAuthScopes: [!Sub "${ResourceServerIdentifier}/invoke"]
+      SupportedIdentityProviders: [COGNITO]
+      AccessTokenValidity: 5
+      TokenValidityUnits: {AccessToken: minutes}
+      EnableTokenRevocation: true
+      PreventUserExistenceErrors: ENABLED
+  AgentGatewayCredentialProvider:
+    Type: AWS::BedrockAgentCore::OAuth2CredentialProvider
+    Condition: HasInvokeScope
+    Properties:
+      Name: !Sub "${AWS::StackName}-agent-gateway"
+      CredentialProviderVendor: CustomOauth2
+      Oauth2ProviderConfigInput:
+        CustomOauth2ProviderConfig:
+          OauthDiscovery:
+            DiscoveryUrl: !Sub "https://cognito-idp.${AWS::Region}.${AWS::URLSuffix}/${UserPoolId}/.well-known/openid-configuration"
+          ClientId: !Ref AgentMachineClient
+          ClientSecret: !GetAtt AgentMachineClient.ClientSecret
+          ClientAuthenticationMethod: CLIENT_SECRET_BASIC
+      Tags:
+        - {Key: aigp:system, Value: aigp}
+        - {Key: aigp:component, Value: identity}
+  # The Gateway's own machine identity on the Gateway -> Runtime hop (add-only, np 2026-11-12 19:10): a Runtime target
+  # with JWT_PASSTHROUGH never calls AgentCore Identity, so the Runtime's AllowedWorkloadConfiguration (only via the
+  # Gateway) finds no workload identity chain and answers 401 "Transaction token required". With OAUTH
+  # CLIENT_CREDENTIALS the Gateway gets its workload access token and this client's token from the Token Vault
+  # provider below (gateway-outbound-auth.html; Runtime targets support client credentials, not token exchange).
+  GatewayRuntimeMachineClient:
+    Type: AWS::Cognito::UserPoolClient
+    Condition: HasInvokeScope
+    DependsOn: ResourceServer
+    Properties:
+      UserPoolId: !Ref UserPoolId
+      ClientName: !Sub "${AWS::StackName}-gateway-runtime"
+      GenerateSecret: true
+      AllowedOAuthFlowsUserPoolClient: true
+      AllowedOAuthFlows: [client_credentials]
+      ExplicitAuthFlows: [ALLOW_REFRESH_TOKEN_AUTH]
+      AllowedOAuthScopes: [!Sub "${ResourceServerIdentifier}/runtime"]
+      SupportedIdentityProviders: [COGNITO]
+      AccessTokenValidity: 5
+      TokenValidityUnits: {AccessToken: minutes}
+      EnableTokenRevocation: true
+      PreventUserExistenceErrors: ENABLED
+  GatewayRuntimeCredentialProvider:
+    Type: AWS::BedrockAgentCore::OAuth2CredentialProvider
+    Condition: HasInvokeScope
+    Properties:
+      Name: !Sub "${AWS::StackName}-gateway-runtime"
+      CredentialProviderVendor: CustomOauth2
+      Oauth2ProviderConfigInput:
+        CustomOauth2ProviderConfig:
+          OauthDiscovery:
+            DiscoveryUrl: !Sub "https://cognito-idp.${AWS::Region}.${AWS::URLSuffix}/${UserPoolId}/.well-known/openid-configuration"
+          ClientId: !Ref GatewayRuntimeMachineClient
+          ClientSecret: !GetAtt GatewayRuntimeMachineClient.ClientSecret
+          ClientAuthenticationMethod: CLIENT_SECRET_BASIC
+      Tags:
+        - {Key: aigp:system, Value: aigp}
+        - {Key: aigp:component, Value: identity}
+Outputs:
+  Issuer:
+    Value: !Sub "https://cognito-idp.${AWS::Region}.${AWS::URLSuffix}/${UserPoolId}"
+  ClientId:
+    Value: !Ref BrowserClient
+  UserPoolId:
+    Value: !Ref UserPoolId
+  AgentClientId:
+    Condition: HasInvokeScope
+    Value: !Ref AgentMachineClient
+  AgentGatewayScope:
+    Condition: HasInvokeScope
+    Value: !Sub "${ResourceServerIdentifier}/invoke"
+  AgentCredentialProviderName:
+    Condition: HasInvokeScope
+    Value: !Sub "${AWS::StackName}-agent-gateway"
+  GatewayRuntimeClientId:
+    Condition: HasInvokeScope
+    Value: !Ref GatewayRuntimeMachineClient
+  GatewayRuntimeScope:
+    Condition: HasInvokeScope
+    Value: !Sub "${ResourceServerIdentifier}/runtime"
+  GatewayRuntimeCredentialProviderName:
+    Condition: HasInvokeScope
+    Value: !Sub "${AWS::StackName}-gateway-runtime"
+  GatewayRuntimeCredentialProviderArn:
+    Condition: HasInvokeScope
+    Value: !GetAtt GatewayRuntimeCredentialProvider.CredentialProviderArn

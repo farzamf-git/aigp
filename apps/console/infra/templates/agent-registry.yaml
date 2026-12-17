@@ -1,0 +1,98 @@
+AWSTemplateFormatVersion: "2010-09-09"
+Description: >-
+  AIGP's one catalog (owner decisions 2026-11-15, Track A): one AWS Agent Registry (agent-registry, GA) per CD stage
+  (dev, test, prod) on the platform key. Approval is manual (no auto-approval rule): the registry's approval is THE
+  approval. Every record must carry the custom metadata of the default schema below, which the registry enforces
+  before submit. The schema can only grow (add fields or enum values); the key cannot change after create.
+Parameters:
+  RegistryNamePrefix:
+    Type: String
+    # Registry names allow up to 64 characters; the stage suffix adds at most 5.
+    AllowedPattern: "^[a-z0-9]+(-[a-z0-9]+)*$"
+    MaxLength: 59
+    Description: Prefix of the three registry names (<prefix>-dev, <prefix>-test, <prefix>-prod).
+  PlatformEncryptionKeyArn:
+    Type: String
+    # Symmetric, single-Region, same account and Region (the registry rejects every other key).
+    AllowedPattern: "^arn:aws[a-z-]*:kms:[a-z0-9-]+:[0-9]{12}:key/[a-f0-9-]{36}$"
+    Description: GatewayKeyArn of stack aigp-np-gw-key (one np key, no new key).
+Mappings:
+  # The required custom metadata, defined once for all three registries. Text, Enum, URL or Boolean only, no
+  # nesting, no other keywords, at most 30 fields; the service caps each value (128 characters).
+  # keywords is comma-separated Text. Additive only: never rename or remove a field or an enum value.
+  CustomMetadata:
+    DefaultSchema:
+      Json: >-
+        {"type": "object",
+        "properties": {
+        "owner": {"type": "string"},
+        "owner_contact": {"type": "string"},
+        "use_case": {"type": "string"},
+        "risk_tier": {"type": "string", "enum": ["low", "medium", "high", "critical"]},
+        "data_classification": {"type": "string", "enum": ["public", "internal", "confidential", "restricted"]},
+        "keywords": {"type": "string"},
+        "artifact_digest": {"type": "string"},
+        "source_revision": {"type": "string"},
+        "publisher": {"type": "string"}},
+        "required": ["owner", "owner_contact", "use_case", "risk_tier", "data_classification", "keywords",
+        "artifact_digest", "source_revision", "publisher"]}
+Resources:
+  # Fixed names: RetainExceptOnCreate (common.guard F23.4) so a failed create rolls back and the retry can reuse the name.
+  DevRegistry:
+    Type: AWS::AgentRegistry::Registry
+    DeletionPolicy: RetainExceptOnCreate
+    UpdateReplacePolicy: Retain
+    Properties:
+      Name: !Sub "${RegistryNamePrefix}-dev"
+      Description: AIGP catalog, dev stage.
+      AuthorizerType: AWS_IAM
+      ApprovalConfiguration: {AutoApprovalRules: []}
+      EncryptionConfiguration: {KmsKeyArn: !Ref PlatformEncryptionKeyArn}
+      CustomMetadataSchemaConfiguration: {DefaultSchema: !FindInMap [CustomMetadata, DefaultSchema, Json]}
+      Tags:
+        - {Key: aigp:system, Value: aigp}
+        - {Key: aigp:component, Value: agent-registry}
+        - {Key: aigp:stage, Value: dev}
+  TestRegistry:
+    Type: AWS::AgentRegistry::Registry
+    DeletionPolicy: RetainExceptOnCreate
+    UpdateReplacePolicy: Retain
+    Properties:
+      Name: !Sub "${RegistryNamePrefix}-test"
+      Description: AIGP catalog, test stage.
+      AuthorizerType: AWS_IAM
+      ApprovalConfiguration: {AutoApprovalRules: []}
+      EncryptionConfiguration: {KmsKeyArn: !Ref PlatformEncryptionKeyArn}
+      CustomMetadataSchemaConfiguration: {DefaultSchema: !FindInMap [CustomMetadata, DefaultSchema, Json]}
+      Tags:
+        - {Key: aigp:system, Value: aigp}
+        - {Key: aigp:component, Value: agent-registry}
+        - {Key: aigp:stage, Value: test}
+  ProdRegistry:
+    Type: AWS::AgentRegistry::Registry
+    DeletionPolicy: RetainExceptOnCreate
+    UpdateReplacePolicy: Retain
+    Properties:
+      Name: !Sub "${RegistryNamePrefix}-prod"
+      Description: AIGP catalog, prod stage.
+      AuthorizerType: AWS_IAM
+      ApprovalConfiguration: {AutoApprovalRules: []}
+      EncryptionConfiguration: {KmsKeyArn: !Ref PlatformEncryptionKeyArn}
+      CustomMetadataSchemaConfiguration: {DefaultSchema: !FindInMap [CustomMetadata, DefaultSchema, Json]}
+      Tags:
+        - {Key: aigp:system, Value: aigp}
+        - {Key: aigp:component, Value: agent-registry}
+        - {Key: aigp:stage, Value: prod}
+Outputs:
+  DevRegistryId:
+    Value: !GetAtt DevRegistry.RegistryId
+  DevRegistryArn:
+    Value: !GetAtt DevRegistry.RegistryArn
+  TestRegistryId:
+    Value: !GetAtt TestRegistry.RegistryId
+  TestRegistryArn:
+    Value: !GetAtt TestRegistry.RegistryArn
+  ProdRegistryId:
+    Value: !GetAtt ProdRegistry.RegistryId
+  ProdRegistryArn:
+    Value: !GetAtt ProdRegistry.RegistryArn

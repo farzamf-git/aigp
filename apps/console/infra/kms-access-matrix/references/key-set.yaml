@@ -1,0 +1,33 @@
+# T9.9 (DR23): each environment's KMS key set, named <template stem>.<LogicalId>. Templates reference these keys; no
+# template adds one. test_kms_access_matrix.py fails if a template under apps/console/infra/templates or
+# infra/cloudformation creates an AWS::KMS::Key that is neither in the set nor retiring.
+# The signing keys stay separate because their signers are separate.
+environments:
+  np: &key_set
+    platform_data: console.ConsoleKey
+    audit: codeartifact.AuditEncryptionKey
+    codeartifact_domain: codeartifact.PackageEncryptionKey
+    use_case: use-case-key.UseCaseKey  # one stack, so one key, per use case
+    signing: [console.ConsoleApprovalKey, console.ConsoleCandidateKey, console.ControlBundleSigningKey,
+              application-service-binding.SourceSigningKey, codeartifact.ReleaseSigningKey]
+  prod: *key_set
+# Keys outside the set. Each has DeletionPolicy Retain (the gate checks it); its resources move to `to` only where the
+# AWS docs allow a key change in place, the rest keep it until their next create, and prod is created with the set.
+# You delete a retired key after its data is re-encrypted or expired (OA-11).
+retiring:
+  np-gateway-key.GatewayKey:
+    to: console.ConsoleKey
+    moved: [aigp-np-hookup HookupTable, FlowLog, TaskLog; aigp-np-provisioning FlowLog, TaskLog;
+            aigp-np-bedrock-invocation-logging InvocationLogGroup]
+    kept: [Gateway and policy engine (key set at create), agent registries, CloudTrail trail and bucket of
+           aigp-np-agentcore-data-events (the platform key policy has no CloudTrail rows), the boundary and live-check
+           role statements and the stage roles' Gateway target statements (they follow the Gateway)]
+  temporal-production.DataKey:
+    to: console.ConsoleKey
+    kept: [Database (RDS KmsKeyId is set at create), its log group (the key is created in the same template)]
+  managed-knowledge-base.SourceEncryptionKey:
+    to: use-case-key.UseCaseKey
+    kept: [SourceBucket (no np stack deploys this template; a key parameter and use-case key rows come with prod create)]
+  managed-knowledge-base.RagEncryptionKey:
+    to: use-case-key.UseCaseKey
+    kept: [KnowledgeBase (managed knowledge base encryption; no AWS doc for an in-place key change)]

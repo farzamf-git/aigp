@@ -1,0 +1,209 @@
+# StageServiceRole grants (stage-service-role.yaml), rendered by tools/iam_render.py when host.py plans the stack (T3.5). Owners as
+# in console.ConsoleApiRole.yaml: actions from the IAM catalog, Sid, Resource, Condition and If here; KMS
+# statements from their kms-access-matrix row (KeyRow). Trust policy and boundary stay in the template.
+role: stage-service-role.StageServiceRole
+policies:
+  stage-apply:
+    - Sid: RolesWithBoundary
+      Requirement: aigp.build.stage-service-role.stage-apply
+      Action: [iam:CreateRole, iam:PutRolePolicy, iam:AttachRolePolicy]
+      Resource: !Sub "arn:${AWS::Partition}:iam::${AWS::AccountId}:role/${ResourcePrefix}-*"
+      Condition:
+        StringEquals:
+          iam:PermissionsBoundary: !Ref PermissionsBoundaryArn
+    # Rollback deletes carry no boundary condition: a role whose create was cancelled has no boundary to
+    # match (np hook-up attempt 4: DeleteRolePolicy on probe-cfn was denied and the stack ROLLBACK_FAILED).
+    - Sid: RoleLifecycle
+      Requirement: aigp.build.stage-service-role.stage-apply
+      Action: [iam:GetRole, iam:GetRolePolicy, iam:ListAttachedRolePolicies, iam:ListRolePolicies, iam:UpdateRole, iam:UpdateRoleDescription, iam:DeleteRole, iam:DeleteRolePolicy, iam:DetachRolePolicy, iam:TagRole, iam:UntagRole, iam:UpdateAssumeRolePolicy]
+      Resource: !Sub "arn:${AWS::Partition}:iam::${AWS::AccountId}:role/${ResourcePrefix}-*"
+    - Sid: PassOwnRoles
+      Requirement: harness.iam.inspect-and-pass
+      Action: iam:PassRole
+      Resource: !Sub "arn:${AWS::Partition}:iam::${AWS::AccountId}:role/${ResourcePrefix}-*"
+      Condition:
+        StringEquals:
+          iam:PassedToService: [bedrock.amazonaws.com, bedrock-agentcore.amazonaws.com, lambda.amazonaws.com]
+    - Sid: OwnFunctions
+      Requirement: aigp.build.stage-service-role.stage-apply
+      Action:
+        - lambda:CreateFunction
+        - lambda:UpdateFunctionCode
+        - lambda:UpdateFunctionConfiguration
+        - lambda:DeleteFunction
+        - lambda:GetFunction
+        - lambda:GetFunctionCodeSigningConfig
+        - lambda:GetFunctionRecursionConfig
+        - lambda:GetRuntimeManagementConfig
+        - lambda:GetFunctionScalingConfig
+        - lambda:PutFunctionConcurrency
+        - lambda:DeleteFunctionConcurrency
+        - lambda:PutFunctionRecursionConfig
+        - lambda:PutFunctionScalingConfig
+        - lambda:PutRuntimeManagementConfig
+        - lambda:PublishVersion
+        - lambda:AddPermission
+        - lambda:RemovePermission
+        - lambda:GetPolicy
+        - lambda:TagResource
+        - lambda:UntagResource
+        - lambda:ListTags
+      Resource: !Sub "arn:${AWS::Partition}:lambda:${AWS::Region}:${AWS::AccountId}:function:${ResourcePrefix}-*"
+    # The use case's one key, created once by its key stack: the stage's resources use it (Memory and
+    # Guardrail grants, vector bucket encryption); the stage never creates, administers or deletes a key.
+    # Exactly the kms-access-matrix row (use-case-key.UseCaseKey, consumes), derived from resource-requirements.
+    - Sid: UseCaseKey
+      Requirement: aigp.build.stage-service-role.stage-apply
+      KeyRow: use-case-key.UseCaseKey
+      Resource: !Ref UseCaseKeyArn
+    # Gateway targets are encrypted with their Gateway's key; CloudFormation's target handler calls it as
+    # this role (np hook-up attempt 5 CloudTrail). Exactly the np-gateway-key.GatewayKey row (consumes).
+    - Sid: GatewayKey
+      Requirement: aigp.build.stage-service-role.stage-apply
+      KeyRow: np-gateway-key.GatewayKey
+      Resource: !Ref NpGatewayKeyArn
+    - Sid: UseCaseResources
+      Requirement: aigp.build.stage-service-role.stage-apply
+      Action:
+        - bedrock-agentcore:CreateAgentRuntime
+        - bedrock-agentcore:CreateAgentRuntimeEndpoint
+        - bedrock-agentcore:UpdateAgentRuntimeEndpoint
+        - bedrock-agentcore:DeleteAgentRuntimeEndpoint
+        - bedrock-agentcore:GetAgentRuntimeEndpoint
+        - bedrock-agentcore:UpdateMemoryRecordExpirySpecification
+        - bedrock-agentcore:SynchronizeGatewayTargets
+        - bedrock-agentcore:ListTagsForResource
+        - bedrock-agentcore:UpdateAgentRuntime
+        - bedrock-agentcore:DeleteAgentRuntime
+        - bedrock-agentcore:GetAgentRuntime
+        - bedrock-agentcore:CreateMemory
+        - bedrock-agentcore:UpdateMemory
+        - bedrock-agentcore:DeleteMemory
+        - bedrock-agentcore:GetMemory
+        - bedrock-agentcore:CreateGatewayTarget
+        - bedrock-agentcore:UpdateGatewayTarget
+        - bedrock-agentcore:DeleteGatewayTarget
+        - bedrock-agentcore:GetGatewayTarget
+        # The kit's native model fallback rules (AWS::BedrockAgentCore::GatewayRule registry handlers).
+        - bedrock-agentcore:CreateGatewayRule
+        - bedrock-agentcore:UpdateGatewayRule
+        - bedrock-agentcore:DeleteGatewayRule
+        - bedrock-agentcore:GetGatewayRule
+        - bedrock-agentcore:TagResource
+        - bedrock-agentcore:UntagResource
+        - bedrock-agentcore:CreateWorkloadIdentity
+        - bedrock-agentcore:DeleteWorkloadIdentity
+        - bedrock:CreateKnowledgeBase
+        - bedrock:UpdateKnowledgeBase
+        - bedrock:DeleteKnowledgeBase
+        - bedrock:GetKnowledgeBase
+        - bedrock:CreateDataSource
+        - bedrock:UpdateDataSource
+        - bedrock:DeleteDataSource
+        - bedrock:GetDataSource
+        - bedrock:CreateGuardrail
+        - bedrock:CreateGuardrailVersion
+        - bedrock:UpdateGuardrail
+        - bedrock:DeleteGuardrail
+        - bedrock:GetGuardrail
+        - bedrock:TagResource
+        - bedrock:UntagResource
+        - bedrock:ListTagsForResource
+        - bedrock:ListDataSources
+        # Gateway inference targets: the target handler reads the model catalog (registry, read-only).
+        - bedrock:ListFoundationModels
+        - bedrock:ListInferenceProfiles
+        - bedrock:ListCustomModelDeployments
+        - bedrock:ListImportedModels
+        - bedrock:ListMarketplaceModelEndpoints
+        - bedrock:ListPromptRouters
+        - bedrock:ListProvisionedModelThroughputs
+        - bedrock-mantle:GetModel
+        - bedrock-mantle:ListModels
+        - s3vectors:CreateVectorBucket
+        - s3vectors:DeleteVectorBucket
+        - s3vectors:GetVectorBucket
+        - s3vectors:CreateIndex
+        - s3vectors:DeleteIndex
+        - s3vectors:GetIndex
+        - s3vectors:TagResource
+        - s3vectors:UntagResource
+        - s3vectors:ListTagsForResource
+      Resource: "*"
+    # The e2e observability mandate: the kit's log groups (the Runtime's vended APPLICATION_LOGS, its Lambda
+    # tools'), their vended delivery sources, destinations and deliveries (AWS::Logs::* registry handlers).
+    - Sid: ObservabilityResources
+      Requirement: aigp.build.stage-service-role.stage-apply
+      Action:
+        - logs:CreateLogGroup
+        - logs:DeleteLogGroup
+        - logs:PutRetentionPolicy
+        - logs:DeleteRetentionPolicy
+        - logs:PutDataProtectionPolicy
+        - logs:GetDataProtectionPolicy
+        - logs:DeleteDataProtectionPolicy
+        - logs:AssociateKmsKey
+        - logs:DisassociateKmsKey
+        - logs:PutLogGroupDeletionProtection
+        - logs:PutBearerTokenAuthentication
+        - logs:PutDeliverySource
+        - logs:GetDeliverySource
+        - logs:DeleteDeliverySource
+        - logs:PutDeliveryDestination
+        - logs:GetDeliveryDestination
+        - logs:DeleteDeliveryDestination
+        - logs:PutDeliveryDestinationPolicy
+        - logs:GetDeliveryDestinationPolicy
+        - logs:DeleteDeliveryDestinationPolicy
+        - logs:CreateDelivery
+        - logs:GetDelivery
+        - logs:DeleteDelivery
+        - logs:UpdateDeliveryConfiguration
+        - logs:TagResource
+        - logs:UntagResource
+        - logs:ListTagsForResource
+      Resource:
+        - !Sub "arn:${AWS::Partition}:logs:${AWS::Region}:${AWS::AccountId}:log-group:/aws/vendedlogs/bedrock-agentcore/runtime/APPLICATION_LOGS/${ResourcePrefix}_*"
+        - !Sub "arn:${AWS::Partition}:logs:${AWS::Region}:${AWS::AccountId}:log-group:/aigp/use-case/${ResourcePrefix}/*"
+        - !Sub "arn:${AWS::Partition}:logs:${AWS::Region}:${AWS::AccountId}:delivery-source:${ResourcePrefix}-*"
+        - !Sub "arn:${AWS::Partition}:logs:${AWS::Region}:${AWS::AccountId}:delivery-destination:${ResourcePrefix}-*"
+        - !Sub "arn:${AWS::Partition}:logs:${AWS::Region}:${AWS::AccountId}:delivery:*"
+    # The Runtime's and Memory's vended log and trace delivery sources: CloudWatch Logs authorizes PutDeliverySource
+    # as the source service's action on the source ARN (np hook-up use-case-probe-dev-24 was denied it on the Runtime,
+    # the onboarding-agent dev hook-up of 2026-12-09 on the Memory; the service reference lists memory only).
+    - Sid: RuntimeVendedLogDelivery
+      Requirement: aigp.build.stage-service-role.stage-apply
+      Action: bedrock-agentcore:AllowVendedLogDeliveryForResource
+      Resource:
+        - !Sub "arn:${AWS::Partition}:bedrock-agentcore:${AWS::Region}:${AWS::AccountId}:runtime/${ResourcePrefix}_*"
+        # CloudWatch Logs authorizes a Memory source on memory/* (np 2026-12-09 denial named memory/*, not the ARN), so
+        # this one permission-only action is account-wide for Memory; it moves no data.
+        - !Sub "arn:${AWS::Partition}:bedrock-agentcore:${AWS::Region}:${AWS::AccountId}:memory/*"
+    # Account-level reads and the vended-delivery log-group resource policy (no resource-level scope).
+    - Sid: ObservabilityAccount
+      Requirement: aigp.build.stage-service-role.stage-apply
+      Action:
+        - logs:PutIndexPolicy  # no resource type in the service reference: only Resource "*" matches
+        - logs:DeleteIndexPolicy
+        - logs:DescribeLogGroups
+        - logs:DescribeIndexPolicies
+        - logs:DescribeDeliveries
+        - logs:DescribeResourcePolicies
+        - logs:PutResourcePolicy
+        - logs:DeleteResourcePolicy
+        - logs:CreateLogDelivery
+        - logs:DeleteLogDelivery
+      Resource: "*"
+    # CreateDelivery to the XRAY trace destination: CloudWatch Logs calls these as the caller (CloudTrail
+    # 2026-11-06T08:19:14Z, invokedBy logs.amazonaws.com); no resource type in the service reference.
+    - Sid: TraceDeliveryXRay
+      Requirement: aigp.build.stage-service-role.stage-apply
+      Action:
+        - xray:GetTraceSegmentDestination
+        - xray:ListResourcePolicies
+        - xray:PutResourcePolicy
+      Resource: "*"
+    - Sid: ParameterReads
+      Requirement: aigp.build.stage-service-role.stage-apply
+      Action: ssm:GetParameters
+      Resource: !Sub "arn:${AWS::Partition}:ssm:${AWS::Region}:${AWS::AccountId}:parameter/aigp/*"

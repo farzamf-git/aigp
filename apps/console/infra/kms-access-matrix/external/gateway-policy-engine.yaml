@@ -1,0 +1,26 @@
+# KMS access matrix (plan F1.1): one file per CMK. Rows added by CTL-5 (error F1.4).
+key: PlatformEncryptionKey
+template: apps/console/infra/templates/shared-services.yaml (parameter PlatformEncryptionKeyArn, set on GatewayPolicyEngine)
+alias: none (passed by ARN; the engine key is immutable once the engine exists)
+key_spec: SYMMETRIC_DEFAULT
+key_usage: ENCRYPT_DECRYPT
+rotation: owned by the key's stack (outside CTL-5)
+rows:
+  - principal: ConsoleApiRole
+    role_sid: EncryptExactPolicyEngineContext
+    path_kind: iam-policy GatewayPolicyPublisherPolicy (console.yaml, condition HasGatewayPolicyEngine)
+    operations: [kms:Decrypt, kms:GenerateDataKey]
+    encryption_context_keys: ["aws:bedrock-agentcore-policy:policy-engine-arn"]
+    evidence: "pending: owner-approved live batch (CTL-5 np, CloudTrail Decrypt or GenerateDataKey on CreatePolicy; the exact operations and whether the key policy delegates to IAM are unverified)"
+  # KMS-4: catalog lookups (catalog_lookups.py) describe only this key; was DescribeKey on key/*.
+  - principal: ConsoleApiRole
+    role_sid: CatalogKeyLookups
+    path_kind: iam-policy GatewayPolicyPublisherPolicy Sid CatalogKeyLookups (console.yaml, condition HasGatewayPolicyEngine)
+    operations: [kms:DescribeKey]
+    encryption_context_keys: []
+    evidence: "pending live check (np control bundle activate naming PlatformEncryptionKeyArn, CloudTrail DescribeKey by ConsoleApiRole)"
+  - principal: GatewayExecutionRole
+    path_kind: iam-policy ReadExactPolicyEngineEncryptionContext (shared-gateway-execution-role.yaml)
+    operations: [kms:Decrypt]
+    encryption_context_keys: ["aws:bedrock-agentcore-policy:policy-engine-arn"]
+    evidence: existing row owner EXE-2; listed here so the engine key has one matrix file

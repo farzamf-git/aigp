@@ -1,0 +1,45 @@
+# agentic-identity token kinds (application-neutral). A consumer catalog lists each concrete token
+# it mints, forwards, validates or stores under exactly one kind and fills every `required` field
+# by reference (template parameter, env var or resource), never with literal client ids or secrets.
+# `storage` is the only place the credential may live; a consumer entry with another storage is a gap.
+version: "1"
+kinds:
+  - id: inbound-user-access-token
+    description: OIDC/Cognito access token of a signed-in human, checked by issuer, client and scope at every hop.
+    storage: never-persisted
+    required: [issuer, allowed_clients, scopes, lifetime, minted_by, validated_by, forwarded_by]
+
+  - id: m2m-access-token
+    description: client_credentials access token a workload presents to a Gateway or Runtime authorizer.
+    storage: never-persisted
+    required: [issuer, allowed_clients, scopes, lifetime, minted_by, validated_by]
+
+  - id: m2m-client-credential
+    description: The client secret a workload uses to obtain an m2m-access-token. Held by AgentCore Identity (Token Vault credential provider), never in env, SSM or code.
+    storage: token-vault-only
+    required: [issuer, allowed_clients, scopes, minted_by, used_by]
+
+  - id: workload-access-token
+    description: AgentCore Identity workload access token (GetWorkloadAccessToken*) for the current Runtime hop.
+    storage: never-persisted
+    required: [issuer, audience, lifetime, minted_by, used_by]
+
+  - id: outbound-oauth-token
+    description: Downstream tool/API OAuth token from an AgentCore Identity credential provider (Gateway outbound auth, M2M or OBO token exchange).
+    storage: token-vault-only
+    required: [issuer, audience, scopes, minted_by, used_by]
+
+  - id: outbound-api-key
+    description: Downstream tool/API key served by an AgentCore Identity API-key credential provider.
+    storage: token-vault-only
+    required: [audience, minted_by, used_by]
+
+  - id: signing-key
+    description: Symmetric or asymmetric key that signs an opaque value (cursor, attribution proof, private-key JWT assertion). Not a bearer credential itself.
+    storage: secrets-manager-or-kms
+    required: [signs, lifetime, minted_by, used_by, validated_by]
+
+  - id: opaque-reference
+    description: Correlation identifier (policy session id, job or run id). Never a credential; format-checked only.
+    storage: never-persisted
+    required: [format, minted_by, forwarded_by, validated_by]

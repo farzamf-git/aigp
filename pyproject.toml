@@ -1,0 +1,54 @@
+[tool.uv.workspace]
+members = [
+  "apps/console/api",
+  "sdk/runtime",
+  "sdk/delivery",
+  "sdk/testing",
+]
+
+[tool.uv.sources]
+aigp-agentic-harness = { workspace = true }
+aigp-agentic-harness-delivery = { workspace = true }
+aigp-agentic-harness-testing = { workspace = true }
+aigp-console-api = { workspace = true }
+
+[dependency-groups]
+# Every workspace member with all its extras, so a plain `uv sync --frozen` installs what the
+# default test gate imports (the same set as `uv sync --all-packages --all-extras`).
+dev = [
+  "aigp-agentic-harness[full]",
+  "aigp-console-api[aws,temporal,agents]",
+  "bedrock-agentcore-starter-toolkit==0.3.14",
+  "fastapi==0.165.1",
+  "httpx==0.28.1",
+  "httpx2==2.18.0",
+  "pytest==9.2.0",
+  "pytest-asyncio==1.5.0",
+  "pytest-cov>=7.1.0",
+  "hypothesis==6.170.28",
+  "ruff>=0.17.6",
+  "cfn-lint==1.61.0",
+  "playwright==1.64.0",  # chromium build 1248, as apps/console/web; host.py and np_acceptance sign in through it
+]
+
+[tool.pytest.ini_options]
+testpaths = ["blueprints/testing/tests", "tests/packaging", "tests/unit"]
+asyncio_mode = "auto"
+pythonpath = ["."]
+addopts = ["--import-mode=importlib"]
+
+[tool.ruff]
+line-length = 100
+target-version = "py312"
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "W", "UP"]
+ignore = ["E501", "UP042", "UP047"]
+
+[tool.ruff.lint.isort]
+known-first-party = [
+  "agentic_harness",
+  "agentic_harness_delivery",
+  "agentic_harness_testing",
+  "aigp_console_api",
+]

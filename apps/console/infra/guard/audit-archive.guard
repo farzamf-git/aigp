@@ -1,0 +1,30 @@
+# Audit archive (plan CTL-6, gap 7): Object Lock at creation, GOVERNANCE by default, no bypass, no public access.
+let archives = Resources.*[ Type == 'AWS::S3::Bucket' ]
+let policies = Resources.*[ Type == 'AWS::S3::BucketPolicy' ]
+
+rule archive_is_object_locked_at_creation when %archives !empty {
+    %archives.Properties.ObjectLockEnabled == true
+    %archives.Properties.ObjectLockConfiguration.ObjectLockEnabled == 'Enabled'
+    %archives.Properties.ObjectLockConfiguration.Rule.DefaultRetention.Mode.Ref == 'ObjectLockMode'
+    %archives.Properties.ObjectLockConfiguration.Rule.DefaultRetention.Days.Ref == 'RetentionDays'
+    %archives.Properties.VersioningConfiguration.Status == 'Enabled'
+    Parameters.ObjectLockMode.Default == 'GOVERNANCE'
+    Parameters.RetentionDays.MinValue >= 1
+}
+
+rule archive_is_private_and_retained when %archives !empty {
+    %archives.Properties.PublicAccessBlockConfiguration.BlockPublicAcls == true
+    %archives.Properties.PublicAccessBlockConfiguration.BlockPublicPolicy == true
+    %archives.Properties.PublicAccessBlockConfiguration.IgnorePublicAcls == true
+    %archives.Properties.PublicAccessBlockConfiguration.RestrictPublicBuckets == true
+    %archives.UpdateReplacePolicy == 'Retain'
+}
+
+rule archive_policy_denies_governance_bypass {
+    %policies !empty
+    some %policies.Properties.PolicyDocument.Statement[*] {
+        Effect == 'Deny'
+        Principal == '*'
+        Action == 's3:BypassGovernanceRetention'
+    }
+}
