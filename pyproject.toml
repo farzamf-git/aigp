@@ -19,14 +19,14 @@ dev = [
   "aigp-agentic-harness[full]",
   "aigp-console-api[aws,temporal,agents]",
   "bedrock-agentcore-starter-toolkit==0.3.14",
-  "fastapi==0.165.1",
+  "fastapi==0.168.0",
   "httpx==0.28.1",
-  "httpx2==2.18.0",
+  "httpx2==2.18.1",
   "pytest==9.2.0",
   "pytest-asyncio==1.5.0",
   "pytest-cov>=7.1.0",
-  "hypothesis==6.170.28",
-  "ruff>=0.17.6",
+  "hypothesis==6.173.3",
+  "ruff>=0.17.7",
   "cfn-lint==1.61.0",
   "playwright==1.64.0",  # chromium build 1248, as apps/console/web; host.py and np_acceptance sign in through it
 ]
